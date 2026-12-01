@@ -159,7 +159,8 @@ struct DriveScreen: View {
             alert: alert != nil,
             overLimit: alert?.overLimit == true,
             section: model.snapshot?.section != nil,
-            passedAgoMs: passedRecent ? 0 : -1
+            passedAgoMs: passedRecent ? 0 : -1,
+            hazard: model.snapshot?.hazard != nil
         ) != .idle
     }
 
@@ -750,6 +751,7 @@ extension DriveScreen {
         static let orange = hex(0xFF9F0A)
         static let green = hex(0x32D74B)
         static let blue = hex(0x3D8BFF)
+        static let yellow = hex(0xFFD60A)
         static let dim = hex(0x8E8E93)
         /** iOS's label grey, as an opacity of it: secondary text is [label]. */
         static let mist = hex(0xEBEBF5)

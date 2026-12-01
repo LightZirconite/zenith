@@ -29,6 +29,8 @@ data class DriveSnapshot(
     val zone: ZoneStatus? = null,
     /** The rain rule lowered [limitKmh] (130 → 110…): the sign shows a raindrop. */
     val rainLowered: Boolean = false,
+    /** Next danger of the road ahead, once announced, until passed. */
+    val hazard: HazardAhead? = null,
 )
 
 /**
@@ -62,6 +64,7 @@ class DrivingSession(
     private val engine = AlertEngine(RadarIndex(radars), settings, effective)
     private var zoneTracker = ZoneTracker(zones)
     private val motion = MotionGate()
+    private val hazards = HazardWatch()
 
     /** Swaps in a newer radar list (e.g. after a pack download) without resetting the drive. */
     fun setRadars(radars: List<Radar>) {
@@ -116,6 +119,10 @@ class DrivingSession(
         val out = engine.step(state, road, net, motion = moving, shownKmh = shown)
         // A phone at home next to a control itinerary must not enter it either.
         val zone = if (moving == Motion.MOVING) zoneTracker.step(state) else zoneTracker.idle()
+        val radars = engine.radars
+        val (hazard, hazardEvents) = hazards.step(state.timeMs, out.path, moving == Motion.MOVING, state.speedMps * 3.6) { p ->
+            radars.near(p, HAZARD_RADAR_M).any { it.type == RadarType.LEVEL_CROSSING }
+        }
         return DriveSnapshot(
             timeMs = state.timeMs,
             position = state.position,
@@ -130,11 +137,12 @@ class DrivingSession(
             upcoming = out.upcoming,
             limitAhead = out.limitAhead,
             ahead = out.ahead,
-            events = out.events + zone.events,
+            events = out.events + zone.events + hazardEvents,
             estimated = estimated,
             zone = zone.status,
             rainLowered = roadLimit != null && profile.raining && SpeedRules.rainLimit(roadLimit) < roadLimit &&
                 (!profile.probationary || SpeedRules.rainLimit(roadLimit) < SpeedRules.probationaryLimit(roadLimit)),
+            hazard = hazard,
         ).also { last = it }
     }
 
@@ -143,6 +151,8 @@ class DrivingSession(
         private const val MAX_MATCH_M = 30.0
         private const val MIN_COAST_MPS = 3.0
         private const val COAST_ACCURACY_M = 10.0
+        /** A level-crossing radar this close speaks for the crossing. */
+        private const val HAZARD_RADAR_M = 80.0
 
         /** Replays a recorded trace and returns every snapshot. */
         fun replay(fixes: List<GpsFix>, session: DrivingSession): List<DriveSnapshot> = fixes.mapNotNull(session::process)

@@ -109,5 +109,25 @@ class MotionReceiver : BroadcastReceiver() {
 class MotionBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Motion.sync(context)
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) HeadUnit.booted(context)
+    }
+}
+
+/**
+ * A car head unit (Android with no telephony, the author's Android 10 radio) starts with the
+ * ignition: its boot is the car starting, so the drive starts with it (setting "Démarrage à
+ * l'allumage", on by default, shown on such devices only). Treated as a car start: it ends when
+ * the unit goes off, never by the parking detector. A phone never starts a drive at boot.
+ */
+object HeadUnit {
+    fun isHeadUnit(context: Context): Boolean = !context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+
+    fun booted(context: Context) {
+        if (!isHeadUnit(context)) return
+        UserSettings.init(context)
+        val s = UserSettings.state.value
+        if (!s.autoStart || !s.bootStart || !UserSettings.autoStartAllowed(context)) return
+        val started = runCatching { DriveService.startAuto(context) }.isSuccess
+        if (!started) CarLink.notifyTapToStart(context, "Contact mis")
     }
 }

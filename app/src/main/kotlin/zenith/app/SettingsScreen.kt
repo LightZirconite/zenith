@@ -30,6 +30,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -71,7 +72,11 @@ fun SettingsScreen(
     onMotionPermission: () -> Unit = {},
     update: UpdateState = UpdateState.Idle,
     onCheckUpdate: () -> Unit = {},
+    /** Samsung only: opens its sleeping-apps screen. */
+    onSamsungSleep: (() -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    val headUnit = remember { HeadUnit.isHeadUnit(context) }
     LargeTitlePage(title = "Réglages", leading = { BackButton(onBack) }) {
         // Each group arrives in turn, top to bottom.
         var order = 0
@@ -145,6 +150,10 @@ fun SettingsScreen(
             ToggleRow("Itinéraires de contrôle", "« Radar possible » à l'entrée", settings.zones, icon = Glyphs.trip, tint = Color(0xFFFF9F0A)) { on ->
                 onChange { it.copy(zones = on) }
             }
+            Divider()
+            ToggleRow("Dangers de la route", "Passages à niveau, virages dangereux, enfants", settings.hazards, icon = Glyphs.warning, tint = Color(0xFFFFD60A)) { on ->
+                onChange { it.copy(hazards = on) }
+            }
         }
         Section(
             "En voiture",
@@ -163,6 +172,12 @@ fun SettingsScreen(
                 tint = Color(0xFF32D74B),
             ) { on -> onChange { it.copy(autoStart = on) } }
             if (settings.autoStart) {
+                if (headUnit) {
+                    Divider()
+                    ToggleRow("Démarrage à l'allumage", "Dès que l'autoradio s'allume avec le contact", settings.bootStart, icon = Glyphs.car, tint = Color(0xFF34C759)) { on ->
+                        onChange { it.copy(bootStart = on) }
+                    }
+                }
                 Divider()
                 MotionRows(settings, permissions, onChange, onMotionPermission)
                 Divider()
@@ -231,6 +246,12 @@ fun SettingsScreen(
             )
             Divider()
             ActionRow("Rechercher maintenant", onClick = onCheckUpdate)
+            if (onSamsungSleep != null) {
+                Divider()
+                InfoRow("Samsung : jamais en veille", "Sinon Samsung endort Zenith entre deux trajets", icon = Glyphs.park, tint = Color(0xFF8E8E93))
+                Divider()
+                ActionRow("Ouvrir la batterie de Samsung", sound = UiSound.Kind.OPEN, onClick = onSamsungSleep)
+            }
             if (onShareTrip != null) {
                 Divider()
                 InfoRow("Dernier trajet", "Fichier GPX, pour signaler une alerte manquée", icon = Glyphs.trip, tint = Color(0xFF8E8E93))

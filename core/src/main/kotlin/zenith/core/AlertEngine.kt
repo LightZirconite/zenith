@@ -82,6 +82,8 @@ sealed interface AlertEvent {
     data class LimitChanged(override val timeMs: Long, val fromKmh: Int?, val toKmh: Int?) : AlertEvent
     data class ZoneEntered(override val timeMs: Long, val zone: ControlZone, val remainingM: Double) : AlertEvent
     data class ZoneLeft(override val timeMs: Long, val zone: ControlZone) : AlertEvent
+    /** A danger of the road ahead ([HazardWatch]), [distanceM] by the road. */
+    data class Hazard(override val timeMs: Long, val kind: HazardKind, val distanceM: Double) : AlertEvent
 }
 
 data class ActiveAlert(val radar: Radar, val distanceM: Double, val limitKmh: Int?, val overLimit: Boolean, val ageMs: Long?)
@@ -119,6 +121,8 @@ data class AlertOutput(
     val limitAhead: LimitAhead? = null,
     /** Road the driver most likely follows, from the car onwards (for the map). */
     val ahead: List<LatLon> = emptyList(),
+    /** The same road as horizon steps (for the dangers of the road); empty without a matched road. */
+    val path: List<HorizonStep> = emptyList(),
 )
 
 /**
@@ -407,7 +411,7 @@ class AlertEngine(
         val limitAhead = nextLimit?.let { it.copy(limitKmh = effectiveLimit(it.limitKmh)) }
             ?.takeIf { it.limitKmh != limit }
         val ahead = horizon?.let { RoadHorizon.polyline(it.path, settings.aheadDrawnM) }.orEmpty()
-        return AlertOutput(events, active, sectionStatus(), upcoming, limitAhead, ahead)
+        return AlertOutput(events, active, sectionStatus(), upcoming, limitAhead, ahead, horizon?.path.orEmpty())
     }
 
     private fun drop(t: Track, now: Long) =

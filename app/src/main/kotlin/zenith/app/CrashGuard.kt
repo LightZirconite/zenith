@@ -44,6 +44,24 @@ object CrashGuard {
      */
     fun report(context: Context): String? = runCatching { reportFile(context).takeIf { it.exists() }?.readText() }.getOrNull()
 
+    /**
+     * What the app held when it died: memory (an out-of-memory names only the victim, 01/12/2026),
+     * road tiles and radars loaded, the drive. Every part is optional: nothing must fail here.
+     */
+    private fun state(): String = buildList {
+        runCatching {
+            val rt = Runtime.getRuntime()
+            add("mémoire ${(rt.totalMemory() - rt.freeMemory()) / MB} Mo sur ${rt.maxMemory() / MB} Mo")
+        }
+        runCatching {
+            val data = DriveState.data.value
+            add("tuiles ${data.tilesLoaded}, radars ${data.radarCount}")
+        }
+        runCatching { add(if (DriveState.running.value) "en conduite (${DriveState.origin.value.name.lowercase()})" else "à l'arrêt") }
+    }.joinToString(" · ")
+
+    private const val MB = 1_048_576L
+
     fun clearReport(context: Context) {
         runCatching { reportFile(context).delete() }
     }
@@ -54,7 +72,7 @@ object CrashGuard {
             reportFile(context).writeText(
                 "Zenith $version · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · " +
                     "${Build.MANUFACTURER} ${Build.MODEL} · ${Build.HARDWARE}\n" +
-                    "${java.util.Date()}\n\n$what\n",
+                    "${java.util.Date()}\n${state()}\n\n$what\n",
             )
         }
     }

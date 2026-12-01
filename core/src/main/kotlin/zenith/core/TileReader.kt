@@ -47,6 +47,11 @@ internal class TileReader(private val source: CharSource, private val classes: L
     private var coords = DoubleArray(256)
     private val text = StringBuilder()
 
+    /** A hazard row before it is put on its segment: [kind, segment id, lat, lon, direction]. */
+    private class RawHazard(val kind: HazardKind, val segmentId: Long, val at: LatLon, val direction: Int)
+
+    private val hazards = ArrayList<RawHazard>()
+
     fun read(): List<RoadSegment> {
         val out = ArrayList<RoadSegment>()
         expect('{')
@@ -54,13 +59,68 @@ internal class TileReader(private val source: CharSource, private val classes: L
         while (true) {
             val key = string()
             expect(':')
-            if (key == "segments") rows(out) else skipValue()
+            when (key) {
+                "segments" -> rows(out)
+                "hazards" -> hazardRows()
+                else -> skipValue()
+            }
             when (val c = nextNonSpace()) {
                 ','.code -> continue
-                '}'.code -> return out
+                '}'.code -> return withHazards(out)
                 else -> fail("',' or '}' expected, got ${c.toChar()}")
             }
         }
+    }
+
+    private fun hazardRows() {
+        expect('[')
+        if (skipSpace() == ']'.code) return Unit.also { next() }
+        while (true) {
+            expect('[')
+            val kind = intOrNull()
+            comma()
+            val segment = long()
+            comma()
+            val lat = double()
+            comma()
+            val lon = double()
+            val direction = if (skipSpace() == ','.code) { next(); intOrNull() ?: 0 } else 0
+            expect(']')
+            // A kind this version does not know (added later): skipped.
+            kind?.let { HazardKind.entries.getOrNull(it) }?.let { hazards += RawHazard(it, segment, LatLon(lat, lon), direction) }
+            when (val c = nextNonSpace()) {
+                ','.code -> continue
+                ']'.code -> return
+                else -> fail("',' or ']' expected, got ${c.toChar()}")
+            }
+        }
+    }
+
+    /** Puts each hazard on its segment, at the vertex it is (an OSM node of the road); 30 m off: dropped. */
+    private fun withHazards(segments: MutableList<RoadSegment>): List<RoadSegment> {
+        if (hazards.isEmpty()) return segments
+        val byId = HashMap<Long, Int>(segments.size * 2)
+        segments.forEachIndexed { i, s -> byId[s.id] = i }
+        val found = HashMap<Int, MutableList<RoadHazard>>()
+        for (h in hazards) {
+            val i = byId[h.segmentId] ?: continue
+            val s = segments[i]
+            var along = 0.0
+            var best = Double.MAX_VALUE
+            var bestAlong = 0.0
+            for (k in s.points.indices) {
+                if (k > 0) along += Geo.distanceM(s.points[k - 1], s.points[k])
+                val d = Geo.distanceM(s.points[k], h.at)
+                if (d < best) {
+                    best = d
+                    bestAlong = along
+                }
+            }
+            if (best > 30.0) continue
+            found.getOrPut(i) { ArrayList() } += RoadHazard(h.kind, bestAlong * s.lengthM / along.coerceAtLeast(1e-9), h.direction)
+        }
+        for ((i, list) in found) segments[i] = segments[i].copy(hazards = list.sortedBy { it.offsetM })
+        return segments
     }
 
     private fun rows(out: MutableList<RoadSegment>) {

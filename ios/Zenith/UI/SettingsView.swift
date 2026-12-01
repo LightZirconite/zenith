@@ -126,6 +126,13 @@ struct SettingsView: View {
                 text: "« Radar possible » à l'entrée",
                 on: settings.zones
             ) { settings.zones = $0 }
+            SettingsSeparator()
+            SettingsToggleRow(
+                icon: .hazards,
+                title: "Dangers de la route",
+                text: "Passages à niveau, virages dangereux, enfants",
+                on: settings.hazards
+            ) { settings.hazards = $0 }
         }
     }
 
@@ -529,6 +536,7 @@ private struct SettingsIcon {
     static let danger = SettingsIcon(symbol: "waveform", rgb: 0xFF375F)
     static let passResult = SettingsIcon(symbol: "checkmark", rgb: 0x30D158)
     static let zones = SettingsIcon(symbol: "road.lanes", rgb: 0xFF9F0A)
+    static let hazards = SettingsIcon(symbol: "exclamationmark.triangle.fill", rgb: 0xFFD60A)
     static let autoStart = SettingsIcon(symbol: "power", rgb: 0x32D74B)
     static let moving = SettingsIcon(symbol: "car.fill", rgb: 0x34C759)
     static let autoStop = SettingsIcon(symbol: "parkingsign", rgb: 0x8E8E93)

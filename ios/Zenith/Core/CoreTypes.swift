@@ -107,7 +107,7 @@ struct LimitAheadInfo: Equatable {
 /** One alert event of a fix. */
 struct DriveEvent: Equatable {
     enum Kind: String {
-        case approach, brake, passed, sectionStarted, sectionEnded, overspeed, limitChanged, zoneEntered, zoneLeft
+        case approach, brake, passed, sectionStarted, sectionEnded, overspeed, limitChanged, zoneEntered, zoneLeft, hazard
     }
 
     let kind: Kind
@@ -159,6 +159,14 @@ struct Snapshot: Equatable {
     let zone: ZoneInfo?
     /** The rain rule lowered limitKmh (130 → 110…): the sign shows a raindrop. */
     var rainLowered = false
+    /** Next danger of the road ahead once announced (core HazardAhead): "Passage à niveau"… */
+    var hazard: HazardInfo? = nil
+}
+
+/** A danger of the road ahead: what it is ([label]) and how far by the road. */
+struct HazardInfo: Equatable {
+    let label: String
+    let distanceM: Double
 }
 
 /** What the sky looks like on screen (the core's SkyKind). */
@@ -283,7 +291,8 @@ extension Snapshot {
             events: s.events.map(DriveEvent.init),
             estimated: s.estimated,
             zone: s.drivenZone.map(ZoneInfo.init),
-            rainLowered: s.rainLowered
+            rainLowered: s.rainLowered,
+            hazard: s.hazardLabel.map { HazardInfo(label: $0, distanceM: s.hazardM) }
         )
     }
 }

@@ -158,6 +158,19 @@ data class Permissions(
         /** System dialog "let Zenith run in the background without restriction". */
         fun batteryIntent(context: Context) =
             Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
+
+        /** A Samsung phone: it puts little-opened apps to sleep on top of Android's own rules. */
+        val samsung: Boolean get() = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+
+        /**
+         * Where Samsung keeps its sleeping apps (Device care › Battery, names not documented by
+         * Samsung: both known ones tried), else Zenith's own app page (Battery › Unrestricted).
+         */
+        fun samsungSleepIntents(context: Context): List<Intent> = listOf(
+            Intent().setClassName("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity"),
+            Intent().setClassName("com.samsung.android.lool", "com.samsung.android.sm.ui.battery.BatteryActivity"),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")),
+        )
     }
 }
 
@@ -194,6 +207,9 @@ fun Onboarding(
     spotifyConnected: Boolean = false,
     /** The big button: the next missing permission, one after the other. */
     onNext: () -> Unit = {},
+    /** Samsung: its sleeping-apps screen was opened once (Zenith cannot read the list, it trusts the driver). */
+    samsungSleepDone: Boolean = false,
+    onSamsungSleep: () -> Unit = {},
 ) {
     val missing = permissions.missing(motionWanted, autoStart)
     val showMotion = permissions.motionAvailable && motionWanted
@@ -249,6 +265,18 @@ fun Onboarding(
             onClick = onBattery,
             modifier = Modifier.cascade(order++),
         )
+        if (Permissions.samsung) {
+            Step(
+                title = "Samsung · jamais en veille",
+                text = "Samsung endort les applis peu ouvertes : alertes muettes, démarrage automatique raté. Dans Batterie › " +
+                    "Limites d'utilisation en arrière-plan, ajoute Zenith aux « Applis jamais en veille » (ou mets sa batterie " +
+                    "« Sans restriction »), puis reviens.",
+                granted = samsungSleepDone,
+                onClick = onSamsungSleep,
+                action = "Ouvrir",
+                modifier = Modifier.cascade(order++),
+            )
+        }
         if (showMotion) {
             Step(
                 title = "Démarrage en roulant",
@@ -582,14 +610,23 @@ fun UpdateBlockedWindow(visible: Boolean, version: String, onSettings: () -> Uni
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "Ouvre Paramètres › Sécurité et confidentialité › Blocage automatique, désactive-le (ton code est " +
-                        "demandé ; il se réactive seul un peu plus tard), reviens ici et touche Réessayer.",
+                    "Touche « Ouvrir le Blocage automatique » (sinon : Paramètres › Sécurité et confidentialité › " +
+                        "Blocage automatique), désactive-le avec ton code, reviens ici et touche Réessayer.",
                     color = Color.White.copy(alpha = 0.8f),
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
                 )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Pour ne plus jamais avoir à le refaire : sur le même écran, coupe aussi l'option qui le réactive " +
+                        "tout seul au bout de 30 minutes. Les mises à jour de Zenith s'installeront ensuite toutes seules.",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 Spacer(Modifier.height(8.dp))
-                InviteButton("Ouvrir les paramètres", Color.White, Color.Black, UiSound.Kind.OPEN, onSettings)
+                InviteButton("Ouvrir le Blocage automatique", Color.White, Color.Black, UiSound.Kind.OPEN, onSettings)
                 InviteButton("Réessayer", Color(0xFF30D158), Color.Black, UiSound.Kind.SUCCESS, onRetry)
                 InviteButton("Plus tard", null, Color.White.copy(alpha = 0.85f), UiSound.Kind.CLOSE, onLater)
             }

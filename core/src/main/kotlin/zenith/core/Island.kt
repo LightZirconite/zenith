@@ -7,20 +7,22 @@ package zenith.core
  */
 object Island {
     /** What the island shows, most urgent first. */
-    enum class State { NONE, APPROACH, SLOW_DOWN, SECTION, PASSED }
+    enum class State { NONE, APPROACH, SLOW_DOWN, SECTION, PASSED, HAZARD }
 
     /** How long the small green "Radar passé" stays after a radar. */
     const val PASSED_MS = 2_500L
 
     /**
      * [alert]: a radar alert on screen; [overLimit]: too fast for it; [section]: an average-speed
-     * section under way; [passedAgoMs]: time since the last radar was passed, -1 if none.
+     * section under way; [passedAgoMs]: time since the last radar was passed, -1 if none;
+     * [hazard]: a danger of the road ahead (level crossing…), after everything about radars.
      */
-    fun state(alert: Boolean, overLimit: Boolean, section: Boolean, passedAgoMs: Long): State = when {
+    fun state(alert: Boolean, overLimit: Boolean, section: Boolean, passedAgoMs: Long, hazard: Boolean = false): State = when {
         alert && overLimit -> State.SLOW_DOWN
         alert -> State.APPROACH
         section -> State.SECTION
         passedAgoMs in 0 until PASSED_MS -> State.PASSED
+        hazard -> State.HAZARD
         else -> State.NONE
     }
 

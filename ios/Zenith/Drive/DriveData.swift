@@ -142,6 +142,7 @@ final class DriveData {
             let count = tiles.count
             // A tile that failed once and came back (network back) no longer shows an error.
             change { $0.tilesLoaded = count; $0.loading = false; $0.tileError = failed; $0.roadsReady = ready }
+            CrashGuard.shared.note(tiles: count)
         }
     }
 

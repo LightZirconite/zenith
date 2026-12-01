@@ -24,6 +24,8 @@ final class SettingsStore {
     var passResult: Bool { didSet { defaults.set(passResult, forKey: "say_pass") } }
     /** Control itineraries announced on entry. */
     var zones: Bool { didSet { defaults.set(zones, forKey: "say_zones") } }
+    /** Dangers of the road announced: level crossings, dangerous bends, children. */
+    var hazards: Bool { didSet { defaults.set(hazards, forKey: "say_hazards") } }
     /** Beeps getting faster while too fast near a radar. */
     var dangerBeeps: Bool { didSet { defaults.set(dangerBeeps, forKey: "danger_beeps") } }
     /** The music pauses while the voice speaks (else it slides down and back up). */
@@ -71,6 +73,7 @@ final class SettingsStore {
         earlySpeeding = bool("early_speeding", false)
         passResult = bool("say_pass", true)
         zones = bool("say_zones", true)
+        hazards = bool("say_hazards", true)
         dangerBeeps = bool("danger_beeps", true)
         pauseMusic = bool("voice_pause", false)
         raiseVolume = bool("raise_volume", true)

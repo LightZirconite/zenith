@@ -41,6 +41,10 @@
         <package android:name="com.spotify.music" />
         <package android:name="com.google.android.youtube" />
         <package android:name="com.google.android.apps.youtube.music" />
+        <!-- Samsung's Auto Blocker: its own screen, opened when it blocks an update. -->
+        <package android:name="com.samsung.android.rampart" />
+        <!-- Samsung's sleeping apps (Device care › Battery). -->
+        <package android:name="com.samsung.android.lool" />
     </queries>
 
     <application

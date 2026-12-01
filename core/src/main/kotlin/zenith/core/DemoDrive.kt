@@ -11,8 +11,9 @@ data class DemoScenario(
 /**
  * Hidden demo: about three and a half minutes on the real D 107 (Corsica, OSM tile bundled in
  * core). The driver first speeds past a radar (warning, brake, danger beeps, "too fast"), passes a
- * second one at the limit, enters a control itinerary, slows for the 50 village shown ahead, then
- * drives a section whose start camera is unknown (placed on the road from the end and its length).
+ * second one at the limit, enters a control itinerary, hears of a dangerous bend, slows for the 50
+ * village shown ahead, then drives a section whose start camera is unknown (placed on the road
+ * from the end and its length).
  * Fixes go through the normal [DrivingSession].
  */
 object DemoDrive {
@@ -25,6 +26,8 @@ object DemoDrive {
     private const val ZONE_TO_M = 3_600.0
     private const val SECTION_END_M = 3_950.0
     private const val SECTION_LENGTH_M = 800.0
+    /** A dangerous bend in the control itinerary, before the village (announced above 50 km/h). */
+    private const val BEND_M = 2_250.0
     private const val OVER_KMH = 18
     private const val ACCEL_MPS2 = 1.5
     private const val BRAKE_MPS2 = 2.0
@@ -43,10 +46,19 @@ object DemoDrive {
         // Parts of the D 107 have no limit tag: the demo gives them the last known one, so the sign shows.
         var last: Int? = null
         val limits = path.associate { step -> step.segment.id to (step.limitKmh ?: last ?: DEFAULT_KMH).also { last = it } }
+        // The bend sits on the segment that holds BEND_M along the path, in the drive's direction.
+        val bendStep = path.last { it.startM <= BEND_M }
+        val bendAlong = BEND_M - bendStep.startM
+        val bend = RoadHazard(
+            HazardKind.CURVE,
+            if (bendStep.forward) bendAlong else bendStep.segment.lengthM - bendAlong,
+            direction = if (bendStep.forward) 1 else 2,
+        )
         val network = RoadNetwork(
             raw.segments.map { seg ->
                 val fill = limits[seg.id]?.takeIf { seg.maxspeedForward == null && seg.maxspeedBackward == null }
-                if (fill == null) seg else seg.copy(maxspeedForward = fill, maxspeedBackward = fill, limitSource = LimitSource.EXPLICIT)
+                val filled = if (fill == null) seg else seg.copy(maxspeedForward = fill, maxspeedBackward = fill, limitSource = LimitSource.EXPLICIT)
+                if (seg.id == bendStep.segment.id) filled.copy(hazards = listOf(bend)) else filled
             },
         )
         fun limitAt(d: Double): Int = limits[path.lastOrNull { it.startM <= d }?.segment?.id] ?: DEFAULT_KMH

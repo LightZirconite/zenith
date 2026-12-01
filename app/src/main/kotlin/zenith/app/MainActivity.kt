@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
@@ -114,6 +115,7 @@ class MainActivity : ComponentActivity() {
             var permissionResults by remember { mutableIntStateOf(0) }
             val permissions = remember(resumeCount, permissionResults) { Permissions.read(context) }
             var onboarded by remember { mutableStateOf(prefs.getBoolean(KEY_ONBOARDED, false)) }
+            var samsungSleepDone by remember { mutableStateOf(prefs.getBoolean(KEY_SAMSUNG_SLEEP, false)) }
             // Every permission is required (the music's notification access aside): the welcome screen
             // comes back whenever one is missing, a new one or one taken back (never during a drive).
             val showWelcome = !running && (!onboarded || permissions.missing(settings.motionWanted, settings.autoStart) > 0)
@@ -286,6 +288,7 @@ class MainActivity : ComponentActivity() {
                     onMotionPermission = onMotion,
                     update = update,
                     onCheckUpdate = { scope.launch { Updater.checkAndDownload(context, force = true) } },
+                    onSamsungSleep = if (Permissions.samsung) ::openSamsungSleep else null,
                 )
                 Screen.WELCOME -> Onboarding(
                     permissions = permissions,
@@ -302,6 +305,12 @@ class MainActivity : ComponentActivity() {
                     mediaStep = mediaStep,
                     spotifyConnected = spotify.connected,
                     onNext = onNext,
+                    samsungSleepDone = samsungSleepDone,
+                    onSamsungSleep = {
+                        openSamsungSleep()
+                        prefs.edit { putBoolean(KEY_SAMSUNG_SLEEP, true) }
+                        samsungSleepDone = true
+                    },
                     onDone = {
                         prefs.edit { putBoolean(KEY_ONBOARDED, true) }
                         onboarded = true
@@ -355,7 +364,7 @@ class MainActivity : ComponentActivity() {
                 UpdateBlockedWindow(
                     visible = blocked != null && screen == Screen.DRIVE && !running,
                     version = blocked?.version.orEmpty(),
-                    onSettings = { openSettings(securitySettings()) },
+                    onSettings = ::openAutoBlocker,
                     onRetry = Updater::retry,
                     onLater = { Updater.dismissBlocked(context) },
                 )
@@ -482,7 +491,40 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Samsung puts its Auto Blocker under the security settings; elsewhere the same page is close. */
+    private fun openSamsungSleep() {
+        for (intent in Permissions.samsungSleepIntents(this)) {
+            if (runCatching { startActivity(intent) }.isSuccess) return
+        }
+    }
+
     private fun securitySettings(): Intent = Intent(Settings.ACTION_SECURITY_SETTINGS)
+
+    /**
+     * Samsung's Auto Blocker screen, straight away when its app lets us: its launch entry, else
+     * one of its exported screens that looks like the main one (Samsung documents none, the names
+     * are tried), else the security settings that hold it.
+     */
+    private fun openAutoBlocker() {
+        val pm = packageManager
+        val candidates = buildList {
+            pm.getLaunchIntentForPackage(AUTO_BLOCKER)?.let(::add)
+            val activities = runCatching {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(AUTO_BLOCKER, PackageManager.GET_ACTIVITIES).activities
+            }.getOrNull().orEmpty()
+            val hints = listOf("Main", "Setting", "Rampart", "AutoBlocker")
+            activities.filter { it.exported && it.permission == null }
+                .map { a -> a to hints.indexOfFirst { a.name.contains(it, ignoreCase = true) } }
+                .filter { it.second >= 0 }
+                .sortedBy { it.second }
+                .forEach { (a, _) -> add(Intent().setClassName(AUTO_BLOCKER, a.name)) }
+            add(securitySettings())
+        }
+        for (intent in candidates) {
+            if (runCatching { startActivity(intent) }.isSuccess) return
+        }
+        openSettings(Intent(Settings.ACTION_SETTINGS))
+    }
 
     private fun openSettings(intent: Intent) {
         runCatching { startActivity(intent) }
@@ -543,6 +585,10 @@ class MainActivity : ComponentActivity() {
         private const val KEY_MEDIA_STEP = "media_step"
         /** Version code the music invitation was last shown for. */
         private const val KEY_MUSIC_INVITE = "music_invite_version"
+        /** The Samsung sleeping-apps screen was opened from the welcome page. */
+        private const val KEY_SAMSUNG_SLEEP = "samsung_sleep"
+        /** Samsung's Auto Blocker ("Blocage automatique"). */
+        private const val AUTO_BLOCKER = "com.samsung.android.rampart"
     }
 }
 

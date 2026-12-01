@@ -14,6 +14,17 @@ landuse, departmental roads back at 90), and 50 on a trunk road in town was near
 Built-up areas come from landuse polygons and from blocks of residential streets, on a ~110 m
 grid; small isolated patches are dropped. Such roads are cut where the default changes.
 
+Dangers of the road on the road's own nodes are written to each tile's "hazards" list as
+[kind, segment id, lat, lon, direction]: kind 0 level crossing (railway=level_crossing), 1
+dangerous bend (French signs A1a–A1d, hazard=curve…), 2 children (signs A13a/A13b,
+hazard=children / school_zone); direction 0 both ways, 1 only travelling along the segment, 2
+only against it (direction=forward/backward on the node). Signs beside the road (not one of its
+nodes) are not used: which road and which way they face is unknown.
+
+Where such a road carries a town sign on one of its nodes (traffic_sign=city_limit, FR:EB10,
+FR:EB20), a change between built-up and not found within SIGN_SNAP_M of it is moved onto the
+sign: the 50 then starts and ends where the real sign stands, not on the ~110 m grid.
+
 Each run checks that rule against the roads whose limit is tagged (two-way roads of the same
 classes), by road class ("--check" prints only that, without writing tiles).
 
@@ -50,8 +61,68 @@ MIN_PATCH_CELLS = 4  # ~5 ha
 STREET_CELLS = 4  # a 3 × 3 block with residential streets in this many cells is built up
 URBAN_RING = 1  # cells around the road that must all be built up for 50
 MIN_RUN_M = 100  # shorter in/out runs inside a way are noise along a boundary
+SIGN_SNAP_M = 200  # a built-up edge this close to a town sign on the road moves onto it
 URBAN_KMH = 50
 ROW = 1_000_000  # cell key = row * ROW + column
+
+# Dangers of the road (module doc); indices match core HazardKind.
+HAZARD_LEVEL_CROSSING, HAZARD_CURVE, HAZARD_CHILDREN = 0, 1, 2
+HAZARD_NAMES = ["passages à niveau", "virages dangereux", "enfants"]
+CURVE_HAZARDS = {"curve", "curves", "dangerous_curve", "dangerous_curves", "turn", "turns", "bend", "bends", "sharp_curve"}
+CHILDREN_HAZARDS = {"children", "school_zone", "school"}
+CURVE_SIGN = re.compile(r"(^|[;,\s])FR:A1[a-d]\b")
+CHILDREN_SIGN = re.compile(r"(^|[;,\s])FR:A13[ab]?\b")
+
+
+CITY_SIGN = re.compile(r"(^|[;,\s])(city_limit|FR:EB10|FR:EB20)\b")
+
+
+def is_town_sign(tags):
+    return tags.get("traffic_sign") == "city_limit" or bool(CITY_SIGN.search(tags.get("traffic_sign", "")))
+
+
+def metres(a, b):
+    return math.dist((a[0] * 111_000, a[1] * 78_000), (b[0] * 111_000, b[1] * 78_000))
+
+
+def snap_to_signs(flags, coords, signs):
+    """Moves each change of [flags] lying within SIGN_SNAP_M (along the way) of a town sign at
+    node index in [signs] onto that sign; returns the new flags."""
+    if not signs:
+        return flags
+    out = list(flags)
+    along = [0.0]
+    for k in range(1, len(coords)):
+        along.append(along[-1] + metres(coords[k - 1], coords[k]))
+    changes = [k for k in range(1, len(out)) if out[k] != out[k - 1]]
+    for f in changes:
+        sign = min(signs, key=lambda c: abs(along[c] - along[f]))
+        if abs(along[sign] - along[f]) > SIGN_SNAP_M or sign == f:
+            continue
+        if sign < f:
+            out[sign:f] = [out[f]] * (f - sign)
+        else:
+            out[f:sign] = [out[f - 1]] * (sign - f)
+    return out
+
+
+def hazard_of(tags):
+    """Kind of danger a node of the road carries, or None (module doc)."""
+    if tags.get("railway") == "level_crossing":
+        return HAZARD_LEVEL_CROSSING
+    hazard = tags.get("hazard", "")
+    sign = tags.get("traffic_sign", "")
+    if hazard in CURVE_HAZARDS or CURVE_SIGN.search(sign):
+        return HAZARD_CURVE
+    if hazard in CHILDREN_HAZARDS or CHILDREN_SIGN.search(sign):
+        return HAZARD_CHILDREN
+    return None
+
+
+def hazard_direction(tags):
+    """1 along the OSM way, 2 against it, 0 both or unknown."""
+    d = tags.get("direction") or tags.get("traffic_sign:direction") or ""
+    return {"forward": 1, "backward": 2}.get(d, 0)
 
 
 def parse_speed(value):
@@ -251,10 +322,27 @@ class JunctionCounter(osmium.SimpleHandler):
         self.junction.set(refs[-1])
 
 
+class HazardNodes(osmium.SimpleHandler):
+    """Nodes carrying a danger of the road (read through a tag filter: a fast extra pass)."""
+
+    def __init__(self):
+        super().__init__()
+        self.kinds = {}
+        self.town_signs = set()
+
+    def node(self, n):
+        kind = hazard_of(n.tags)
+        if kind is not None:
+            self.kinds[n.id] = (kind, hazard_direction(n.tags))
+        if is_town_sign(n.tags):
+            self.town_signs.add(n.id)
+
+
 class TileWriter:
     def __init__(self, out_dir):
         self.out_dir = out_dir
         self.files = {}
+        self.hazards = {}
         self.count = 0
 
     def write(self, segment, coords):
@@ -265,6 +353,7 @@ class TileWriter:
             for i in range(math.floor(min(lats) * TILE_PER_DEG), math.floor(max(lats) * TILE_PER_DEG) + 1)
             for j in range(math.floor(min(lons) * TILE_PER_DEG), math.floor(max(lons) * TILE_PER_DEG) + 1)
         }
+        self.last_keys = keys
         line = json.dumps(segment, separators=(",", ":"), ensure_ascii=False)
         for key in keys:
             f = self.files.get(key)
@@ -279,17 +368,30 @@ class TileWriter:
             f.write(line)
         self.count += 1
 
+    def hazard(self, row):
+        """A hazard of the segment just written, in every tile that segment went to."""
+        for key in self.last_keys:
+            self.hazards.setdefault(key, []).append(row)
+
     def close(self):
-        for f in self.files.values():
-            f.write("\n]}\n")
+        for key, f in self.files.items():
+            f.write("\n]")
+            rows = self.hazards.get(key)
+            if rows:
+                f.write(',"hazards":[\n' + ",\n".join(json.dumps(r, separators=(",", ":")) for r in rows) + "\n]")
+            f.write("}\n")
             f.close()
 
 
 class SegmentBuilder(osmium.SimpleHandler):
     """Pass 2: splits ways at junctions (and built-up edges) and writes segments to tiles."""
 
-    def __init__(self, junction, place, writer, check=None):
+    def __init__(self, junction, place, writer, check=None, hazards=None, town_signs=None):
         super().__init__()
+        self.hazards = hazards or {}
+        self.town_signs = town_signs or set()
+        self.snapped = 0
+        self.hazard_counts = [0] * len(HAZARD_NAMES)
         self.junction = junction
         self.place = place
         self.writer = writer
@@ -312,7 +414,8 @@ class SegmentBuilder(osmium.SimpleHandler):
             self.check.add(highway, fwd, [(loc.lat, loc.lon) for _, loc in nodes])
         if self.writer is None:
             return
-        if oneway == -1:
+        reversed_way = oneway == -1
+        if reversed_way:
             nodes.reverse()
             fwd, bwd = bwd, fwd
             oneway = 1
@@ -320,7 +423,12 @@ class SegmentBuilder(osmium.SimpleHandler):
         # No limit at all: default of the place where it is clear (Place), else none.
         flags = None
         if fwd is None and bwd is None and highway in AREA_CLASSES:
-            flags = self.place.along([(loc.lat, loc.lon) for _, loc in nodes])
+            coords_all = [(loc.lat, loc.lon) for _, loc in nodes]
+            flags = self.place.along(coords_all)
+            signs = [k for k, (ref, _) in enumerate(nodes) if ref in self.town_signs]
+            snapped = snap_to_signs(flags, coords_all, signs)
+            self.snapped += snapped != flags
+            flags = snapped
         start = 0
         piece = 0
         for k in range(1, len(nodes)):
@@ -340,6 +448,18 @@ class SegmentBuilder(osmium.SimpleHandler):
                     [seg_id, part[0][0], part[-1][0], oneway, seg_fwd, seg_bwd, seg_src, CLASS_INDEX[highway], name, coords],
                     coords,
                 )
+                # A hazard node shared by two pieces goes to the first one only (the last node of
+                # a piece is the first of the next, except at the end of the way).
+                last = len(part) if k == len(nodes) - 1 else len(part) - 1
+                for ref, loc in part[:last]:
+                    found = self.hazards.get(ref)
+                    if found is None:
+                        continue
+                    kind, direction = found
+                    if reversed_way and direction:
+                        direction = 3 - direction
+                    self.writer.hazard([kind, seg_id, round(loc.lat, 6), round(loc.lon, 6), direction])
+                    self.hazard_counts[kind] += 1
                 start = k
                 piece += 1
 
@@ -360,11 +480,17 @@ def main():
     if not only_check:
         os.makedirs(out_dir, exist_ok=True)
         writer = TileWriter(out_dir)
-    builder = SegmentBuilder(counter.junction, place, writer, check)
+    hazards = HazardNodes()
+    if not only_check:
+        hazards.apply_file(pbf, filters=[osmium.filter.KeyFilter("railway", "hazard", "traffic_sign")])
+    builder = SegmentBuilder(counter.junction, place, writer, check, hazards.kinds, hazards.town_signs)
     builder.apply_file(pbf, locations=True, idx="flex_mem")
     if writer:
         writer.close()
         print(f"{writer.count} segments ({builder.area_segments} avec la limite par défaut du lieu), {len(writer.files)} tiles")
+        print("dangers sur les routes : " + ", ".join(f"{n} {name}" for n, name in zip(builder.hazard_counts, HAZARD_NAMES))
+              + f" ({len(hazards.kinds)} nœuds balisés dans l'extrait)")
+        print(f"panneaux d'agglomération : {len(hazards.town_signs)} dans l'extrait, {builder.snapped} routes calées dessus")
     check.report()
 
 

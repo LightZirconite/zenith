@@ -368,7 +368,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
 
     /** Licence, rain and "too fast" rules, and what is announced, follow the settings during the drive. */
     private func applyProfile() {
-        Bridge.shared.setAnnounce(speeding: settings.speeding, passResult: settings.passResult, zones: settings.zones)
+        Bridge.shared.setAnnounce(speeding: settings.speeding, passResult: settings.passResult, zones: settings.zones, hazards: settings.hazards)
         let p = (settings.probationary, settings.raining, settings.earlySpeeding)
         if let a = appliedProfile, a == p { return }
         appliedProfile = p

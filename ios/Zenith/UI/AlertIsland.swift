@@ -42,7 +42,8 @@ extension DriveScreen {
                 alert: alert != nil,
                 overLimit: alert?.overLimit == true,
                 section: snapshot?.section != nil,
-                passedAgoMs: passedAgoMs
+                passedAgoMs: passedAgoMs,
+                hazard: snapshot?.hazard != nil
             )
             let island = dynamicIsland
             let look = shape(mode, island: island)
@@ -89,6 +90,8 @@ extension DriveScreen {
             case .passed:
                 // Around the camera the words need room on both sides of it.
                 return (CGSize(width: island ? min(wide, 346) : 230, height: 37), 19, 1)
+            case .hazard:
+                return (CGSize(width: island ? min(wide, 346) : min(wide, 290), height: island ? 37 : 40), island ? 19 : 20, 1)
             }
         }
 
@@ -121,6 +124,12 @@ extension DriveScreen {
                 passed(island: island)
                     .frame(width: size.width, height: size.height)
                     .transition(Self.contentFade)
+            case .hazard:
+                if let hazard = snapshot?.hazard {
+                    hazardView(hazard, island: island)
+                        .frame(width: size.width, height: size.height)
+                        .transition(Self.contentFade)
+                }
             }
         }
 
@@ -291,6 +300,45 @@ extension DriveScreen {
             }
         }
 
+        /** A danger of the road ahead: a yellow warning sign, what it is, how far (round the camera on a Dynamic Island). */
+        private func hazardView(_ hazard: HazardInfo, island: Bool) -> some View {
+            let badge = ZStack {
+                Circle().fill(Ink.yellow).frame(width: 22, height: 22)
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10, weight: .heavy))
+                    .foregroundStyle(Color.black)
+            }
+            return Group {
+                if island {
+                    HStack(spacing: 0) {
+                        HStack(spacing: 8) {
+                            badge
+                            Text(verbatim: hazard.label).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Color.clear.frame(width: Self.hardware.width, height: 1)
+                        Text(verbatim: Words.distance(hazard.distanceM))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .foregroundStyle(Ink.yellow)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .padding(.horizontal, 12)
+                } else {
+                    HStack(spacing: 9) {
+                        badge
+                        Text(verbatim: hazard.label).lineLimit(1).minimumScaleFactor(0.8)
+                        Spacer(minLength: 0)
+                        Text(verbatim: Words.distance(hazard.distanceM)).lineLimit(1).foregroundStyle(Ink.yellow)
+                    }
+                    .padding(.leading, 8)
+                    .padding(.trailing, 16)
+                }
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Color.white)
+        }
+
         // MARK: Pieces
 
         /** The radar's sign and type on the left, its distance on the right; clear of the camera on a Dynamic Island. */
@@ -345,6 +393,9 @@ extension DriveScreen {
                     "encore \(Words.distance(section.remainingM))"
             case .passed:
                 return passFlash ? "Trop vite au radar" : "Radar passé"
+            case .hazard:
+                guard let hazard = snapshot?.hazard else { return "" }
+                return "\(hazard.label) dans \(Words.distance(hazard.distanceM))"
             }
         }
     }

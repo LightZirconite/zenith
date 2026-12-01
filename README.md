@@ -24,6 +24,8 @@ Zenith ne vient pas du Play Store : Play Protect peut bloquer l'installation, pa
 
 Ensuite, Zenith se met à jour tout seul.
 
+**Samsung** : le « Blocage automatique » (Paramètres › Sécurité et confidentialité) refuse les applis venues d'ailleurs que les stores, mises à jour comprises. Désactive-le, et coupe aussi l'option qui le réactive seul au bout de 30 minutes : les mises à jour s'installeront ensuite toutes seules. Si une mise à jour est bloquée, Zenith ouvre une fenêtre qui y mène. Ajoute aussi Zenith aux applis « jamais en veille » (Batterie › Limites d'utilisation en arrière-plan), sinon Samsung l'endort entre deux trajets.
+
 ## Installation sur iPhone (SideStore)
 
 Zenith ne vient pas de l'App Store : il s'installe avec [SideStore](https://sidestore.io), gratuit, avec ton identifiant Apple (sans compte développeur payant). Il faut iOS 26 ou plus récent.
@@ -53,6 +55,8 @@ Zenith ne vient pas de l'App Store : il s'installe avec [SideStore](https://side
 | Démarrage auto (désactivable d'un interrupteur) | en roulant ou à la connexion de la voiture | en roulant, et à la connexion de la voiture par une automatisation Raccourcis (voir plus bas) ; désactivé, l'automatisation reste mais ne démarre plus rien |
 | Mises à jour | installées seules | proposées par SideStore, une confirmation |
 | Volume monté pendant la conduite | oui | oui (glissière de volume du système) |
+| Démarrage à l'allumage (autoradio Android) | oui, sur un appareil sans téléphone | sans objet (iOS ne lance aucune app au démarrage) |
+| Samsung (blocage des mises à jour, mise en veille) | fenêtre et réglage qui y mènent | sans objet |
 
 ## Zenith et Waze
 
@@ -70,11 +74,12 @@ Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tourn
 - Radars fixes, feux rouges, tronçons et itinéraires de contrôle, uniquement sur ta route
 - Alertes vocales en français et bips qui s'accélèrent si tu roules trop vite ; la musique baisse en douceur, sans s'arrêter
 - Moyenne en direct sur les radars tronçons
-- Tu choisis ce qui est annoncé : les radars toujours, le reste à la carte (excès de vitesse, bips de danger, résultat au passage, itinéraires de contrôle) ; « trop vite » à partir de la vitesse où un radar flashe, marge déduite (ou dès 3 km/h si tu préfères)
+- Dangers de la route sur ta route : passages à niveau, virages dangereux et enfants signalés dans OpenStreetMap
+- Tu choisis ce qui est annoncé : les radars toujours, le reste à la carte (excès de vitesse, bips de danger, résultat au passage, itinéraires de contrôle, dangers de la route) ; « trop vite » à partir de la vitesse où un radar flashe, marge déduite (ou dès 3 km/h si tu préfères)
 - Petite carte pour te situer, et un décollage dans les étoiles vers la Terre le temps de trouver le GPS
 - Petite fenêtre par-dessus Waze ou Maps ; sur iPhone aussi l'Activité en direct (écran verrouillé, Dynamic Island)
 - Musique à l'écran (Android : Spotify, YouTube, Deezer… ; iPhone : Spotify et Apple Music), avec le Canvas Spotify qui prend plus de place à l'arrêt ; glisse pour changer de titre
-- Démarre seul quand tu roules (et sur Android quand l'une de tes voitures se connecte), s'arrête seul une fois garé
+- Démarre seul quand tu roules (et sur Android quand l'une de tes voitures se connecte, ou dès que l'autoradio s'allume), s'arrête seul une fois garé
 - Mode pluie automatique, et la météo à l'écran (pluie, neige, orage, brouillard) dès l'ouverture, avec une goutte sur le panneau quand la pluie baisse la limite
 - Mises à jour automatiques
 

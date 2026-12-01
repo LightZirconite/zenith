@@ -17,6 +17,8 @@ final class CrashGuard {
     private(set) var report: String?
 
     @ObservationIgnored private let file: URL
+    /** Version, device, date: the report's first lines, built at launch. */
+    @ObservationIgnored private var baseHeader = ""
 
     private init() {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -27,14 +29,14 @@ final class CrashGuard {
 
     /** Installs the handlers; called once at launch. */
     func install() {
-        let header = """
+        baseHeader = """
             Zenith \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") \
             (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"))
             \(Self.machine()) · iOS \(UIDevice.current.systemVersion)
             \(ISO8601DateFormatter().string(from: Date()))
 
             """
-        CrashFile.prepare(path: file.path, header: header)
+        CrashFile.prepare(path: file.path, header: baseHeader + "\n")
         NSSetUncaughtExceptionHandler { e in
             let text = "Exception \(e.name.rawValue): \(e.reason ?? "")\n" + e.callStackSymbols.joined(separator: "\n") + "\n"
             CrashFile.append(text)
@@ -46,6 +48,27 @@ final class CrashGuard {
                 raise(s)
             }
         }
+    }
+
+    /**
+     * What the app holds now (memory, road tiles), written into a future report's header (as on
+     * Android). Called when the tiles change; any thread.
+     */
+    func note(tiles: Int) {
+        guard !baseHeader.isEmpty else { return }
+        CrashFile.prepare(path: file.path, header: baseHeader + "mémoire \(Self.footprintMB()) Mo · tuiles \(tiles)\n\n")
+    }
+
+    /** The app's memory as iOS counts it (phys_footprint), -1 if unknown. */
+    private static func footprintMB() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : -1
     }
 
     /** Put away (shared, or dismissed). */

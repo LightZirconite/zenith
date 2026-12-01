@@ -41,6 +41,15 @@ class DemoDriveTest {
     }
 
     @Test
+    fun `a dangerous bend is announced once, inside the itinerary, before the section`() {
+        val bend = events.filterIsInstance<AlertEvent.Hazard>().single()
+        assertEquals(HazardKind.CURVE, bend.kind)
+        val order = events.filter { it is AlertEvent.ZoneEntered || it is AlertEvent.Hazard || it is AlertEvent.SectionStarted }.map { it::class.simpleName }
+        assertEquals(listOf("ZoneEntered", "Hazard", "SectionStarted"), order)
+        assertTrue(snaps.any { it.hazard?.kind == HazardKind.CURVE })
+    }
+
+    @Test
     fun `next radar is shown on the road before its alert`() {
         assertTrue(snaps.any { it.upcoming?.radar?.id == "demo-1" && it.upcoming.roadName == "D 107" && it.alerts.isEmpty() })
     }

@@ -27,6 +27,8 @@ data class SettingsState(
     val passResult: Boolean = true,
     /** Control itineraries announced on entry. */
     val zones: Boolean = true,
+    /** Dangers of the road announced: level crossings, dangerous bends, children. */
+    val hazards: Boolean = true,
     /** Beeps getting faster while too fast near a radar. */
     val dangerBeeps: Boolean = true,
     /** The music pauses while the voice speaks (else it slides down and back up). */
@@ -39,6 +41,8 @@ data class SettingsState(
     val autoStart: Boolean = true,
     /** Drive started by itself when the phone starts riding in a vehicle (activity recognition). */
     val motionStart: Boolean = true,
+    /** Head unit (no telephony): drive started as it boots, that is when the ignition turns on. */
+    val bootStart: Boolean = true,
     /** Rain mode from the weather (Open-Meteo) while driving. */
     val autoRain: Boolean = true,
     /** Rain, snow, storm, fog drawn over the screen from the weather where the phone is ([SkyWatch]). */
@@ -54,7 +58,7 @@ data class SettingsState(
 ) {
     val profile: DriverProfile get() = DriverProfile(probationary = probationary, raining = raining, earlySpeeding = earlySpeeding)
 
-    val announce: AnnouncePrefs get() = AnnouncePrefs(speeding = speeding, passResult = passResult, zones = zones)
+    val announce: AnnouncePrefs get() = AnnouncePrefs(speeding = speeding, passResult = passResult, zones = zones, hazards = hazards)
 
     /** The start by activity recognition is wanted: its own switch and the master one. */
     val motionWanted: Boolean get() = autoStart && motionStart
@@ -81,6 +85,7 @@ object UserSettings {
             earlySpeeding = p.getBoolean("early_speeding", false),
             passResult = p.getBoolean("say_pass", true),
             zones = p.getBoolean("say_zones", true),
+            hazards = p.getBoolean("say_hazards", true),
             dangerBeeps = p.getBoolean("danger_beeps", true),
             // New key: the voice now lowers the music by default, the old "pause" choice is not kept.
             pauseMusic = p.getBoolean("voice_pause", false),
@@ -90,6 +95,7 @@ object UserSettings {
             weatherFx = p.getBoolean("weather_fx", true),
             autoStart = p.getBoolean("auto_start", true),
             motionStart = p.getBoolean("motion_start", true),
+            bootStart = p.getBoolean("boot_start", true),
             cars = readCars(p.getString("cars", null))
                 // The single car of earlier versions.
                 ?: p.getInt("car_id", -1).takeIf { it >= 0 }?.let { listOf(Car(it, p.getString("car_name", null) ?: "Ta voiture")) }
@@ -112,6 +118,7 @@ object UserSettings {
             putBoolean("early_speeding", next.earlySpeeding)
             putBoolean("say_pass", next.passResult)
             putBoolean("say_zones", next.zones)
+            putBoolean("say_hazards", next.hazards)
             putBoolean("danger_beeps", next.dangerBeeps)
             putBoolean("voice_pause", next.pauseMusic)
             putBoolean("auto_stop", next.autoStop)
@@ -120,6 +127,7 @@ object UserSettings {
             putBoolean("weather_fx", next.weatherFx)
             putBoolean("auto_start", next.autoStart)
             putBoolean("motion_start", next.motionStart)
+            putBoolean("boot_start", next.bootStart)
             putString("cars", JSONArray(next.cars.map { JSONObject().put("id", it.associationId).put("name", it.name) }).toString())
             putBoolean("spotify_canvas", next.spotifyCanvas)
             putBoolean("pip_large", next.pipLarge)

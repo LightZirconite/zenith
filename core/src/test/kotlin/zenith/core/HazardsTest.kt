@@ -1,0 +1,81 @@
+package zenith.core
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class HazardsTest {
+    private val seeds = 1..8
+
+    private fun road(id: Long, from: Long, to: Long, y0: Double, y1: Double, hazards: List<RoadHazard> = emptyList(), x: Double = 0.0) =
+        RoadSegment(id, from, to, listOf(Sim.ll(x, y0), Sim.ll(x, y1)), false, 90, 90, roadClass = "primary", name = "D 1", hazards = hazards)
+
+    private fun drive(network: RoadNetwork, radars: List<Radar>, toY: Double, speedMps: Double, seed: Int) =
+        DrivingSession.replay(Sim.drive(listOf(0.0 to 0.0, 0.0 to toY), speedMps, noiseM = 4.0, seed = seed), DrivingSession(network, radars))
+
+    private fun List<DriveSnapshot>.hazards() = flatMap { it.events }.filterIsInstance<AlertEvent.Hazard>()
+
+    @Test
+    fun `a tile's hazards go on their segment at their node, unknown kinds and strays dropped`() {
+        val tile = """{"v":1,"segments":[
+            [1000,1,2,0,90,90,0,2,"D 1",[45.0,3.0,45.001,3.0,45.002,3.0]],
+            [2000,2,3,0,90,90,0,2,"D 1",[45.002,3.0,45.003,3.0]]
+        ],"hazards":[[0,1000,45.001,3.0],[1,2000,45.003,3.0,2],[9,1000,45.0,3.0],[0,1000,45.1,3.0],[0,7,45.0,3.0]]}"""
+        val (a, b) = RoadTiles.parse(tile)
+        assertEquals(1, a.hazards.size)
+        assertEquals(HazardKind.LEVEL_CROSSING, a.hazards[0].kind)
+        assertEquals(a.lengthM / 2, a.hazards[0].offsetM, 0.5)
+        assertEquals(RoadHazard(HazardKind.CURVE, b.lengthM, 2), b.hazards.single().copy(offsetM = b.lengthM))
+        assertEquals(b.lengthM, b.hazards.single().offsetM, 0.5)
+    }
+
+    @Test
+    fun `announced once on the road ahead, a few seconds before, shown until passed`() {
+        val network = RoadNetwork(listOf(road(1, 1, 2, 0.0, 1_500.0), road(2, 2, 3, 1_500.0, 3_000.0, listOf(RoadHazard(HazardKind.LEVEL_CROSSING, 500.0)))))
+        for (seed in seeds) {
+            val snaps = drive(network, emptyList(), 2_600.0, 25.0, seed)
+            val said = snaps.hazards()
+            assertEquals(1, said.size, "seed $seed")
+            assertEquals(HazardKind.LEVEL_CROSSING, said[0].kind)
+            assertTrue(said[0].distanceM in 250.0..HazardWatch.rangeM(90.0) + 15, "seed $seed: ${said[0].distanceM}")
+            val atY = { s: DriveSnapshot -> Sim.frame.toXY(s.position).y }
+            assertNotNull(snaps.first { atY(it) in 1_900.0..1_950.0 }.hazard, "seed $seed: shown before")
+            assertNull(snaps.first { atY(it) > 2_080.0 }.hazard, "seed $seed: gone once passed")
+        }
+    }
+
+    @Test
+    fun `a sign for the other direction, a slow bend and a crossing with its radar stay silent`() {
+        val otherWay = RoadNetwork(listOf(road(1, 1, 2, 0.0, 3_000.0, listOf(RoadHazard(HazardKind.CHILDREN, 2_000.0, direction = 2)))))
+        val bend = RoadNetwork(listOf(road(1, 1, 2, 0.0, 3_000.0, listOf(RoadHazard(HazardKind.CURVE, 2_000.0)))))
+        val crossing = RoadNetwork(listOf(road(1, 1, 2, 0.0, 3_000.0, listOf(RoadHazard(HazardKind.LEVEL_CROSSING, 2_000.0)))))
+        val radar = Radar("pn", Sim.ll(0.0, 2_010.0), RadarType.LEVEL_CROSSING, null)
+        for (seed in seeds) {
+            assertEquals(emptyList(), drive(otherWay, emptyList(), 2_500.0, 25.0, seed).hazards(), "seed $seed")
+            assertEquals(emptyList(), drive(bend, emptyList(), 2_500.0, 11.0, seed).hazards(), "seed $seed: bend at 40 km/h")
+            assertEquals(1, drive(bend, emptyList(), 2_500.0, 22.0, seed).hazards().size, "seed $seed: bend at 80 km/h")
+            assertEquals(emptyList(), drive(crossing, listOf(radar), 2_500.0, 25.0, seed).hazards(), "seed $seed")
+        }
+    }
+
+    @Test
+    fun `a hazard on a parallel road is never announced`() {
+        val network = RoadNetwork(
+            listOf(
+                road(1, 1, 2, 0.0, 3_000.0),
+                road(2, 3, 4, 0.0, 3_000.0, listOf(RoadHazard(HazardKind.LEVEL_CROSSING, 1_500.0)), x = 150.0),
+            ),
+        )
+        for (seed in seeds) assertEquals(emptyList(), drive(network, emptyList(), 2_500.0, 25.0, seed).hazards(), "seed $seed")
+    }
+
+    @Test
+    fun `said as the driver chose`() {
+        val e = AlertEvent.Hazard(0, HazardKind.LEVEL_CROSSING, 310.0)
+        assertEquals("Passage à niveau dans 300 mètres", Announcer.plan(e)?.text)
+        assertEquals(Cue.CHIME, Announcer.plan(e)?.cue)
+        assertNull(Announcer.plan(e, AnnouncePrefs(hazards = false)))
+    }
+}

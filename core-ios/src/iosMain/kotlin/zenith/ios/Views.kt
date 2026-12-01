@@ -129,6 +129,7 @@ class CoreEvent(
                 is AlertEvent.LimitChanged -> v("limitChanged", fromKmh = e.fromKmh, toKmh = e.toKmh)
                 is AlertEvent.ZoneEntered -> v("zoneEntered", distanceM = e.remainingM)
                 is AlertEvent.ZoneLeft -> v("zoneLeft")
+                is AlertEvent.Hazard -> v("hazard", distanceM = e.distanceM)
             }
         }
     }
@@ -160,6 +161,9 @@ class CoreSnapshot(
     val drivenZone: CoreZone?,
     /** The rain rule lowered limitKmh: a drop on the sign. */
     val rainLowered: Boolean,
+    /** Next danger of the road ahead once announced ("Passage à niveau"…), nil if none; [hazardM] -1 then. */
+    val hazardLabel: String?,
+    val hazardM: Double,
 ) {
     internal companion object {
         fun of(s: DriveSnapshot, prefs: AnnouncePrefs) = CoreSnapshot(
@@ -183,6 +187,8 @@ class CoreSnapshot(
             estimated = s.estimated,
             drivenZone = s.zone?.let { CoreZone.of(it.zone, it.remainingM) },
             rainLowered = s.rainLowered,
+            hazardLabel = s.hazard?.kind?.label,
+            hazardM = s.hazard?.distanceM ?: -1.0,
         )
     }
 }

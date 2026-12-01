@@ -54,8 +54,8 @@ object Bridge {
     private var prefs = AnnouncePrefs()
 
     /** Radars are always announced; each of these can be turned off (see AnnouncePrefs). */
-    fun setAnnounce(speeding: Boolean, passResult: Boolean, zones: Boolean) {
-        prefs = AnnouncePrefs(speeding, passResult, zones)
+    fun setAnnounce(speeding: Boolean, passResult: Boolean, zones: Boolean, hazards: Boolean) {
+        prefs = AnnouncePrefs(speeding, passResult, zones, hazards)
     }
 
     /** A CoreLocation fix: a negative accuracy, speed or course means unknown. */
@@ -223,8 +223,8 @@ object Bridge {
     // ---- Alert island, speed ring, night, trip summary ----
 
     /** [passedAgoMs]: -1 when no radar was passed. 0 none, 1 approach, 2 slow down, 3 section, 4 passed. */
-    fun islandState(alert: Boolean, overLimit: Boolean, section: Boolean, passedAgoMs: Long): Int =
-        Island.state(alert, overLimit, section, passedAgoMs).ordinal
+    fun islandState(alert: Boolean, overLimit: Boolean, section: Boolean, passedAgoMs: Long, hazard: Boolean): Int =
+        Island.state(alert, overLimit, section, passedAgoMs, hazard).ordinal
 
     fun islandPassedMs(): Long = Island.PASSED_MS
 

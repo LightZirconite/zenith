@@ -6,6 +6,21 @@ package zenith.core
  */
 enum class LimitSource { EXPLICIT, IMPLICIT, INFERRED, AREA }
 
+/** A danger of the road worth a word, from OSM ([label] shown, [spoken] said). */
+enum class HazardKind(val label: String, val spoken: String) {
+    LEVEL_CROSSING("Passage à niveau", "Passage à niveau"),
+    CURVE("Virage dangereux", "Virage dangereux"),
+    CHILDREN("Enfants", "Attention, enfants"),
+}
+
+/**
+ * A danger on a segment, [offsetM] from its start (forward travel). [direction]: 0 both ways, 1
+ * only travelling forward, 2 only backward (a sign facing one way).
+ */
+data class RoadHazard(val kind: HazardKind, val offsetM: Double, val direction: Int = 0) {
+    fun applies(forward: Boolean): Boolean = direction == 0 || (direction == 1) == forward
+}
+
 /** A road piece between two graph nodes. Forward = from [fromNode] to [toNode]. */
 data class RoadSegment(
     val id: Long,
@@ -20,6 +35,8 @@ data class RoadSegment(
     val roadClass: String? = null,
     /** Road reference or name ("A 7", "Rue de la Paix"). */
     val name: String? = null,
+    /** Dangers on this piece of road (level crossing, dangerous bend…), from the tile's "hazards". */
+    val hazards: List<RoadHazard> = emptyList(),
 ) {
     init {
         require(points.size >= 2) { "segment $id needs at least 2 points" }

@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import zenith.core.ActiveAlert
 import zenith.core.DriveSnapshot
+import zenith.core.HazardAhead
 import zenith.core.Island
 import zenith.core.SectionStatus
 import kotlin.math.roundToInt
@@ -73,6 +74,7 @@ private val IslandRed = Color(0xFFFF453A)
 private val IslandOrange = Color(0xFFFF9F0A)
 private val IslandGreen = Color(0xFF32D74B)
 private val IslandBlue = Color(0xFF3D8BFF)
+private val IslandYellow = Color(0xFFFFD60A)
 private val IslandDim = Color(0xFFEBEBF5).copy(alpha = 0.6f)
 private val IslandPale = Color(0xFFFFE1DC).copy(alpha = 0.8f)
 
@@ -83,6 +85,7 @@ private sealed interface IslandContent {
     data class SlowDown(val alert: ActiveAlert, val progress: Float, val over: String?) : IslandContent
     data class Section(val section: SectionStatus) : IslandContent
     data class Passed(val flash: Boolean) : IslandContent
+    data class Hazard(val hazard: HazardAhead) : IslandContent
 }
 
 /**
@@ -112,7 +115,7 @@ fun AlertIsland(
     // Distance at first sight of this radar, for the approach bar.
     var start by remember(alert?.radar?.id) { mutableFloatStateOf(alert?.distanceM?.toFloat() ?: 0f) }
     if (alert != null && alert.distanceM > start) start = alert.distanceM.toFloat()
-    val state = Island.state(alert != null, alert?.overLimit == true, s?.section != null, if (passedShown) 0L else -1L)
+    val state = Island.state(alert != null, alert?.overLimit == true, s?.section != null, if (passedShown) 0L else -1L, s?.hazard != null)
     val progress = alert?.let { Island.progress(it.distanceM, start.toDouble()) } ?: 0f
     val up = state != Island.State.NONE
     LaunchedEffect(up) { onShown(up) }
@@ -122,6 +125,7 @@ fun AlertIsland(
         Island.State.SLOW_DOWN -> IslandContent.SlowDown(alert!!, progress, Island.overText(s?.speedKmh, alert.limitKmh))
         Island.State.SECTION -> IslandContent.Section(s!!.section!!)
         Island.State.PASSED -> IslandContent.Passed(passedFlash)
+        Island.State.HAZARD -> IslandContent.Hazard(s!!.hazard!!)
         Island.State.NONE -> IslandContent.None
     }
 
@@ -154,6 +158,7 @@ fun AlertIsland(
             Island.State.SLOW_DOWN -> Triple(bigWidth, 136.dp, 32.dp)
             Island.State.SECTION -> Triple(bigWidth, 110.dp, 32.dp)
             Island.State.PASSED -> Triple(230.dp, 37.dp, 19.dp)
+            Island.State.HAZARD -> Triple(minOf(bigWidth, 290.dp), 40.dp, 20.dp)
         }
         val grow = spring<Dp>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
         val width by animateDpAsState(w, grow, label = "islandW")
@@ -166,6 +171,7 @@ fun AlertIsland(
                 Island.State.SLOW_DOWN -> IslandRed
                 Island.State.SECTION -> IslandBlue
                 Island.State.PASSED -> if (passedFlash) IslandRed else IslandGreen
+                Island.State.HAZARD -> IslandYellow
                 Island.State.NONE -> Color.Transparent
             },
             tween(400),
@@ -211,6 +217,7 @@ fun AlertIsland(
                     is IslandContent.SlowDown -> SlowDown(shownContent)
                     is IslandContent.Section -> SectionUnderWay(shownContent.section)
                     is IslandContent.Passed -> Passed(shownContent.flash)
+                    is IslandContent.Hazard -> HazardRow(shownContent.hazard)
                     IslandContent.None -> Box(Modifier.fillMaxSize())
                 }
             }
@@ -244,6 +251,7 @@ private fun describe(c: IslandContent): String = when (c) {
     is IslandContent.SlowDown -> "Ralentis, ${c.alert.radar.type.label} dans ${distanceText(c.alert.distanceM)}"
     is IslandContent.Section -> "Tronçon, moyenne ${c.section.averageKmh.roundToInt()} km/h"
     is IslandContent.Passed -> if (c.flash) "Trop vite au radar" else "Radar passé"
+    is IslandContent.Hazard -> "${c.hazard.kind.label} dans ${distanceText(c.hazard.distanceM)}"
     IslandContent.None -> ""
 }
 
@@ -366,5 +374,18 @@ private fun Passed(flash: Boolean) {
             Icon(Glyphs.check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(13.dp))
         }
         Text(if (flash) "Trop vite au radar" else "Radar passé", color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+/** A danger of the road ahead: a yellow warning sign, what it is, how far. */
+@Composable
+private fun HazardRow(h: HazardAhead) {
+    Row(Modifier.fillMaxSize().padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(24.dp).background(IslandYellow, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Glyphs.warning, contentDescription = null, tint = Color.Black, modifier = Modifier.size(15.dp))
+        }
+        Spacer(Modifier.width(9.dp))
+        Text(h.kind.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(distanceText(h.distanceM), color = IslandYellow, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
 }
