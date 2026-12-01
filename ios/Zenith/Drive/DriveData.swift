@@ -11,6 +11,8 @@ final class DriveData {
     private static let base = "https://github.com/LightZirconite/zenith/releases/download/data"
     private static let day: TimeInterval = 24 * 3600
     private static let retry: TimeInterval = 60
+    /** Road tiles within this distance stay in memory (5 km are wanted around the car). */
+    private static let keepM: Double = 12_000
     /** radars.json is rebuilt several times a day (new official cameras, Lufop). */
     private static let radarsMaxAge: TimeInterval = 4 * 3600
     /** Radars abroad grow slowly (what the Lufop quota leaves after France). */
@@ -122,10 +124,14 @@ final class DriveData {
                 }
                 pending.remove(name)
             }
-            // Keep a ring of neighbours in memory, drop tiles far behind.
-            var keep = Set<String>()
-            for (ti, tj) in wanted {
-                for di in -1...1 { for dj in -1...1 { keep.insert(Bridge.shared.tileFileName(i: ti + Int32(di), j: tj + Int32(dj))) } }
+            // Only the tiles within keepM stay in memory: a whole ring of neighbours around Paris filled
+            // Android's heap (out of memory). The margin over the 5 km wanted spares reloads.
+            let near = Bridge.shared.tilesAround(lat: lat, lon: lon, marginM: Self.keepM).map { Int32($0.intValue) }
+            var keep = Set(lastWanted)
+            var k = 0
+            while k + 1 < near.count {
+                keep.insert(Bridge.shared.tileFileName(i: near[k], j: near[k + 1]))
+                k += 2
             }
             tiles = tiles.filter { keep.contains($0.key) }
             let net = Bridge.shared.network(tiles: Array(tiles.values))

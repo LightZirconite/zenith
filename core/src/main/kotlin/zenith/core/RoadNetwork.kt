@@ -55,19 +55,44 @@ data class RoadCandidate(
 
 class RoadNetwork(segments: Collection<RoadSegment>) {
     private val index = GridIndex<RoadSegment>()
-    private val byNode = HashMap<Long, MutableList<RoadSegment>>()
     val segments: List<RoadSegment> = segments.toList()
 
+    /**
+     * Segments by node, as two arrays sorted by node (a hash map of lists took about 130 bytes a
+     * node: tens of megabytes for a city): [nodeKeys] the node of each end, [nodeSegs] its segment,
+     * in the order the segments were given.
+     */
+    private val nodeKeys: LongArray
+    private val nodeSegs: IntArray
+
     init {
-        for (s in this.segments) {
-            index.insert(BBox.of(s.points), s)
-            byNode.getOrPut(s.fromNode) { mutableListOf() }.add(s)
-            byNode.getOrPut(s.toNode) { mutableListOf() }.add(s)
+        for (s in this.segments) index.insert(BBox.of(s.points), s)
+        val n = this.segments.size * 2
+        val keys = LongArray(n)
+        for ((k, s) in this.segments.withIndex()) {
+            keys[2 * k] = s.fromNode
+            keys[2 * k + 1] = s.toNode
         }
+        val order = IntArray(n) { it }
+        sortStable(order, keys)
+        nodeKeys = LongArray(n) { keys[order[it]] }
+        nodeSegs = IntArray(n) { order[it] / 2 }
     }
 
     /** Segments touching [node]. */
-    fun segmentsAt(node: Long): List<RoadSegment> = byNode[node].orEmpty()
+    fun segmentsAt(node: Long): List<RoadSegment> {
+        var lo = 0
+        var hi = nodeKeys.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (nodeKeys[mid] < node) lo = mid + 1 else hi = mid
+        }
+        if (lo == nodeKeys.size || nodeKeys[lo] != node) return emptyList()
+        val out = ArrayList<RoadSegment>(4)
+        var i = lo
+        while (i < nodeKeys.size && nodeKeys[i] == node) out += segments[nodeSegs[i++]]
+        return out
+    }
 
     /** Directed segments leaving [node] that may legally be driven. */
     fun departuresFrom(node: Long): List<Pair<RoadSegment, Boolean>> = segmentsAt(node).mapNotNull { s ->
@@ -117,4 +142,30 @@ class RoadNetwork(segments: Collection<RoadSegment>) {
         // Planar lengths differ slightly from haversine lengths; rescale offsets to the latter.
         return best?.let { if (along > 0) Projection(it.offset * s.lengthM / along, it.distance, it.bearing, it.point) else it }
     }
+}
+
+/** Sorts the positions [order] by [keys], equal keys kept in their order (merge sort, no boxing). */
+private fun sortStable(order: IntArray, keys: LongArray) {
+    var src = order
+    var dst = IntArray(order.size)
+    var width = 1
+    while (width < order.size) {
+        var lo = 0
+        while (lo < order.size) {
+            val mid = minOf(lo + width, order.size)
+            val hi = minOf(lo + 2 * width, order.size)
+            var a = lo
+            var b = mid
+            var k = lo
+            while (a < mid && b < hi) dst[k++] = if (keys[src[b]] < keys[src[a]]) src[b++] else src[a++]
+            while (a < mid) dst[k++] = src[a++]
+            while (b < hi) dst[k++] = src[b++]
+            lo = hi
+        }
+        val t = src
+        src = dst
+        dst = t
+        width *= 2
+    }
+    if (src !== order) src.copyInto(order)
 }

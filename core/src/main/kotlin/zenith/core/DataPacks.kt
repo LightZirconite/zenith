@@ -2,15 +2,12 @@ package zenith.core
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
 import kotlin.math.floor
 
 /** Everything radars.json holds. */
@@ -78,27 +75,8 @@ object RoadTiles {
     }
 
     /** Segment rows: [id, from, to, oneway, fwd, bwd, src, class, name, [lat, lon, ...]]. */
-    fun parse(text: String): List<RoadSegment> {
-        val rows = Json.parseToJsonElement(text).jsonObject.getValue("segments").jsonArray
-        return rows.mapNotNull { row ->
-            val a = row.jsonArray
-            val flat = a[9].jsonArray.map { it.jsonPrimitive.doubleOrNull ?: return@mapNotNull null }
-            if (flat.size < 4) return@mapNotNull null
-            RoadSegment(
-                id = a[0].jsonPrimitive.long,
-                fromNode = a[1].jsonPrimitive.long,
-                toNode = a[2].jsonPrimitive.long,
-                points = flat.chunked(2) { LatLon(it[0], it[1]) },
-                oneway = a[3].jsonPrimitive.intOrNull == 1,
-                maxspeedForward = a[4].intOrNull(),
-                maxspeedBackward = a[5].intOrNull(),
-                limitSource = a[6].intOrNull()?.let { SOURCES.getOrNull(it) } ?: LimitSource.INFERRED,
-                roadClass = a[7].intOrNull()?.let { CLASSES.getOrNull(it) },
-                name = (a[8] as? JsonPrimitive)?.takeIf { it.isString }?.content,
-            )
-        }
-    }
+    fun parse(text: String): List<RoadSegment> = parse(charSourceOf(text))
 
-    private fun kotlinx.serialization.json.JsonElement.intOrNull(): Int? =
-        if (this is JsonNull) null else (this as? JsonPrimitive)?.intOrNull
+    /** The same, read as it streams in (a gzip reader on Android): the tile is never held whole as text. */
+    fun parse(source: CharSource): List<RoadSegment> = TileReader(source, CLASSES, SOURCES).read()
 }

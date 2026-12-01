@@ -130,7 +130,7 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
                             // Offline: the cached tile still does.
                             runCatching { download(key.fileName, file) }.onFailure { Log.w("Zenith", "data tile refresh", it) }
                         }
-                        runCatching { RoadTiles.parse(GZIPInputStream(file.inputStream()).bufferedReader().use { it.readText() }) }
+                        runCatching { GZIPInputStream(file.inputStream()).bufferedReader().use { r -> RoadTiles.parse { r.read(it) } } }
                             // A damaged cached tile would fail forever: fetched again on the next try.
                             .onFailure { file.delete() }
                             .getOrThrow()
@@ -141,9 +141,9 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
                     if (segments != null) tiles[key] = segments else failedAtMs[key] = System.currentTimeMillis()
                     pending -= key
                 }
-                // Keep a ring of neighbours in memory, drop tiles far behind.
-                val keep = wanted.flatMap { k -> (-1..1).flatMap { di -> (-1..1).map { dj -> RoadTiles.Key(k.i + di, k.j + dj) } } }.toSet()
-                tiles.keys.retainAll(keep)
+                // Only the tiles within KEEP_M stay in memory: a whole ring of neighbours around Paris
+                // took the 256 MB heap (out of memory). The margin over the 5 km wanted spares reloads.
+                tiles.keys.retainAll(RoadTiles.keysAround(p, KEEP_M) + lastWanted)
                 network = RoadNetwork(tiles.values.flatten().distinctBy { it.id })
                 // A tile that failed once and came back (network back) no longer shows an error.
                 _status.update { it.copy(tilesLoaded = tiles.size, loading = false, tileError = failed, roadsReady = settled(lastWanted)) }
@@ -238,6 +238,8 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
         const val BASE = "https://github.com/LightZirconite/zenith/releases/download/data"
         const val DAY_MS = 24 * 3_600_000L
         const val RETRY_MS = 60_000L
+        /** Road tiles within this distance stay in memory (5 km are wanted around the car). */
+        const val KEEP_M = 12_000.0
         /** radars.json is rebuilt six times a day (new official cameras, Lufop). */
         const val RADARS_MAX_AGE_MS = 4 * 3_600_000L
         /** Radars abroad grow slowly (what the quota leaves after France). */
