@@ -144,4 +144,45 @@ class AlertEngineTest {
         val over = snaps.events().filterIsInstance<AlertEvent.Overspeed>()
         assertEquals(OverspeedLevel.WARN, over.last().level)
     }
+
+    @Test
+    fun `ralentis is only said from the speed the radar flashes at`() {
+        val radar = Radar("R", Sim.ll(0.0, 1_500.0), RadarType.FIXED, limitKmh = 50, directionDeg = 0.0)
+        // 53 km/h in a 50: a radar retains 48, nothing to say.
+        assertTrue(run(listOf(radar), 53 / 3.6).events().none { it is AlertEvent.Brake })
+        // 62 km/h: said, with the time to hear it and brake gently (more than 4 s before the radar).
+        val brake = run(listOf(radar), 62 / 3.6).events().filterIsInstance<AlertEvent.Brake>().single()
+        assertTrue(brake.distanceM > 4 * 62 / 3.6, "brake at ${brake.distanceM}")
+    }
+
+    @Test
+    fun `radar without a limit takes the limit of its own road, not of the road driven now`() {
+        val network = RoadNetwork(
+            listOf(
+                Sim.seg(1, 1, 2, 0.0 to -500.0, 0.0 to 1_200.0, limit = 80),
+                Sim.seg(2, 2, 3, 0.0 to 1_200.0, 0.0 to 2_600.0, limit = 50),
+            ),
+        )
+        val radar = Radar("R", Sim.ll(0.0, 1_500.0), RadarType.FIXED, directionDeg = 0.0)
+        val snaps = run(listOf(radar), 22.0, network)
+        assertEquals(50, snaps.events().filterIsInstance<AlertEvent.Approach>().single().limitKmh)
+        assertEquals(50, snaps.first { it.upcoming != null }.upcoming!!.limitKmh)
+        // 79 km/h past a radar of a 50 road.
+        assertTrue(snaps.events().filterIsInstance<AlertEvent.Passed>().single().wouldFlash)
+    }
+
+    @Test
+    fun `section ends at its end camera, not where a rounded length puts it`() {
+        // Announced 1 km, cameras really 1 250 m apart.
+        val network = RoadNetwork(listOf(Sim.seg(1, 1, 2, 0.0 to -500.0, 0.0 to 2_600.0, oneway = true, limit = 110)))
+        val start = Radar("S", Sim.ll(0.0, 500.0), RadarType.SECTION_START, 110, 0.0, sectionLengthM = 1_000.0)
+        val end = Radar("E", Sim.ll(0.0, 1_750.0), RadarType.SECTION_END, 110, 0.0)
+        val snaps = run(listOf(start, end), 120 / 3.6, network)
+        val ended = snaps.first { s -> s.events.any { it is AlertEvent.SectionEnded } }
+        assertTrue(Sim.frame.toXY(ended.position).y >= 1_750, "ended at ${Sim.frame.toXY(ended.position).y}")
+        assertEquals(120.0, ended.events.filterIsInstance<AlertEvent.SectionEnded>().single().averageKmh, 2.0)
+        // What is left is the road to the camera.
+        val mid = snaps.first { Sim.frame.toXY(it.position).y > 1_300 && it.section != null }
+        assertEquals(1_750 - Sim.frame.toXY(mid.position).y, mid.section!!.remainingM, 25.0)
+    }
 }

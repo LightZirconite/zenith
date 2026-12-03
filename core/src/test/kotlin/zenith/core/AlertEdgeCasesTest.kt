@@ -180,4 +180,93 @@ class AlertEdgeCasesTest {
         tracker.advance(30.0, 3_800)
         assertEquals(900.0, tracker.remainingM, 0.1)
     }
+
+    @Test
+    fun `radar just before a junction is passed, even when a block leads back to it`() {
+        // Radar 10 m before a junction; 100 m further a block (three right turns) leads back to
+        // its road: by road it is "ahead" again as soon as the car is past the junction.
+        val network = RoadNetwork(
+            listOf(
+                Sim.seg(1, 1, 2, 0.0 to -1_500.0, 0.0 to 900.0, limit = 50),
+                Sim.seg(2, 2, 3, 0.0 to 900.0, 0.0 to 1_000.0, limit = 50),
+                Sim.seg(3, 3, 4, 0.0 to 1_000.0, 0.0 to 1_100.0, limit = 50),
+                Sim.seg(4, 4, 5, 0.0 to 1_100.0, 0.0 to 2_500.0, limit = 50),
+                Sim.seg(5, 4, 6, 0.0 to 1_100.0, 100.0 to 1_100.0, limit = 50),
+                Sim.seg(6, 6, 7, 100.0 to 1_100.0, 100.0 to 900.0, limit = 50),
+                Sim.seg(7, 7, 2, 100.0 to 900.0, 0.0 to 900.0, limit = 50),
+            ),
+        )
+        val radar = Radar("R", Sim.ll(0.0, 990.0), RadarType.FIXED, 50, directionDeg = 0.0)
+        for (seed in seeds) {
+            val fixes = Sim.drive(listOf(0.0 to -500.0, 0.0 to 2_000.0), 70 / 3.6, noiseM = 4.0, seed = seed)
+            val snaps = replay(network, listOf(radar), fixes)
+            val events = snaps.events()
+            assertEquals(1, events.count { it is AlertEvent.Approach }, "seed $seed")
+            val passed = events.filterIsInstance<AlertEvent.Passed>()
+            assertEquals(1, passed.size, "seed $seed")
+            assertTrue(passed.single().wouldFlash, "seed $seed")
+            // Gone from the screen right after it, not shown "ahead" through the block.
+            val at = snaps.indexOfFirst { s -> s.events.any { it is AlertEvent.Passed } }
+            assertTrue(Sim.frame.toXY(snaps[at].position).y < 1_080, "seed $seed: passed at ${Sim.frame.toXY(snaps[at].position).y}")
+            assertTrue(snaps.drop(at).all { it.alerts.isEmpty() && it.upcoming == null }, "seed $seed")
+        }
+    }
+
+    @Test
+    fun `radar said from a side road is said again, with the true distance, when the car goes the long way`() {
+        // A side street cuts the corner to the radar's road (544 m); the car stays on the main
+        // road round the corner (720 m): still within the alert distance, so the radar stays
+        // followed, but what was said (the short way) no longer holds.
+        val network = RoadNetwork(
+            listOf(
+                Sim.seg(1, 1, 2, 0.0 to -1_500.0, 0.0 to 0.0, limit = 80, roadClass = "primary"),
+                Sim.seg(2, 2, 3, 0.0 to 0.0, 0.0 to 300.0, 300.0 to 300.0, limit = 80, roadClass = "primary"),
+                Sim.seg(3, 2, 3, 0.0 to 0.0, 300.0 to 300.0, limit = 80, roadClass = "residential"),
+                Sim.seg(4, 3, 4, 300.0 to 300.0, 2_000.0 to 300.0, limit = 80, roadClass = "primary"),
+            ),
+        )
+        val radar = Radar("R", Sim.ll(420.0, 300.0), RadarType.FIXED, 80, directionDeg = 90.0)
+        for (seed in seeds) {
+            val fixes = Sim.drive(listOf(0.0 to -1_000.0, 0.0 to 300.0, 1_000.0 to 300.0), 80 / 3.6, noiseM = 4.0, seed = seed)
+            val snaps = replay(network, listOf(radar), fixes)
+            val said = snaps.flatMap { s -> s.events.filterIsInstance<AlertEvent.Approach>().map { s to it } }
+            assertEquals(2, said.size, "seed $seed: ${said.map { it.second.distanceM }}")
+            // First by the side street, well short of the road really driven...
+            val (first, early) = said[0]
+            assertTrue(early.distanceM < 720 - Sim.frame.toXY(first.position).y - 100, "seed $seed: ${early.distanceM}")
+            // ...then by the main road, once the side street is behind.
+            val (at, again) = said[1]
+            assertEquals(720 - Sim.frame.toXY(at.position).y, again.distanceM, 40.0, "seed $seed")
+            assertEquals(1, snaps.events().count { it is AlertEvent.Passed }, "seed $seed")
+        }
+    }
+
+    @Test
+    fun `radar passed close by on a street that then joins its road is still ahead`() {
+        // The street runs 30 m behind the camera (over its road, no junction), then goes round
+        // and becomes that road, 200 m before the camera: 550 m by road when it is 30 m away.
+        val network = RoadNetwork(
+            listOf(
+                Sim.seg(1, 1, 2, 2_500.0 to 530.0, -60.0 to 530.0, limit = 80),
+                Sim.seg(2, 2, 3, -60.0 to 530.0, -60.0 to 300.0, limit = 80),
+                Sim.seg(3, 3, 4, -60.0 to 300.0, 0.0 to 300.0, limit = 80),
+                Sim.seg(4, 4, 5, 0.0 to 300.0, 0.0 to 2_000.0, limit = 80),
+            ),
+        )
+        val radar = Radar("R", Sim.ll(0.0, 500.0), RadarType.FIXED, 80, directionDeg = 0.0)
+        for (seed in seeds) {
+            val fixes = Sim.drive(
+                listOf(1_500.0 to 530.0, -60.0 to 530.0, -60.0 to 300.0, 0.0 to 300.0, 0.0 to 1_200.0), 80 / 3.6, noiseM = 4.0, seed = seed,
+            )
+            val snaps = replay(network, listOf(radar), fixes)
+            val said = snaps.events().filterIsInstance<AlertEvent.Approach>()
+            assertEquals(1, said.size, "seed $seed: ${said.map { it.distanceM }}")
+            assertTrue(said.single().distanceM > 450, "seed $seed: said at ${said.single().distanceM}")
+            // Followed all the way, and passed where it stands.
+            val passedAt = snaps.single { s -> s.events.any { it is AlertEvent.Passed } }
+            assertTrue(Sim.frame.toXY(passedAt.position).y > 500, "seed $seed")
+            val heard = snaps.indexOfFirst { s -> s.events.any { it is AlertEvent.Approach } }
+            assertTrue(snaps.subList(heard, snaps.indexOf(passedAt)).all { it.alerts.isNotEmpty() }, "seed $seed")
+        }
+    }
 }

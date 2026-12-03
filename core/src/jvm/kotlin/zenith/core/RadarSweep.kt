@@ -10,7 +10,8 @@ import kotlin.random.Random
  * Bench radar by radar: every radar of the tiles is driven to from every direction it measures,
  * through a random road behind it (turns at real forks included), with variants of the driver and
  * of the phone: speed under or over the limit, GPS noise, missing Doppler, a stop on the way,
- * lost fixes. Each drive is checked like a driver would: announced in time, once, never after it.
+ * lost fixes. Each drive is checked like a driver would: announced in time, once, never after it,
+ * and counted as passed once driven through.
  * `./gradlew :core:sweep --args="radars.json dossier_des_tuiles [variantes] [graine] [id d'un radar à suivre seconde par seconde]"`.
  */
 object RadarSweep {
@@ -136,6 +137,7 @@ object RadarSweep {
         var announcedD: Double? = null
         var count = 0
         var tracked = false
+        var passed = false
         var speedAtAnnounce = 0.0
         val said = mutableListOf<String>()
         val out = mutableListOf<Outcome>()
@@ -148,6 +150,7 @@ object RadarSweep {
                 println("  t=${s.timeMs / 1000} reste=${(route.radarAtM - done).toInt()} v=${s.speedKmh} route=${s.road?.segment?.name} alerte=${a?.distanceM?.toInt()} " +
                     "prochain=${s.upcoming?.radar?.id}@${s.upcoming?.distanceM?.toInt()} ${s.events.filterIsInstance<AlertEvent.Approach>().map { it.radar.id + "@" + it.distanceM.toInt() }}")
             }
+            if (s.events.any { it is AlertEvent.Passed && (it.radar.id == r.id || it.radar.id in twins) }) passed = true
             for (e in s.events) {
                 if (e !is AlertEvent.Approach || (e.radar.id != r.id && e.radar.id !in twins)) continue
                 count++
@@ -181,6 +184,10 @@ object RadarSweep {
                     out += Outcome("distance fausse", r, detail("dit ${announcedD.toInt()} m, vrai ${left.toInt()} m"))
                 }
             }
+        }
+        // Driven right through and well beyond, yet never counted as passed: no "radar passé", no flash verdict.
+        if (at != null && at <= route.radarAtM && !passed && route.line.lengthM > route.radarAtM + 150) {
+            out += Outcome("passé sans le dire", r, detail("aucun passage compté"))
         }
         if (out.isEmpty()) out += Outcome("ok", r, "")
         if (trace) println("=> ${out.joinToString { it.kind }} · $variant · ${detail("")}")
