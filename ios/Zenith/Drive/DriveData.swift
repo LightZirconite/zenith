@@ -96,12 +96,12 @@ final class DriveData {
             let exists = FileManager.default.fileExists(atPath: radarFile.path)
             if !exists || age(radarFile) > Self.radarsMaxAge {
                 let ok = download("radars.json", to: radarFile, valid: Self.isRadarList)
-                queue.async { [self] in
+                queue.async {
                     if ok {
-                        publishRadars()
+                        self.publishRadars()
                     } else if !exists {
                         // With a cached list the drive goes on with it: nothing to warn about.
-                        change { $0.radarError = "Données radars indisponibles" }
+                        self.change { $0.radarError = "Données radars indisponibles" }
                     }
                 }
                 wait = Self.retry
@@ -273,9 +273,9 @@ final class DriveData {
                 fetch.asyncAfter(deadline: .now() + Self.retry) { [weak self] in self?.fetchAbroad() }
                 return
             }
-            queue.async { [self] in
-                abroad = pack
-                deliver()
+            queue.async {
+                self.abroad = pack
+                self.deliver()
             }
         }
     }
