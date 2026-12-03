@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreLocation
 import Foundation
 import UIKit
@@ -30,7 +31,12 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private var weatherTask: Task<Void, Never>?
     private var liveSpeed = Bridge.shared.speedStabilizer()
     private var lastPipelineFixMs: Int64 = 0
-    private var lastDangerBeepMs: Int64 = 0
+    private var dangerBeeps = Bridge.shared.dangerBeeps()
+    /** The radar the driver is too fast for, as last seen: wall time (ms), distance, speed (m/s). Nil: none. */
+    private var danger: (seenMs: Int64, distanceM: Double, speedMps: Double)?
+    private var dangerTimer: Timer?
+    private var audioReset: NSObjectProtocol?
+    private var lastWeatherMs: Int64 = 0
     private var ending = false
     private var generation = 0
     private var vehicleLeftAt: Date?
@@ -62,6 +68,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private static let falseStartMs: Int64 = 5 * 60_000
     /** A vehicle exit received while fast stops the drive at the first slow fix within this delay. */
     private static let vehicleExitGrace: TimeInterval = 180
+    /** A fix older than this when it is handed over is a remembered position, not the GPS now. */
+    private static let maxFixAge: TimeInterval = 10
 
     // MARK: - Start / stop
 
@@ -76,7 +84,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         generation += 1
         let gen = generation
         lastPipelineFixMs = 0
-        lastDangerBeepMs = 0
+        dangerBeeps = Bridge.shared.dangerBeeps()
+        danger = nil
         appliedProfile = nil
         liveSpeed = Bridge.shared.speedStabilizer()
         trip = Bridge.shared.tripStats()
@@ -86,6 +95,18 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         UIApplication.shared.isIdleTimerDisabled = true
         UIDevice.current.isBatteryMonitoringEnabled = true
         if origin == .demo { startDemo(gen) } else { startLive(gen) }
+        // After the session is on the drive queue: the demo too follows the settings.
+        applyProfile()
+        // The beeps' own clock, ten times a second: their rhythm does not hang on the GPS rate.
+        dangerTimer = Timer.scheduledTimer(withTimeInterval: Bridge.shared.dangerTickS(), repeats: true) { [weak self] _ in self?.dangerBeep() }
+        // iOS restarted its audio services: every player made before is dead, the alerts would stay silent.
+        audioReset = NotificationCenter.default.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.running else { return }
+            self.speaker?.shutdown()
+            self.tones?.release()
+            self.tones = TonePlayer()
+            self.speaker = Speaker()
+        }
         // The rest after the take-off's first frames: "Démarrer" answers at once, the music slides
         // down with the animation instead of before it.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
@@ -106,10 +127,18 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "drive-start", content: content, trigger: nil))
     }
 
-    func stop() {
+    /** [leftVehicle]: the phone is out of the vehicle (walking seen), so the next ride may start a drive at once. */
+    func stop(leftVehicle: Bool = false) {
         guard running else { return }
         running = false
         generation += 1
+        dangerTimer?.invalidate()
+        dangerTimer = nil
+        danger = nil
+        if let audioReset { NotificationCenter.default.removeObserver(audioReset) }
+        audioReset = nil
+        // Still in the vehicle, as far as known: riding on must not start a new drive (MotionStarter).
+        if origin != .demo { settings.motionQuietSince = leftVehicle ? 0 : Self.nowMs() }
         manager?.stopUpdatingLocation()
         manager?.delegate = nil
         manager = nil
@@ -180,16 +209,17 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     /** The phone left the vehicle: a drive it started ends once the car is slow, now or within 3 min. */
     func motionExit() {
         guard running, origin == .motion else { return }
-        if (model.snapshot?.speedKmh ?? 0) < 10 { stop() } else { vehicleLeftAt = Date() }
+        if (model.snapshot?.speedKmh ?? 0) < 10 { stop(leftVehicle: true) } else { vehicleLeftAt = Date() }
     }
 
     /**
      * Battery saver: a drive ends by itself once over (car parked, walking away, indoors without
-     * GPS), when the setting allows.
+     * GPS), when the setting allows. [falseStart]: a drive that started by itself and never drove
+     * ends whatever the setting.
      */
-    private func endByItself() {
+    private func endByItself(falseStart: Bool = false) {
         // A drive started by the car ends when the car disconnects instead.
-        guard running, origin != .car, !ending, settings.autoStop else { return }
+        guard running, origin != .car, !ending, falseStart || settings.autoStop else { return }
         ending = true
         NSLog("Zenith: drive over, stopping by itself")
         stop()
@@ -287,6 +317,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     /** Main thread, each fix. */
     private func handle(_ loc: CLLocation) {
         guard running, origin != .demo, loc.horizontalAccuracy >= 0 else { return }
+        // iOS first hands over the last position it remembers, however old: not a fix of this drive.
+        guard abs(loc.timestamp.timeIntervalSinceNow) < Self.maxFixAge else { return }
         let gen = generation
         let timeMs = Int64(loc.timestamp.timeIntervalSince1970 * 1000)
         let fix = Bridge.shared.fix(
@@ -305,7 +337,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             if Date().timeIntervalSince(left) > Self.vehicleExitGrace {
                 vehicleLeftAt = nil
             } else if (model.shownSpeed ?? 0) < 10 {
-                stop()
+                stop(leftVehicle: true)
                 return
             }
         }
@@ -315,7 +347,6 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         if sinceLast >= 0 && sinceLast < Self.pipelineEveryMs { return }
         lastPipelineFixMs = timeMs
         data?.ensureTiles(lat: loc.coordinate.latitude, lon: loc.coordinate.longitude)
-        applyProfile()
         let wall = Date()
         let battery = UIDevice.current.batteryState
         let charging = battery == .charging || battery == .full
@@ -343,9 +374,10 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
                     speedKmh: Int32(s?.speedKmh ?? -1), roadClass: s?.roadClass, charging: charging
                 )
                 if over {
+                    let falseStart = Bridge.shared.parkFalseStart(p: p)
                     DispatchQueue.main.async { [weak self] in
                         guard let self, self.generation == gen else { return }
-                        self.endByItself()
+                        self.endByItself(falseStart: falseStart)
                     }
                 }
             }
@@ -394,6 +426,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.generation == gen, self.running else { return }
             self.model.update(s)
+            self.applyProfile()
             if let trip = self.trip {
                 let passed = s.events.filter { $0.kind == .passed }.count
                 Bridge.shared.tripAdd(
@@ -406,7 +439,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
                 self.model.setRoads(n.2)
             }
             s.events.forEach(self.announce)
-            self.dangerBeep(s)
+            self.danger = s.alerts.first(where: { $0.overLimit }).map { (seenMs: Self.nowMs(), distanceM: $0.distanceM, speedMps: Double(s.speedKmh ?? 0) / 3.6) }
             if self.settings.liveActivity { LiveActivityManager.shared.update(s) }
         }
     }
@@ -426,13 +459,14 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         speaker?.say(text, delayMs: tone.map { tones.durationMs($0) + 80 } ?? 0, urgent: e.urgent, pauseMusic: settings.pauseMusic)
     }
 
-    /** Like Coyote: while over the limit near a radar, beeps get faster as it gets closer. */
-    private func dangerBeep(_ s: Snapshot) {
-        guard settings.dangerBeeps, let alert = s.alerts.first(where: { $0.overLimit }), let tones else { return }
+    /**
+     * Like Coyote: while over the limit near a radar, beeps get faster as it gets closer. Asked ten
+     * times a second, so the rhythm does not hang on the GPS rate (core DangerBeeps).
+     */
+    private func dangerBeep() {
+        guard running, settings.dangerBeeps, let danger, let tones else { return }
         if speaker?.speaking == true { return } // never over the voice
-        let interval: Int64 = alert.distanceM < 200 ? 500 : alert.distanceM < 500 ? 1_000 : 2_000
-        if s.timeMs - lastDangerBeepMs >= interval {
-            lastDangerBeepMs = s.timeMs
+        if Bridge.shared.dangerDue(beeps: dangerBeeps, nowMs: Self.nowMs(), seenMs: danger.seenMs, distanceM: danger.distanceM, speedMps: danger.speedMps) {
             tones.play(.danger)
         }
     }
@@ -442,6 +476,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     /** Rain mode from the weather: checked every 10 minutes at the car's position (rounded to ~10 km), spoken when it changes. */
     private func watchWeather() {
         let rain = Bridge.shared.rainDetector()
+        lastWeatherMs = Self.nowMs()
         weatherTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -468,6 +503,16 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
                         read = true
                         let now = r == 1
                         if now != raining { await MainActor.run { self.rainChanged(now) } }
+                    }
+                }
+                // No network for long: the rain limits go back to normal, quietly (the sky is unknown).
+                let didRead = read
+                await MainActor.run {
+                    guard self.running else { return }
+                    if didRead {
+                        self.lastWeatherMs = Self.nowMs()
+                    } else if Bridge.shared.rainForget(rain: rain, lastReportMs: self.lastWeatherMs, nowMs: Self.nowMs()), self.settings.raining {
+                        self.settings.raining = false
                     }
                 }
                 try? await Task.sleep(nanoseconds: UInt64((read ? Self.weatherEvery : 120) * 1_000_000_000))

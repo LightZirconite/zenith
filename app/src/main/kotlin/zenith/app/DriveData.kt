@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -86,15 +87,25 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
     private val _status = MutableStateFlow(DataStatus())
     val status: StateFlow<DataStatus> = _status
 
-    /** Loads cached radars and zones now, refreshes them from GitHub when older than [RADARS_MAX_AGE_MS]. */
+    /**
+     * Loads cached radars and zones now, and keeps them fresh for the whole drive: fetched from
+     * GitHub when older than [RADARS_MAX_AGE_MS], tried again every [RETRY_MS] while that fails (a
+     * drive that starts without network, in a car park or before the head unit is online, gets its
+     * radars as soon as the network is there).
+     */
     fun loadRadars(onLoaded: (RadarData) -> Unit) = scope.launch(Dispatchers.IO) {
         onRadars = onLoaded
         if (radarFile.exists()) publishRadars()
-        if (!radarFile.exists() || age(radarFile) > RADARS_MAX_AGE_MS) {
-            runCatching { download("radars.json", radarFile) }
+        while (true) {
+            if (radarFile.exists() && age(radarFile) <= RADARS_MAX_AGE_MS) {
+                delay(RADARS_CHECK_MS)
+                continue
+            }
+            runCatching { download("radars.json", radarFile) { RadarPack.parseAll(it.readText()) } }
                 .onSuccess { publishRadars() }
                 // With a cached list the drive goes on with it: nothing to warn about.
                 .onFailure { if (radarFile.exists()) Log.w("Zenith", "data radars refresh", it) else fail("radars", it) }
+            delay(RETRY_MS)
         }
     }
 
@@ -202,10 +213,15 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
         if (abroadAsked || here.fileName in available) return
         abroadAsked = true
         scope.launch(Dispatchers.IO) {
-            if (!abroadFile.exists() || age(abroadFile) > ABROAD_MAX_AGE_MS) {
-                runCatching { download("radars_abroad.json", abroadFile) }.onFailure { Log.w("Zenith", "data radars abroad", it) }
+            // Tried until it is there (roaming data slow to come up after the border).
+            while (true) {
+                if (!abroadFile.exists() || age(abroadFile) > ABROAD_MAX_AGE_MS) {
+                    runCatching { download("radars_abroad.json", abroadFile) { RadarPack.parseAll(it.readText()) } }
+                        .onFailure { Log.w("Zenith", "data radars abroad", it) }
+                }
+                if (abroadFile.exists()) break
+                delay(RETRY_MS)
             }
-            if (!abroadFile.exists()) return@launch
             abroad = runCatching { RadarPack.parseAll(abroadFile.readText()) }.onFailure { Log.w("Zenith", "data radars abroad", it) }.getOrNull()
             deliver()
         }
@@ -218,7 +234,8 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
 
     private fun age(f: File) = System.currentTimeMillis() - f.lastModified()
 
-    private fun download(name: String, target: File) {
+    /** [valid] reads the downloaded file and throws on a bad one: the cached copy is then kept. */
+    private fun download(name: String, target: File, valid: (File) -> Unit = {}) {
         val tmp = File(target.parentFile, target.name + ".part")
         val conn = URL("$BASE/$name").openConnection() as HttpURLConnection
         conn.connectTimeout = 15_000
@@ -227,6 +244,7 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
         try {
             check(conn.responseCode == 200) { "HTTP ${conn.responseCode} pour $name" }
             conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            valid(tmp)
             check(tmp.renameTo(target)) { "renommage de $name" }
         } finally {
             conn.disconnect()
@@ -238,6 +256,8 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
         const val BASE = "https://github.com/LightZirconite/zenith/releases/download/data"
         const val DAY_MS = 24 * 3_600_000L
         const val RETRY_MS = 60_000L
+        /** How often a fresh radars.json is looked at again during a drive. */
+        const val RADARS_CHECK_MS = 10 * 60_000L
         /** Road tiles within this distance stay in memory (5 km are wanted around the car). */
         const val KEEP_M = 12_000.0
         /** radars.json is rebuilt six times a day (new official cameras, Lufop). */

@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import kotlin.concurrent.thread
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -114,6 +115,13 @@ object Updater {
     /** Hands the downloaded APK to the system installer (asks for confirmation if needed). */
     fun install(context: Context) {
         val ready = _state.value as? UpdateState.Ready ?: return
+        installingSinceMs = System.currentTimeMillis()
+        _state.value = UpdateState.Installing(ready.version)
+        // Copying the APK to the installer takes seconds on slow storage (head units): off the main thread.
+        thread(name = "zenith-install") { commit(context.applicationContext, ready) }
+    }
+
+    private fun commit(context: Context, ready: UpdateState.Ready) {
         runCatching {
             val installer = context.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -131,8 +139,6 @@ object Updater {
                 val callback = PendingIntent.getBroadcast(context, 0, Intent(context, UpdateReceiver::class.java), flags)
                 session.commit(callback.intentSender)
             }
-            installingSinceMs = System.currentTimeMillis()
-            _state.value = UpdateState.Installing(ready.version)
         }.onFailure {
             Log.w("Zenith", "update install", it)
             _state.value = UpdateState.Failed("Installation impossible : ${it.message}")

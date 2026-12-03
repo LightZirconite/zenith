@@ -69,4 +69,15 @@ class ParkDetectorTest {
         // Only automatic starts: a drive started by hand may wait longer before leaving.
         assertEquals(null, run(8 * 60, ParkDetector(0), charging = true) { t -> (t % 11).toDouble() to 0 })
     }
+
+    @Test
+    fun `a false start is told apart from a parked car`() {
+        // The "automatic stop" setting does not cover it: the app ends such a drive anyway.
+        val auto = ParkDetector(0, falseStartMs = 5 * min)
+        assertEquals(5 * 60, run(8 * 60, auto, charging = true) { t -> (t % 11).toDouble() to 0 })
+        assertTrue(auto.falseStart)
+        val parked = ParkDetector(0)
+        run(20 * 60, parked) { t -> if (t < 120) t * 15.0 to 54 else 1_800.0 to 0 }
+        assertTrue(!parked.falseStart)
+    }
 }

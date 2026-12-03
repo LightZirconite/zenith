@@ -6,6 +6,7 @@ import zenith.core.CanvasAnswer
 import zenith.core.CanvasSearch
 import zenith.core.CanvasService
 import zenith.core.Cockpit
+import zenith.core.DangerBeeps
 import zenith.core.DemoDrive
 import zenith.core.DemoScenario
 import zenith.core.AutoStartPause
@@ -128,7 +129,15 @@ object Bridge {
         }
     }.getOrDefault(emptyList())
 
-    fun tile(text: String): List<RoadSegment>? = runCatching { RoadTiles.parse(text) }.getOrNull()
+    /** A cached road tile (gzip), read as it inflates; nil when missing or damaged. */
+    fun tileFile(path: String): List<RoadSegment>? = runCatching {
+        val source = GzipSource(path)
+        try {
+            RoadTiles.parse(source)
+        } finally {
+            source.close()
+        }
+    }.getOrNull()
 
     fun network(tiles: List<List<RoadSegment>>): RoadNetwork = RoadNetwork(tiles.flatten().distinctBy { it.id })
 
@@ -161,6 +170,21 @@ object Bridge {
         runCatching { p.onFix(timeMs, LatLon(lat, lon), speedKmh.takeIf { it >= 0 }, roadClass, charging) }.getOrDefault(false)
 
     fun parkOnSilence(p: ParkDetector, nowMs: Long): Boolean = runCatching { p.onSilence(nowMs) }.getOrDefault(false)
+
+    /** The drive [p] ended is a false start: it ends whatever the "automatic stop" setting says. */
+    fun parkFalseStart(p: ParkDetector): Boolean = p.falseStart
+
+    fun dangerBeeps() = DangerBeeps()
+
+    /** Seconds between two asks of [dangerDue]. */
+    fun dangerTickS(): Double = DangerBeeps.TICK_MS / 1000.0
+
+    /** A danger beep is due now: the radar was [distanceM] away at [seenMs], the car at [speedMps]. */
+    fun dangerDue(beeps: DangerBeeps, nowMs: Long, seenMs: Long, distanceM: Double, speedMps: Double): Boolean =
+        beeps.due(nowMs, seenMs, distanceM, speedMps)
+
+    /** The weather unread since [lastReportMs]: true when the rain mode has just been forgotten. */
+    fun rainForget(rain: RainDetector, lastReportMs: Long, nowMs: Long): Boolean = rain.forget(lastReportMs, nowMs)
 
     fun rainDetector() = RainDetector()
 

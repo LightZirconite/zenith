@@ -58,6 +58,11 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         queued[ObjectIdentifier(u)] = pauseMusic
         AudioFocus.shared.acquire(pause: pauseMusic)
         synth.speak(u)
+        // A synthesizer that never reports back (audio services restarted mid-sentence) would keep the
+        // danger beeps silent and the music low for the rest of the drive: past a generous deadline
+        // (the silence before it, slow speech, whatever is queued ahead) the utterance counts as over.
+        let deadline = Double(wait) / 1000 + 8 + Double(text.count) * 0.15 + Double(queued.count) * 6
+        DispatchQueue.main.asyncAfter(deadline: .now() + deadline) { [weak self] in self?.finished(u) }
     }
 
     func shutdown() {

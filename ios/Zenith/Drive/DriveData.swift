@@ -5,7 +5,8 @@ import ZenithCore
  * Offline data built by the CI and published on the GitHub "data" release, as on Android:
  * radars.json (whole France) and 0.5° road tiles with speed limits, downloaded around the car and
  * cached on the phone, so alerts keep working without network. Loading runs on its own queue; the
- * road network is read by the drive queue under a lock.
+ * road network is read by the drive queue under a lock. The radar lists download on a queue of
+ * their own, as Android does in parallel: the road tiles never wait behind them.
  */
 final class DriveData {
     private static let base = "https://github.com/LightZirconite/zenith/releases/download/data"
@@ -17,8 +18,12 @@ final class DriveData {
     private static let radarsMaxAge: TimeInterval = 4 * 3600
     /** Radars abroad grow slowly (what the Lufop quota leaves after France). */
     private static let abroadMaxAge: TimeInterval = 7 * 24 * 3600
+    /** How often a fresh radars.json is looked at again during a drive. */
+    private static let radarsCheck: TimeInterval = 600
 
     private let queue = DispatchQueue(label: "zenith-data")
+    /** Downloads of the radar lists (no state of this class is touched there). */
+    private let fetch = DispatchQueue(label: "zenith-data-radars")
     private let lock = NSLock()
     private let dir: URL
     private let tileDir: URL
@@ -62,27 +67,53 @@ final class DriveData {
         schemaFile = tileDir.appendingPathComponent("schema")
         try? FileManager.default.createDirectory(at: tileDir, withIntermediateDirectories: true)
         let config = URLSessionConfiguration.default
+        // 15 s without a byte ends a download; the whole of it may take long on a weak link (Paris's
+        // tile is 9.5 MB): a short limit there made it start over for ever.
         config.timeoutIntervalForRequest = 15
-        config.timeoutIntervalForResource = 120
+        config.timeoutIntervalForResource = 900
         config.waitsForConnectivity = false
         http = URLSession(configuration: config)
     }
 
-    /** Loads cached radars and zones now, refreshes them from GitHub when older than 4 h. */
+    /**
+     * Loads cached radars and zones now, and keeps them fresh for the whole drive: fetched from
+     * GitHub when older than 4 h, tried again every minute while that fails (a drive that starts
+     * without network gets its radars as soon as the network is there).
+     */
     func loadRadars(_ onLoaded: @escaping (RadarData) -> Void) {
         queue.async { [self] in
             onRadars = onLoaded
-            let exists = FileManager.default.fileExists(atPath: radarFile.path)
-            if exists { publishRadars() }
-            if !exists || age(radarFile) > Self.radarsMaxAge {
-                if download("radars.json", to: radarFile) {
-                    publishRadars()
-                } else if !exists {
-                    // With a cached list the drive goes on with it: nothing to warn about.
-                    change { $0.radarError = "Données radars indisponibles" }
-                }
-            }
+            if FileManager.default.fileExists(atPath: radarFile.path) { publishRadars() }
         }
+        refreshRadars()
+    }
+
+    /** Ends with this object (the drive): each round holds it weakly. */
+    private func refreshRadars() {
+        fetch.async { [weak self] in
+            guard let self else { return }
+            var wait = Self.radarsCheck
+            let exists = FileManager.default.fileExists(atPath: radarFile.path)
+            if !exists || age(radarFile) > Self.radarsMaxAge {
+                let ok = download("radars.json", to: radarFile, valid: Self.isRadarList)
+                queue.async { [self] in
+                    if ok {
+                        publishRadars()
+                    } else if !exists {
+                        // With a cached list the drive goes on with it: nothing to warn about.
+                        change { $0.radarError = "Données radars indisponibles" }
+                    }
+                }
+                wait = Self.retry
+            }
+            fetch.asyncAfter(deadline: .now() + wait) { [weak self] in self?.refreshRadars() }
+        }
+    }
+
+    /** A downloaded radar list the core can read: a bad one never replaces the cached copy. */
+    private static func isRadarList(_ file: URL) -> Bool {
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return false }
+        return Bridge.shared.radarData(text: text) != nil
     }
 
     /** Makes sure the road tiles around the point are loaded; cheap to call on every fix. */
@@ -160,8 +191,8 @@ final class DriveData {
             // Offline: the cached tile still does.
             if outdated { _ = download(name, to: file) }
         }
-        guard let gz = try? Data(contentsOf: file), let raw = Gunzip.inflate(gz), let text = String(data: raw, encoding: .utf8),
-              let segments = Bridge.shared.tile(text: text) else {
+        // Read as it inflates, never whole in memory (as on Android).
+        guard let segments = Bridge.shared.tileFile(path: file.path) else {
             // A damaged cached tile would fail forever: fetched again on the next try.
             try? FileManager.default.removeItem(at: file)
             return nil
@@ -228,12 +259,25 @@ final class DriveData {
     private func checkAbroad(_ here: String) {
         guard let available = availableTiles, !abroadAsked, available[here] == nil else { return }
         abroadAsked = true
-        if !FileManager.default.fileExists(atPath: abroadFile.path) || age(abroadFile) > Self.abroadMaxAge {
-            _ = download("radars_abroad.json", to: abroadFile)
+        fetchAbroad()
+    }
+
+    /** Tried until the file is there (roaming data slow to come up after the border). */
+    private func fetchAbroad() {
+        fetch.async { [weak self] in
+            guard let self else { return }
+            if !FileManager.default.fileExists(atPath: abroadFile.path) || age(abroadFile) > Self.abroadMaxAge {
+                _ = download("radars_abroad.json", to: abroadFile, valid: Self.isRadarList)
+            }
+            guard let text = try? String(contentsOf: abroadFile, encoding: .utf8), let pack = Bridge.shared.radarData(text: text) else {
+                fetch.asyncAfter(deadline: .now() + Self.retry) { [weak self] in self?.fetchAbroad() }
+                return
+            }
+            queue.async { [self] in
+                abroad = pack
+                deliver()
+            }
         }
-        guard let text = try? String(contentsOf: abroadFile, encoding: .utf8), let pack = Bridge.shared.radarData(text: text) else { return }
-        abroad = pack
-        deliver()
     }
 
     private func change(_ edit: (inout DataStatus) -> Void) {
@@ -247,8 +291,12 @@ final class DriveData {
         return Date().timeIntervalSince(modified)
     }
 
-    /** Blocking download on the data queue; true when [target] was replaced. */
-    private func download(_ name: String, to target: URL) -> Bool {
+    /**
+     * Blocking download (data or radar queue); true when [target] was replaced. A file [valid]
+     * refuses is dropped; the new file takes the place of the old one in one step (rename), so a
+     * reader never finds the place empty.
+     */
+    private func download(_ name: String, to target: URL, valid: ((URL) -> Bool)? = nil) -> Bool {
         guard let url = URL(string: "\(Self.base)/\(name)") else { return false }
         let done = DispatchSemaphore(value: 0)
         var ok = false
@@ -258,9 +306,17 @@ final class DriveData {
                 NSLog("Zenith data \(name): \(error?.localizedDescription ?? "HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")")
                 return
             }
+            if let valid, !valid(tmp) {
+                NSLog("Zenith data \(name): unreadable file dropped")
+                return
+            }
+            // Same volume first (rename needs it), then over the old file.
+            let staged = target.appendingPathExtension("part")
             let fm = FileManager.default
-            try? fm.removeItem(at: target)
-            ok = (try? fm.moveItem(at: tmp, to: target)) != nil
+            try? fm.removeItem(at: staged)
+            guard (try? fm.moveItem(at: tmp, to: staged)) != nil else { return }
+            ok = rename(staged.path, target.path) == 0
+            if !ok { try? fm.removeItem(at: staged) }
         }
         task.resume()
         done.wait()

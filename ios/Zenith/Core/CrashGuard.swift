@@ -99,16 +99,28 @@ private enum CrashFile {
         header = Array(h.utf8)
     }
 
+    /** The exception's own report is in the file: the abort signal that follows adds to it. */
+    nonisolated(unsafe) static var written = false
+    private static let signalLine: [UInt8] = Array("Signal ".utf8)
+
     static func append(_ text: String) {
         write(header + Array(text.utf8))
+        written = true
     }
 
+    /**
+     * After an uncaught exception the runtime aborts: that signal is added below the exception and
+     * its stack instead of replacing them. No allocation here (signal handler): digits on the stack.
+     */
     static func appendSignal(_ s: Int32) {
-        var bytes = header
-        bytes.append(contentsOf: Array("Signal ".utf8))
-        bytes.append(contentsOf: Array(String(s).utf8))
-        bytes.append(10)
-        write(bytes)
+        if !written { write(header) }
+        var digits: (UInt8, UInt8, UInt8) = (48 + UInt8((s / 10) % 10), 48 + UInt8(s % 10), 10)
+        guard !path.isEmpty else { return }
+        let fd = path.withUnsafeBufferPointer { open($0.baseAddress!, O_WRONLY | O_CREAT | O_APPEND, 0o644) }
+        guard fd >= 0 else { return }
+        signalLine.withUnsafeBufferPointer { _ = Darwin.write(fd, $0.baseAddress, $0.count) }
+        withUnsafeBytes(of: &digits) { _ = Darwin.write(fd, $0.baseAddress, 3) }
+        close(fd)
     }
 
     private static func write(_ bytes: [UInt8]) {

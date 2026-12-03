@@ -126,7 +126,9 @@ object HeadUnit {
         if (!isHeadUnit(context)) return
         UserSettings.init(context)
         val s = UserSettings.state.value
-        if (!s.autoStart || !s.bootStart || !UserSettings.autoStartAllowed(context)) return
+        if (!s.autoStart || !s.bootStart) return
+        // The ignition is a new trip: an "Arrêter" of the trip before no longer holds the start.
+        UserSettings.resumeAutoStart(context)
         val started = runCatching { DriveService.startAuto(context) }.isSuccess
         if (!started) CarLink.notifyTapToStart(context, "Contact mis")
     }

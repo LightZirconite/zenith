@@ -33,6 +33,7 @@ import zenith.core.AlertEvent
 import zenith.core.Announcer
 import zenith.core.BBox
 import zenith.core.ControlZone
+import zenith.core.DangerBeeps
 import zenith.core.DemoDrive
 import zenith.core.DriveSnapshot
 import zenith.core.DriveVolume
@@ -78,7 +79,13 @@ class DriveService : Service(), LocationListener {
     private var lastFixWallMs = 0L
     private var lastNotified: Triple<Int?, Int?, String?>? = null
     private var lastNotifiedAtMs = 0L
-    private var lastDangerBeepMs = 0L
+    private val dangerBeeps = DangerBeeps()
+    /** The radar the driver is too fast for, as last seen: wall time, distance, speed (m/s). Null: none. */
+    @Volatile
+    private var danger: Triple<Long, Double, Double>? = null
+    /** The drive is over: a step still running on the drive thread must not show or say anything. */
+    @Volatile
+    private var destroyed = false
     @Volatile
     private var radarIndex = RadarIndex(emptyList())
     @Volatile
@@ -135,7 +142,7 @@ class DriveService : Service(), LocationListener {
             return START_NOT_STICKY
         }
         // Android requires the location permission for a "location" foreground service, demo included.
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+        if (!canLocate(this)) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -143,6 +150,8 @@ class DriveService : Service(), LocationListener {
             ACTION_DEMO -> DriveOrigin.DEMO
             ACTION_AUTO -> DriveOrigin.CAR
             ACTION_MOTION -> DriveOrigin.MOTION
+            // Restarted by Android after it killed the app: the drive keeps what started it.
+            null -> UserSettings.rememberedOrigin(this)?.takeIf { intent == null && it != DriveOrigin.DEMO } ?: DriveOrigin.HAND
             else -> DriveOrigin.HAND
         }
         createChannel()
@@ -163,6 +172,7 @@ class DriveService : Service(), LocationListener {
         started = true
         CarLink.cancelTapToStart(this)
         UserSettings.init(this)
+        UserSettings.rememberOrigin(this, origin)
         ducker = AudioDucker(this)
         speaker = Speaker(this, ducker)
         tones = TonePlayer(ducker)
@@ -173,6 +183,12 @@ class DriveService : Service(), LocationListener {
         // Started by itself (car, riding): the small window opens at once over whatever is in front.
         if (origin == DriveOrigin.MOTION || origin == DriveOrigin.CAR) MainActivity.openSmallWindow(this)
         scope.launch { UserSettings.state.collect { session.profile = it.profile } }
+        scope.launch {
+            while (true) {
+                delay(DangerBeeps.TICK_MS)
+                dangerBeep()
+            }
+        }
         return if (demo) START_NOT_STICKY else START_STICKY
     }
 
@@ -224,6 +240,7 @@ class DriveService : Service(), LocationListener {
     private fun watchWeather() {
         val rain = RainDetector()
         scope.launch(Dispatchers.IO) {
+            var lastReportMs = System.currentTimeMillis()
             while (true) {
                 val s = UserSettings.state.value
                 val p = DriveState.snapshot.value?.position
@@ -236,7 +253,14 @@ class DriveService : Service(), LocationListener {
                 }
                 val now = runCatching { Weather.parse(httpGet(Weather.url(p))) }
                     .onFailure { Log.w("Zenith", "weather", it) }.getOrNull()
+                // The drive ended while the weather was being read: nothing to change any more.
+                if (destroyed) return@launch
                 now?.let(SkyWatch::report)
+                if (now != null) lastReportMs = System.currentTimeMillis()
+                // No network for long: the rain limits go back to normal, quietly (the sky is unknown).
+                if (now == null && rain.forget(lastReportMs, System.currentTimeMillis()) && s.raining) {
+                    UserSettings.update(this@DriveService) { it.copy(raining = false) }
+                }
                 if (now != null && s.autoRain) {
                     val raining = rain.report(now)
                     if (raining != s.raining) {
@@ -340,7 +364,9 @@ class DriveService : Service(), LocationListener {
             // newest, so the speed on screen never trails seconds behind the car.
             if (queuedFixes.decrementAndGet() == 0) process(fix)
             val s = DriveState.snapshot.value
-            if (parking?.onFix(wallMs, fix.position, s?.speedKmh, s?.road?.segment?.roadClass, charging()) == true) endByItself()
+            if (parking?.onFix(wallMs, fix.position, s?.speedKmh, s?.road?.segment?.roadClass, charging()) == true) {
+                endByItself(falseStart = parking?.falseStart == true)
+            }
             val left = vehicleLeftAtMs
             when {
                 left == 0L -> Unit
@@ -353,10 +379,11 @@ class DriveService : Service(), LocationListener {
     /**
      * Battery saver: a drive started by hand ends by itself once over (car parked, walking away,
      * indoors without GPS). A drive started by the car ends when the car disconnects instead.
+     * [falseStart]: a drive that started by itself and never drove ends whatever the setting.
      */
-    private fun endByItself() {
+    private fun endByItself(falseStart: Boolean = false) {
         if (origin == DriveOrigin.CAR) return
-        if (ending || !UserSettings.state.value.autoStop) return
+        if (ending || !(falseStart || UserSettings.state.value.autoStop)) return
         ending = true
         Log.i("Zenith", "drive over: stopping by itself")
         stopSelf()
@@ -377,6 +404,7 @@ class DriveService : Service(), LocationListener {
     }
 
     private fun show(snapshot: DriveSnapshot) {
+        if (destroyed) return
         DriveState.update(snapshot)
         if (snapshot.timeMs - lastNearbyMs >= 3_000 || lastNearbyMs == 0L) {
             lastNearbyMs = snapshot.timeMs
@@ -387,7 +415,8 @@ class DriveService : Service(), LocationListener {
             DriveState.nearby(radarIndex.near(snapshot.position, 3_000.0), zones)
         }
         snapshot.events.forEach(::announce)
-        dangerBeep(snapshot)
+        danger = snapshot.alerts.firstOrNull { it.overLimit }
+            ?.let { Triple(System.currentTimeMillis(), it.distanceM, (snapshot.speedKmh ?: 0) / 3.6) }
         refreshNotification(snapshot)
     }
 
@@ -403,23 +432,18 @@ class DriveService : Service(), LocationListener {
         }
     }
 
-    /** Like Coyote: while over the limit near a radar, beeps get faster as it gets closer. */
-    private fun dangerBeep(s: DriveSnapshot) {
-        if (!UserSettings.state.value.dangerBeeps) return
-        val alert = s.alerts.firstOrNull { it.overLimit } ?: return
-        if (speaker.speaking) return // never over the voice
-        val interval = when {
-            alert.distanceM < 200 -> 500L
-            alert.distanceM < 500 -> 1_000L
-            else -> 2_000L
-        }
-        if (s.timeMs - lastDangerBeepMs >= interval) {
-            lastDangerBeepMs = s.timeMs
-            tones.play(Tone.DANGER)
-        }
+    /**
+     * Like Coyote: while over the limit near a radar, beeps get faster as it gets closer. Asked ten
+     * times a second (main thread), so the rhythm does not hang on the GPS rate ([DangerBeeps]).
+     */
+    private fun dangerBeep() {
+        val (seenMs, distanceM, speedMps) = danger ?: return
+        if (!UserSettings.state.value.dangerBeeps || speaker.speaking) return // never over the voice
+        if (dangerBeeps.due(System.currentTimeMillis(), seenMs, distanceM, speedMps)) tones.play(Tone.DANGER)
     }
 
     override fun onDestroy() {
+        destroyed = true
         scope.cancel()
         restoreVolume()
         if (started) {
@@ -436,6 +460,7 @@ class DriveService : Service(), LocationListener {
         driveExecutor.shutdown()
         // The next drive starts from the weather again, not from this drive's rain.
         if (started && !demo) UserSettings.update(this) { it.copy(raining = false) }
+        if (started) UserSettings.rememberOrigin(this, null)
         if (demo) SkyWatch.demo(false)
         DriveState.stopped()
         super.onDestroy()
@@ -542,21 +567,30 @@ class DriveService : Service(), LocationListener {
         /** A vehicle exit received while fast stops the drive at the first slow fix within this delay. */
         private const val VEHICLE_EXIT_GRACE_MS = 3 * 60_000L
 
+        /**
+         * Without the location permission (taken back since) the service could only stop, and a
+         * service asked in the foreground that stops before showing its notification crashes the
+         * app: it is not started at all.
+         */
+        private fun canLocate(context: Context) =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
         /** Started by hand: a pause of the automatic start (stop by hand earlier) is over. */
         fun start(context: Context) {
+            if (!canLocate(context)) return
             UserSettings.resumeAutoStart(context)
             ContextCompat.startForegroundService(context, Intent(context, DriveService::class.java))
         }
 
         /** Car connected (paired Bluetooth): throws when Android forbids the background start. */
         fun startAuto(context: Context) {
-            if (DriveState.running.value) return
+            if (DriveState.running.value || !canLocate(context)) return
             context.startForegroundService(Intent(context, DriveService::class.java).setAction(ACTION_AUTO))
         }
 
         /** Phone riding in a vehicle (activity recognition): throws when Android forbids the start. */
         fun startMotion(context: Context) {
-            if (DriveState.running.value) return
+            if (DriveState.running.value || !canLocate(context)) return
             context.startForegroundService(Intent(context, DriveService::class.java).setAction(ACTION_MOTION))
         }
 
@@ -572,8 +606,10 @@ class DriveService : Service(), LocationListener {
         }
 
         /** Hidden simulated drive, to see and hear the alerts without driving. */
-        fun startDemo(context: Context) =
+        fun startDemo(context: Context) {
+            if (!canLocate(context)) return
             ContextCompat.startForegroundService(context, Intent(context, DriveService::class.java).setAction(ACTION_DEMO))
+        }
 
         fun stop(context: Context) {
             context.stopService(Intent(context, DriveService::class.java))

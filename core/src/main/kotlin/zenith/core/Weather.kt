@@ -135,4 +135,20 @@ class RainDetector(private val dryReports: Int = 2) {
         }
         return raining
     }
+
+    /**
+     * The weather could not be read since [lastReportMs] (no network): after [FORGET_MS] the rain is
+     * forgotten, rather than lowered limits for hours on a road that may be dry. True when the rain
+     * mode just ended that way.
+     */
+    fun forget(lastReportMs: Long, nowMs: Long): Boolean {
+        if (!raining || nowMs - lastReportMs < FORGET_MS) return false
+        raining = false
+        dry = 0
+        return true
+    }
+
+    companion object {
+        const val FORGET_MS = 40 * 60_000L
+    }
 }

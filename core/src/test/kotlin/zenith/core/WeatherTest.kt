@@ -40,6 +40,21 @@ class WeatherTest {
     }
 
     @Test
+    fun `rain is forgotten when the weather cannot be read for long`() {
+        val rain = RainDetector()
+        val min = 60_000L
+        rain.report(WeatherNow(0.5, 61))
+        // 30 minutes without network: still raining; 40: forgotten, once.
+        assertTrue(!rain.forget(lastReportMs = 0, nowMs = 30 * min))
+        assertTrue(rain.raining)
+        assertTrue(rain.forget(lastReportMs = 0, nowMs = 40 * min))
+        assertTrue(!rain.raining)
+        assertTrue(!rain.forget(lastReportMs = 0, nowMs = 50 * min))
+        // A dry sky has nothing to forget.
+        assertTrue(!RainDetector().forget(0, 90 * min))
+    }
+
+    @Test
     fun `request is rounded to about ten kilometers`() {
         assertEquals(
             "https://api.open-meteo.com/v1/forecast?latitude=48.9&longitude=2.4&current=precipitation,weather_code&models=meteofrance_seamless",

@@ -28,6 +28,13 @@ class ParkDetector(
     private var lastFixMs = startMs
     private var lastKmh = 0
 
+    /**
+     * A drive started automatically that never really drove: over whatever the driver's "automatic
+     * stop" setting says (it only saves the battery of a real drive; this one is a mistake).
+     */
+    var falseStart = false
+        private set
+
     /** One fix of the drive; true when the drive is over. */
     fun onFix(timeMs: Long, position: LatLon, speedKmh: Int?, roadClass: String?, charging: Boolean): Boolean {
         val kmh = speedKmh ?: 0
@@ -40,7 +47,10 @@ class ParkDetector(
         }
         if (kmh > walkKmh || charging) fastSinceMs = timeMs
         if (kmh >= driveKmh) driven = true
-        if (!driven && falseStartMs != null && timeMs - startMs >= falseStartMs) return true
+        if (!driven && falseStartMs != null && timeMs - startMs >= falseStartMs) {
+            falseStart = true
+            return true
+        }
         if (roadClass in FAST_ROADS) return false
         return timeMs - anchorMs >= stillMs || timeMs - fastSinceMs >= walkMs
     }

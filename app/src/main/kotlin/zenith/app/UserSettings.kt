@@ -107,6 +107,8 @@ object UserSettings {
         loaded = true
     }
 
+    // From the main thread (toggles) and the weather loop: one change at a time, none lost.
+    @Synchronized
     fun update(context: Context, change: (SettingsState) -> SettingsState) {
         init(context)
         val next = change(_state.value)
@@ -153,6 +155,22 @@ object UserSettings {
         AutoStartPause.allows(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(PAUSE_KEY, 0), System.currentTimeMillis())
 
     private const val PAUSE_KEY = "auto_pause_since"
+
+    /**
+     * What started the drive under way, kept so that Android restarting the service after killing
+     * the app (no intent) still knows a car started it: such a drive ends with the car, not parked.
+     */
+    fun rememberOrigin(context: Context, origin: DriveOrigin?) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            if (origin == null) remove(ORIGIN_KEY) else putString(ORIGIN_KEY, origin.name)
+        }
+    }
+
+    fun rememberedOrigin(context: Context): DriveOrigin? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(ORIGIN_KEY, null)
+            ?.let { name -> DriveOrigin.entries.firstOrNull { it.name == name } }
+
+    private const val ORIGIN_KEY = "drive_origin"
 
     private fun readCars(json: String?): List<Car>? = json?.let {
         runCatching {

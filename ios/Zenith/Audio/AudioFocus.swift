@@ -112,6 +112,19 @@ final class AudioFocus {
         }
     }
 
+    private init() {
+        // A call, Siri, or iOS restarting its audio services took the session away: it is no longer
+        // held, whatever was believed, so the next alert asks for it again.
+        let center = NotificationCenter.default
+        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
+            let began = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
+            if began { self?.held = .none }
+        }
+        center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.held = .none
+        }
+    }
+
     /** End of a drive: everything given back now. */
     func shutdown() {
         cancel(&abandon)

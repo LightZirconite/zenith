@@ -59,6 +59,12 @@ final class SettingsStore {
      */
     var autoPauseSince: Int64 { didSet { defaults.set(autoPauseSince, forKey: "auto_pause_since") } }
 
+    /**
+     * When the last drive ended (ms since 1970, 0: none, or the phone has left the vehicle since):
+     * the phone still riding in the same vehicle does not start a new one (MotionStarter).
+     */
+    var motionQuietSince: Int64 { didSet { defaults.set(motionQuietSince, forKey: "motion_quiet_since") } }
+
     /** The start by riding is wanted: its own switch and the master one. */
     var motionWanted: Bool { autoStart && motionStart }
 
@@ -80,6 +86,7 @@ final class SettingsStore {
         autoStop = bool("auto_stop", true)
         autoStart = bool("auto_start", true)
         autoPauseSince = (d.object(forKey: "auto_pause_since") as? NSNumber)?.int64Value ?? 0
+        motionQuietSince = (d.object(forKey: "motion_quiet_since") as? NSNumber)?.int64Value ?? 0
         motionStart = bool("motion_start", true)
         autoRain = bool("auto_rain", true)
         weatherFx = bool("weather_fx", true)
