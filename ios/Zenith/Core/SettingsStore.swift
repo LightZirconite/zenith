@@ -60,8 +60,9 @@ final class SettingsStore {
     var autoPauseSince: Int64 { didSet { defaults.set(autoPauseSince, forKey: "auto_pause_since") } }
 
     /**
-     * When the last drive ended (ms since 1970, 0: none, or the phone has left the vehicle since):
-     * the phone still riding in the same vehicle does not start a new one (MotionStarter).
+     * When a drive was stopped by hand or ended as a false start (ms since 1970, 0: none, or the
+     * phone has been seen out of the vehicle since): the phone still riding in the same vehicle
+     * does not start a new one (MotionStarter).
      */
     var motionQuietSince: Int64 { didSet { defaults.set(motionQuietSince, forKey: "motion_quiet_since") } }
 

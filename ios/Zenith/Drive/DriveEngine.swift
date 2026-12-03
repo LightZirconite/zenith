@@ -127,8 +127,11 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "drive-start", content: content, trigger: nil))
     }
 
-    /** [leftVehicle]: the phone is out of the vehicle (walking seen), so the next ride may start a drive at once. */
-    func stop(leftVehicle: Bool = false) {
+    /**
+     * [stillRiding]: the phone may well still be in the moving vehicle (stopped by hand, false
+     * start in a jam), so riding on must not start a new drive; any other end is the end of the trip.
+     */
+    func stop(stillRiding: Bool = false) {
         guard running else { return }
         running = false
         generation += 1
@@ -137,8 +140,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         danger = nil
         if let audioReset { NotificationCenter.default.removeObserver(audioReset) }
         audioReset = nil
-        // Still in the vehicle, as far as known: riding on must not start a new drive (MotionStarter).
-        if origin != .demo { settings.motionQuietSince = leftVehicle ? 0 : Self.nowMs() }
+        // Nothing starts by itself until the phone has been seen out of the vehicle (MotionStarter).
+        if origin != .demo { settings.motionQuietSince = stillRiding ? Self.nowMs() : 0 }
         manager?.stopUpdatingLocation()
         manager?.delegate = nil
         manager = nil
@@ -192,7 +195,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         if Bridge.shared.autoStartPausesOnStop(startedByItself: origin == .motion || origin == .car) {
             settings.autoPauseSince = Self.nowMs()
         }
-        stop()
+        stop(stillRiding: true)
     }
 
     /** May a drive start by itself now (no stop by hand during this trip)? */
@@ -209,7 +212,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     /** The phone left the vehicle: a drive it started ends once the car is slow, now or within 3 min. */
     func motionExit() {
         guard running, origin == .motion else { return }
-        if (model.snapshot?.speedKmh ?? 0) < 10 { stop(leftVehicle: true) } else { vehicleLeftAt = Date() }
+        if (model.snapshot?.speedKmh ?? 0) < 10 { stop() } else { vehicleLeftAt = Date() }
     }
 
     /**
@@ -222,7 +225,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         guard running, origin != .car, !ending, falseStart || settings.autoStop else { return }
         ending = true
         NSLog("Zenith: drive over, stopping by itself")
-        stop()
+        stop(stillRiding: falseStart)
     }
 
     // MARK: - Live drive
@@ -337,7 +340,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             if Date().timeIntervalSince(left) > Self.vehicleExitGrace {
                 vehicleLeftAt = nil
             } else if (model.shownSpeed ?? 0) < 10 {
-                stop(leftVehicle: true)
+                stop()
                 return
             }
         }

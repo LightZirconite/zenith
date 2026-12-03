@@ -179,7 +179,7 @@ class DriveService : Service(), LocationListener {
         DriveState.started(origin)
         raiseVolume()
         NowPlaying.start(this)
-        if (demo) startDemo() else startLive()
+        if (demo) startDemo() else startLive(resumed = intent == null)
         // Started by itself (car, riding): the small window opens at once over whatever is in front.
         if (origin == DriveOrigin.MOTION || origin == DriveOrigin.CAR) MainActivity.openSmallWindow(this)
         scope.launch { UserSettings.state.collect { session.profile = it.profile } }
@@ -192,13 +192,16 @@ class DriveService : Service(), LocationListener {
         return if (demo) START_NOT_STICKY else START_STICKY
     }
 
-    private fun startLive() {
+    /** [resumed]: Android restarted a drive under way (it had killed the app). */
+    private fun startLive(resumed: Boolean) {
         val live = DriveData(this, scope)
         data = live
         session = DrivingSession({ live.network }, emptyList())
         recorder = TripRecorder(this)
         // Activity recognition sometimes fires at home: such a drive ends if it never really drives.
-        parking = ParkDetector(System.currentTimeMillis(), falseStartMs = if (origin == DriveOrigin.MOTION) FALSE_START_MS else null)
+        // Not a drive picked up again: it did drive, and may well be standing in a jam right now.
+        val falseStartMs = if (origin == DriveOrigin.MOTION && !resumed) FALSE_START_MS else null
+        parking = ParkDetector(System.currentTimeMillis(), falseStartMs = falseStartMs)
         watchWeather()
         scope.launch { live.status.collect(DriveState::data) }
         live.loadRadars { pack ->

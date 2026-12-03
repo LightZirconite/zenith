@@ -10,9 +10,9 @@ import CoreMotion
  * drives ends after 5 min (ParkDetector).
  *
  * A drive starts when the phone gets into a vehicle, not each time iOS says it is in one (Android
- * only hears of the entry): after a drive ended, nothing starts until the phone has been seen out
- * of the vehicle (settings.motionQuietSince), or a stop while still driving would start again at
- * once. iOS hands no activity to a suspended app, so each wake reads what happened meanwhile from
+ * only hears of the entry): after "Arrêter" or a false start, nothing starts until the phone has
+ * been seen out of the vehicle (settings.motionQuietSince), or a stop while still driving would
+ * start again at once. iOS hands no activity to a suspended app, so each wake reads what happened meanwhile from
  * the coprocessor's history: that is also where the end of a trip is seen (walking), which lifts
  * the pause left by "Arrêter". Main thread.
  */
@@ -76,7 +76,7 @@ final class MotionStarter: NSObject, CLLocationManagerDelegate {
         let settings = SettingsStore.shared
         guard settings.motionWanted, !DriveModel.shared.running else { return }
         let now = Date()
-        // Back to the last stop or "Arrêter" (the coprocessor keeps a week), the last 3 minutes at least.
+        // Back to the last "Arrêter" or false start (the coprocessor keeps a week), the last 3 minutes at least.
         let marks = [settings.motionQuietSince, settings.autoPauseSince].filter { $0 > 0 }.map { Date(timeIntervalSince1970: Double($0) / 1000) }
         let from = max(min(marks.min() ?? now, now.addingTimeInterval(-180)), now.addingTimeInterval(-Self.historyS))
         activity.queryActivityStarting(from: from, to: now, to: .main) { [weak self] list, _ in
@@ -87,7 +87,7 @@ final class MotionStarter: NSObject, CLLocationManagerDelegate {
         }
     }
 
-    /** Activity history read on a wake, and how long a drive's end holds the next start at most. */
+    /** Activity history read on a wake, and how long a stopped drive holds the next start at most. */
     private static let historyS: TimeInterval = 12 * 3600
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -97,7 +97,7 @@ final class MotionStarter: NSObject, CLLocationManagerDelegate {
     private func startIfIdle() {
         let settings = SettingsStore.shared
         let quiet = settings.motionQuietSince
-        // Still in the vehicle of the drive that ended (12 h at most, like the pause after "Arrêter").
+        // Still in the vehicle of the drive that was stopped (12 h at most, like the pause after "Arrêter").
         if quiet > 0 && Date().timeIntervalSince1970 * 1000 - Double(quiet) < Self.historyS * 1000 { return }
         guard !DriveModel.shared.running, DriveEngine.shared.autoStartAllowed else { return }
         DriveEngine.shared.start(origin: .motion)
