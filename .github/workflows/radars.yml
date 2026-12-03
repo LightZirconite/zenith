@@ -63,32 +63,38 @@ jobs:
           LUFOP_DB_KEY: ${{ secrets.LUFOP_DB_KEY }}
         run: |
           mkdir -p out
-          # A file that exists on the release must download: a transient failure here would
-          # restart the Lufop base from zero and overwrite the accumulated one.
-          assets=$(gh release view data --json assets -q '.assets[].name' 2>/dev/null || true)
+          # A file that exists on the release must download, and a listing that fails stops the job
+          # (retried first): taken for "nothing there", it would restart the Lufop base from zero.
+          assets=$(scripts/release_assets.sh data)
           if grep -qx osm_radars.json <<< "$assets"; then gh release download data -p osm_radars.json -D out; fi
           if grep -qx radars.json <<< "$assets"; then gh release download data -p radars.json -O out/previous_radars.json; fi
+          if grep -qx radars_abroad.json <<< "$assets"; then gh release download data -p radars_abroad.json -O out/previous_abroad.json; fi
           if grep -qx official.json <<< "$assets"; then gh release download data -p official.json -D out; fi
-          # The French road tiles: the Lufop grid keeps only the circles that touch France.
+          # The French road tiles: the Lufop grid keeps only the circles that touch France, and the
+          # merge needs them (it stops without them rather than put all of Europe in radars.json).
           if grep -qx manifest.json <<< "$assets"; then gh release download data -p manifest.json -D out; fi
           pipeline/lufop_db.sh fetch out/lufop.json
           ls -la out
 
       # A manual run spends everything left in the 24-hour budget at once.
       - name: Lufop harvest
+        id: harvest
         env:
           LUFOP_API_KEY: ${{ secrets.LUFOP_API_KEY }}
         run: python pipeline/harvest_lufop.py out/lufop.json 150 ${{ github.event_name == 'workflow_dispatch' && !inputs.chained && 'all' || '' }} --france out/manifest.json
 
       # Saved before anything else can fail: today's quota is spent, its results must not be lost.
+      # Also after a harvest that failed or was cancelled: the base on disk holds every call sent.
       - name: Save Lufop base
+        if: always() && steps.harvest.outcome != 'skipped'
         env:
           GH_TOKEN: ${{ github.token }}
           LUFOP_DB_KEY: ${{ secrets.LUFOP_DB_KEY }}
         run: |
           if ! gh release view data >/dev/null 2>&1; then
             gh release create data --title "Données Zenith" --prerelease --latest=false \
-              --notes "Radars (data.gouv.fr et radars.securite-routiere.gouv.fr, Licence Ouverte + OpenStreetMap, ODbL + Lufop) et limitations de vitesse (OpenStreetMap, ODbL). Mis à jour automatiquement."
+              --notes "Radars (data.gouv.fr et radars.securite-routiere.gouv.fr, Licence Ouverte + OpenStreetMap, ODbL + Lufop) et limitations de vitesse (OpenStreetMap, ODbL). Mis à jour automatiquement." \
+              || gh release view data >/dev/null  # a listing hiccup above: the release was there all along
           fi
           pipeline/lufop_db.sh publish out/lufop.json
 
@@ -96,7 +102,8 @@ jobs:
         run: |
           if [ -f out/osm_radars.json ]; then
             python pipeline/build_radars.py merge out/osm_radars.json out/lufop.json out/radars.json out/official.json --france out/manifest.json --abroad out/radars_abroad.json
-            python pipeline/build_radars.py check out/previous_radars.json out/radars.json --france out/manifest.json
+            python pipeline/build_radars.py check out/previous_radars.json out/radars.json --france out/manifest.json \
+              --abroad out/radars_abroad.json --previous-abroad out/previous_abroad.json
           else
             echo "::warning::osm_radars.json absent (workflow data pas encore passé) : radars.json non reconstruit"
           fi
@@ -122,22 +129,34 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          # data.yml (road tiles, OSM radars) depends on a weekly cron that rarely fires: started from
-          # here once its manifest is a week old and no run of it is under way. Checked first, so a run
-          # that hands the chain over below still does it.
-          generated=$(gh release download data -p manifest.json -O - 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin)['generated'])" || echo 1970-01-01T00:00:00+00:00)
-          age=$(( $(date +%s) - $(date -d "$generated" +%s) ))
+          # gh with retries: a transient API error must not end the chain.
+          retry() { for attempt in 1 2 3 4 5; do "$@" && return 0; [ "$attempt" = 5 ] || sleep $((30 * attempt)); done; return 1; }
           # Not completed and alive: running, or waiting for less than 3 h. GitHub sometimes leaves a
           # run "queued" forever without any job (11/2026): it must not count as busy for ever.
           alive='select(.status != "completed") | select(.status == "in_progress" or ((.createdAt | fromdateiso8601) > (now - 10800)))'
-          busy=$(gh run list --workflow data.yml --limit 5 --json status,createdAt -q "[.[] | $alive] | length")
-          if [ "$age" -gt $((7 * 86400)) ] && [ "$busy" = "0" ]; then
-            echo "Données OSM vieilles de $((age / 86400)) jours : data.yml relancé."
-            gh workflow run data.yml --ref main
+          # data.yml (road tiles, OSM radars) depends on a weekly cron that rarely fires: started from
+          # here once its manifest is a week old and no run of it is under way. Checked first, so a run
+          # that hands the chain over below still does it. A manifest missing or unreadable counts as
+          # old: the rebuild puts it back (the merge above stops without it).
+          born=0
+          if retry gh release download data -p manifest.json -O manifest.json --clobber; then
+            born=$(python3 -c "import json, datetime; print(int(datetime.datetime.fromisoformat(json.load(open('manifest.json'))['generated']).timestamp()))") || born=0
+          fi
+          if busy=$(retry gh run list --workflow data.yml --limit 5 --json status,createdAt -q "[.[] | $alive] | length"); then
+            if [ $(( $(date +%s) - born )) -gt $((7 * 86400)) ] && [ "$busy" = "0" ]; then
+              echo "Données OSM absentes ou vieilles de plus de 7 jours : data.yml relancé."
+              retry gh workflow run data.yml --ref main || echo "::warning::data.yml n'a pas pu être relancé"
+            fi
+          else
+            echo "::warning::exécutions de data.yml illisibles : data.yml pas relancé."
           fi
           # A newer run (manual, push) carries its own chain: this one stops, so chains never multiply.
-          newer=$(gh run list --workflow radars.yml --limit 20 --json databaseId,status,createdAt \
-            -q "[.[] | select(.databaseId > ${{ github.run_id }}) | $alive] | length")
+          # Unknown (API down): the chain goes on anyway, a newer chain would stop at its own check.
+          if ! newer=$(retry gh run list --workflow radars.yml --limit 20 --json databaseId,status,createdAt \
+              -q "[.[] | select(.databaseId > ${{ github.run_id }}) | $alive] | length"); then
+            echo "::warning::exécutions de radars.yml illisibles : la chaîne continue."
+            newer=0
+          fi
           if [ "$newer" != "0" ]; then echo "Une exécution plus récente prend le relais."; exit 0; fi
           # A failed call would end the chain: retried, a few minutes apart.
           for attempt in 1 2 3 4 5; do

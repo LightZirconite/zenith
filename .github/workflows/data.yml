@@ -71,7 +71,8 @@ jobs:
         run: |
           if ! gh release view data >/dev/null 2>&1; then
             gh release create data --title "Données Zenith" --prerelease --latest=false \
-              --notes "Radars (data.gouv.fr et radars.securite-routiere.gouv.fr, Licence Ouverte + OpenStreetMap, ODbL + Lufop) et limitations de vitesse (OpenStreetMap, ODbL). Mis à jour automatiquement."
+              --notes "Radars (data.gouv.fr et radars.securite-routiere.gouv.fr, Licence Ouverte + OpenStreetMap, ODbL + Lufop) et limitations de vitesse (OpenStreetMap, ODbL). Mis à jour automatiquement." \
+              || gh release view data >/dev/null  # a listing hiccup above: the release was there all along
           fi
           gh release upload data out/osm_radars.json --clobber
           ls out/tiles/*.json.gz | xargs -n 50 gh release upload data --clobber
@@ -98,9 +99,11 @@ jobs:
           LUFOP_DB_KEY: ${{ secrets.LUFOP_DB_KEY }}
         run: |
           mkdir -p out
-          assets=$(gh release view data --json assets -q '.assets[].name' 2>/dev/null || true)
+          # A listing that fails stops the job (retried first), never taken for "nothing there".
+          assets=$(scripts/release_assets.sh data)
           gh release download data -p osm_radars.json -p manifest.json -D out
           if grep -qx radars.json <<< "$assets"; then gh release download data -p radars.json -O out/previous_radars.json; fi
+          if grep -qx radars_abroad.json <<< "$assets"; then gh release download data -p radars_abroad.json -O out/previous_abroad.json; fi
           if grep -qx official.json <<< "$assets"; then gh release download data -p official.json -D out; fi
           pipeline/lufop_db.sh fetch out/lufop.json
           python pipeline/build_radars.py merge out/osm_radars.json out/lufop.json out/radars.json out/official.json --france out/manifest.json --abroad out/radars_abroad.json
@@ -110,7 +113,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python pipeline/build_radars.py check out/previous_radars.json out/radars.json --france out/manifest.json
+          python pipeline/build_radars.py check out/previous_radars.json out/radars.json --france out/manifest.json \
+            --abroad out/radars_abroad.json --previous-abroad out/previous_abroad.json
           gh release upload data out/radars.json out/official.json $(ls out/radars_abroad.json 2>/dev/null) --clobber
 
   # Revives the radars chain (radars.yml starts itself again every few hours) if it ever stopped,
@@ -127,5 +131,7 @@ jobs:
         run: |
           # A run left "queued" for ever by GitHub, without any job, does not count (see radars.yml).
           alive='select(.status != "completed") | select(.status == "in_progress" or ((.createdAt | fromdateiso8601) > (now - 10800)))'
-          busy=$(gh run list --workflow radars.yml --limit 10 --json status,createdAt -q "[.[] | $alive] | length")
-          if [ "$busy" = "0" ]; then echo "Chaîne radars arrêtée : relancée."; gh workflow run radars.yml --ref main -f chained=true; fi
+          # gh with retries: a transient API error must not leave the chain stopped.
+          retry() { for attempt in 1 2 3 4 5; do "$@" && return 0; [ "$attempt" = 5 ] || sleep $((30 * attempt)); done; return 1; }
+          busy=$(retry gh run list --workflow radars.yml --limit 10 --json status,createdAt -q "[.[] | $alive] | length")
+          if [ "$busy" = "0" ]; then echo "Chaîne radars arrêtée : relancée."; retry gh workflow run radars.yml --ref main -f chained=true; fi

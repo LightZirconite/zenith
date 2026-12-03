@@ -49,6 +49,7 @@ DAY_S = 24 * 3600
 FRANCE_REFRESH_S = 7 * DAY_S
 ABROAD_REFRESH_S = 30 * DAY_S
 EMPTY_REFRESH_S = 180 * DAY_S
+RETRY_S = DAY_S  # a circle whose call failed waits this long: an error never pins the next runs to it
 RADIUS_KM = 45.0
 MIN_RADIUS_KM = 2.0
 USER_AGENT = "Zenith/0.1 (https://github.com/LightZirconite/zenith)"
@@ -105,6 +106,8 @@ def extend_to_europe(cells):
 
 def priority(cell, now):
     """Order of the next call (lowest first), or None when the circle is not due."""
+    if now - cell.get("failed", 0) < RETRY_S:
+        return None
     french = cell.get("fr", True)
     if cell["last"] == 0:
         return (0 if french else 2, 0)
@@ -162,6 +165,14 @@ def query(key, cell):
     return data
 
 
+def save(db, path):
+    """Written whole to a temporary file, then renamed: a run stopped at any point leaves a readable base."""
+    db["updated"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(db, f, separators=(",", ":"), ensure_ascii=False)
+    os.replace(path + ".tmp", path)
+
+
 def radar_id(r):
     if r.get("id") not in (None, ""):
         return str(r["id"])
@@ -207,15 +218,19 @@ def main():
         wait = random.uniform(MIN_INTERVAL_S, MAX_INTERVAL_S) - (time.monotonic() - last_call)
         if wait > 0:
             time.sleep(wait)
-        last_call = time.monotonic()
-        # Counted before the answer: a call that fails still uses the quota.
+        # Counted and saved before it is sent: a call that fails, or a run stopped during it, still
+        # uses the quota.
         db["calls"].append(int(time.time()))
+        save(db, path)
+        last_call = time.monotonic()
         try:
             results = query(key, cell)
         except Exception as e:  # noqa: BLE001 - quota or network: stop for today, keep what we have
+            cell["failed"] = now
             print(f"arrêt après {used} requêtes : {e}")
             break
         used += 1
+        cell.pop("failed", None)
         cell["last"] = now
         cell["count"] = len(results)
         for r in results:
@@ -253,9 +268,7 @@ def main():
                 if entry["missing"] >= 2:
                     del db["radars"][rid]
                     dropped += 1
-    db["updated"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(db, f, separators=(",", ":"), ensure_ascii=False)
+    save(db, path)
     fr = [c for c in db["cells"] if c.get("fr", True)]
     abroad = [c for c in db["cells"] if not c.get("fr", True)]
     print(f"{used} requêtes, {added} nouveaux, {dropped} retirés, {len(db['radars'])} radars Lufop ; "

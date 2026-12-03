@@ -11,7 +11,8 @@
 Usage:
   build_radars.py osm <france.osm.pbf> <osm_radars.json>     weekly, from the OSM extract
   build_radars.py merge <osm_radars.json> <lufop.json|-> <radars.json> [official.json] [--france manifest.json --abroad radars_abroad.json]
-  build_radars.py check <previous radars.json|-> <radars.json> [--france manifest.json]   fails if more than 10 % of radars vanished
+  build_radars.py check <previous radars.json|-> <radars.json> [--france manifest.json] [--abroad radars_abroad.json --previous-abroad previous.json]
+      fails if more than 10 % of radars (or of radars with a limit) vanished, 20 % of a kind, of the itineraries or abroad
 
 With --france (the road tiles of the data release, from the France extract), radars.json keeps France
 and its border (a radar in a French road tile or the next one) and the rest of the harvest (Lufop
@@ -19,7 +20,8 @@ abroad, for holidays) goes to radars_abroad.json, which the apps fetch only when
 check then compares the French part only.
 
 official.json caches the last good copy of both official sources: when one is down, the merge uses
-its cached copy instead of losing it (the file is rewritten with whatever was fetched fresh).
+its cached copy instead of losing it (the file is rewritten with whatever was fetched fresh). A source
+that answers a list much smaller than its copy (format change, wrong file) counts as down.
 
 Every mode appends a short report to $GITHUB_STEP_SUMMARY when it is set (CI job summary).
 """
@@ -48,8 +50,12 @@ SR_TYPES = {
     "fixes": "FIXED", "urbain": "FIXED", "discriminants": "DISCRIMINANT", "feux": "RED_LIGHT",
     "niveaux": "LEVEL_CROSSING", "troncons": "SECTION_END",
 }
-SR_PAUSE_S = 0.3  # between two detail requests: a handful per run, stay gentle
+SR_PAUSE_S = 0.3  # between two detail requests: stay gentle (all discriminants once a month)
 SR_DETAIL_MAX_AGE_S = 30 * 86400
+SR_DETAIL_FAILURES = 5  # failed detail requests in a row: the map is down, the cache serves the rest
+# A fresh official list smaller than this share of its last good copy is a broken answer (format
+# change, wrong file), not news: the cached copy is kept.
+MIN_FRESH = 0.8
 ZONE_TOLERANCE_M = 12  # zone polylines simplified to this, well under the in-app matching distance
 MERGE_M = 80
 # Same camera from two sources (positions differ more across sources): absorbed into the first one.
@@ -58,6 +64,10 @@ TWIN_M = 150
 SECTION_CAMERA_M = 30
 # FIXED and DISCRIMINANT name the same cabins differently across sources.
 FAMILY = {"DISCRIMINANT": "FIXED"}
+ROAD_CHORD_MAX_DEG = 75  # a section's road at a camera, against the straight line between its cameras
+# An official section length (rounded to 100 m) is kept over the straight line between the OSM
+# cameras up to this ratio; beyond, the matched end camera is probably another section's.
+SECTION_LEN_MAX_RATIO = 1.5
 MAX_LOSS = 0.10
 PARIS = ZoneInfo("Europe/Paris")
 
@@ -133,9 +143,10 @@ def sr_detail(rid):
     return {"limit": limit, "len": length or None}
 
 
-def securite_routiere(known_ids, details):
+def securite_routiere(known_ids, discriminant_ids, details):
     """Radars and control itineraries of the official map. Details (one request each) only for the
-    sections, whose length the list lacks, and for radars the data.gouv list does not have yet;
+    sections, whose length the list lacks, for the discriminants, whose car limit only the map gives
+    ([discriminant_ids]: the data.gouv ones), and for radars the data.gouv list does not have yet;
     [details] caches them by id (refreshed after SR_DETAIL_MAX_AGE_S) and is updated in place."""
     radars, zones = [], []
     for e in json.loads(fetch(SR_LIST, timeout=120)):
@@ -152,22 +163,27 @@ def securite_routiere(known_ids, details):
         if kind is None:
             continue
         radars.append({"id": f"fr-{e['id']}", "pos": pos, "type": kind, "limit": None, "src": ["sr"]})
-    read = 0
+    read = failures = 0
     now = int(time.time())
     for r in radars:
-        # Without the data.gouv list at all, only the sections: thousands of requests otherwise.
-        if r["type"] != "SECTION_END" and (not known_ids or r["id"] in known_ids):
+        # Without the data.gouv list at all, no detail for the plain radars: thousands of requests otherwise.
+        if (r["type"] not in ("SECTION_END", "DISCRIMINANT") and r["id"] not in discriminant_ids
+                and (not known_ids or r["id"] in known_ids)):
             continue
         cached = details.get(r["id"])
-        if cached is None or now - cached["at"] > SR_DETAIL_MAX_AGE_S:
+        if (cached is None or now - cached["at"] > SR_DETAIL_MAX_AGE_S) and failures < SR_DETAIL_FAILURES:
             try:
                 cached = details[r["id"]] = {**sr_detail(r["id"][3:]), "at": now}
                 read += 1
+                failures = 0
             except Exception as e:  # noqa: BLE001 - one detail missing keeps the radar, without it
                 print(f"détail {r['id']} indisponible : {e}")
+                failures += 1
             time.sleep(SR_PAUSE_S)
         if cached:
             r.update({k: v for k, v in cached.items() if k != "at"})
+    if failures >= SR_DETAIL_FAILURES:
+        print(f"::warning::détails de la carte Sécurité routière indisponibles ({failures} échecs de suite) : copies en cache gardées")
     print(f"Sécurité routière : {len(radars)} radars, {len(zones)} itinéraires, {read} détails lus ({len(details)} en cache)")
     return radars, zones
 
@@ -196,6 +212,12 @@ def simplify(pts, tolerance_m):
     return [p for p, k in zip(pts, keep) if k]
 
 
+def broken(what, fresh, cached):
+    """Raises when a fresh official list is much smaller than its last good copy (empty included)."""
+    if cached and len(fresh) < len(cached) * MIN_FRESH:
+        raise ValueError(f"{len(fresh)} {what} reçus contre {len(cached)} dans la copie, réponse jugée cassée")
+
+
 def official_sources(cache_path):
     """Both official sources, fresh when reachable, else their last good copy from cache_path."""
     cache = {}
@@ -204,13 +226,18 @@ def official_sources(cache_path):
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     try:
         radars, url = official()
+        broken("radars", radars, cache.get("gouv", {}).get("radars"))
         cache["gouv"] = {"fetched": now, "url": url, "radars": radars}
     except Exception as e:  # noqa: BLE001 - fall back on the cached copy below
         print(f"::warning::liste data.gouv indisponible ({e}) : copie du {cache.get('gouv', {}).get('fetched', '-')}")
-    known = {r["id"] for r in cache.get("gouv", {}).get("radars", [])}
+    gouv = cache.get("gouv", {}).get("radars", [])
+    known = {r["id"] for r in gouv}
+    discriminants = {r["id"] for r in gouv if r["type"] == "DISCRIMINANT"}
     details = cache.setdefault("sr_details", {})
     try:
-        radars, zones = securite_routiere(known, details)
+        radars, zones = securite_routiere(known, discriminants, details)
+        broken("radars", radars, cache.get("sr", {}).get("radars"))
+        broken("itinéraires", zones, cache.get("sr", {}).get("zones"))
         cache["sr"] = {"fetched": now, "radars": radars, "zones": zones}
     except Exception as e:  # noqa: BLE001 - fall back on the cached copy below
         print(f"::warning::carte Sécurité routière indisponible ({e}) : copie du {cache.get('sr', {}).get('fetched', '-')}")
@@ -254,6 +281,7 @@ def osm_elements(pbf):
             super().__init__()
             self.relations = []
             self.refs = set()
+            self.section_ends = set()  # from / to nodes of the average speed sections
 
         def relation(self, r):
             if r.tags.get("type") != "enforcement":
@@ -261,6 +289,8 @@ def osm_elements(pbf):
             members = [{"type": {"n": "node", "w": "way", "r": "relation"}[m.type], "ref": m.ref, "role": m.role} for m in r.members]
             self.relations.append({"type": "relation", "id": r.id, "tags": dict((t.k, t.v) for t in r.tags), "members": members})
             self.refs.update(m["ref"] for m in members if m["type"] == "node")
+            if r.tags.get("enforcement") == "average_speed":
+                self.section_ends.update(m["ref"] for m in members if m["type"] == "node" and m["role"] in ("from", "to"))
 
 
     class Nodes(osmium.SimpleHandler):
@@ -281,7 +311,8 @@ def osm_elements(pbf):
                     self.relative.add(n.id)
 
     class WayBearings(osmium.SimpleHandler):
-        """Pass 3: bearing of the road at each camera tagged forward/backward (way order)."""
+        """Pass 3: bearings of the roads (way order) through each camera tagged forward/backward
+        and each section end, one per way through it, in file order."""
 
         def __init__(self, wanted):
             super().__init__()
@@ -293,23 +324,40 @@ def osm_elements(pbf):
                 return
             nodes = [(n.ref, n.location) for n in w.nodes]
             for k, (ref, _) in enumerate(nodes):
-                if ref not in self.wanted or ref in self.bearings:
+                if ref not in self.wanted:
                     continue
                 a, b = nodes[max(k - 1, 0)][1], nodes[min(k + 1, len(nodes) - 1)][1]
                 if a.valid() and b.valid() and (a.lat, a.lon) != (b.lat, b.lon):
-                    self.bearings[ref] = bearing((a.lat, a.lon), (b.lat, b.lon))
+                    self.bearings.setdefault(ref, []).append(bearing((a.lat, a.lon), (b.lat, b.lon)))
 
     rel = Relations()
     rel.apply_file(pbf)
     nodes = Nodes(rel.refs)
     nodes.apply_file(pbf)
-    ways = WayBearings(nodes.relative)
-    if nodes.relative:
+    ways = WayBearings(nodes.relative | rel.section_ends)
+    if ways.wanted:
         ways.apply_file(pbf, locations=True, idx="flex_mem")
     for e in nodes.nodes:
-        if e["id"] in ways.bearings:
-            e["way_bearing"] = ways.bearings[e["id"]]
+        found = ways.bearings.get(e["id"])
+        if found and e["id"] in nodes.relative:
+            e["way_bearing"] = found[0]
+        if found and e["id"] in rel.section_ends:
+            e["way_bearings"] = found
     return nodes.nodes + rel.relations
+
+
+def angle_diff(a, b):
+    return abs((a - b + 180) % 360 - 180)
+
+
+def road_direction(node, chord):
+    """Travel direction at a section camera: the bearing of a road through it, either way round,
+    closest to the from → to chord (a curved section's chord can be 60° off the road: sec-19 on the
+    A20). None without a road through the node, or when the closest one crosses the chord (over
+    ROAD_CHORD_MAX_DEG: a side road joining there, not the section's)."""
+    options = [(b + flip) % 360 for b in node.get("way_bearings", []) for flip in (0, 180)]
+    best = min(options, key=lambda b: angle_diff(b, chord), default=None)
+    return round(best, 1) if best is not None and angle_diff(best, chord) <= ROAD_CHORD_MAX_DEG else None
 
 
 def osm_items(elements):
@@ -326,14 +374,17 @@ def osm_items(elements):
     sections = []
     for r in (e for e in elements if e["type"] == "relation"):
         t = r.get("tags", {})
-        roles = {}
+        members = {}
         for m in r["members"]:
             if m["type"] == "node" and m["ref"] in nodes:
-                roles.setdefault(m["role"], (nodes[m["ref"]]["lat"], nodes[m["ref"]]["lon"]))
+                members.setdefault(m["role"], nodes[m["ref"]])
+        roles = {role: (n["lat"], n["lon"]) for role, n in members.items()}
         device_ref = next((m["ref"] for m in r["members"] if m["role"] == "device" and m["type"] == "node"), None)
         kind = t.get("enforcement")
         if kind == "average_speed" and "from" in roles and "to" in roles:
-            sections.append({"from": roles["from"], "to": roles["to"], "limit": limit_kmh(t.get("maxspeed"))})
+            chord = bearing(roles["from"], roles["to"])
+            sections.append({"from": roles["from"], "to": roles["to"], "limit": limit_kmh(t.get("maxspeed")),
+                             "from_dir": road_direction(members["from"], chord), "to_dir": road_direction(members["to"], chord)})
             continue
         device = roles.get("device")
         if device is None:
@@ -376,7 +427,8 @@ def lufop_items(path):
             pos = (float(r["lat"]), float(r["lng"]))
         except (KeyError, TypeError, ValueError):
             continue
-        limit = limit_kmh(r.get("vitesse")) if kind not in ("RED_LIGHT", "LEVEL_CROSSING") else None
+        # No limit from a radar Lufop names discriminant: the cars' or the lorries', it does not say.
+        limit = limit_kmh(r.get("vitesse")) if kind not in ("RED_LIGHT", "LEVEL_CROSSING", "DISCRIMINANT") else None
         item = {"id": f"lufop-{rid}", "pos": pos, "type": kind, "limit": limit, "dir": None,
                 "azimut": speed(r.get("azimut")), "flash": (r.get("flash") or "").strip() or "-"}
         if kind == "MOBILE":
@@ -391,7 +443,14 @@ def lufop_items(path):
 
 def merge_official(gouv, sr):
     """data.gouv list + Sécurité routière map. Same id (or same type within MERGE_M) = same radar;
-    the map adds its newer radars and the section lengths ("end_len", used only without a start)."""
+    the map adds its newer radars and the section lengths ("end_len", used only without a start).
+    The list gives a discriminant radar its heavy-vehicle limit (fr-12016: 80 where the map says
+    "Vitesse VL 110"): dropped for the map's car limit. Without it the radar keeps no limit (OSM may
+    give one: its camera limit is the cars'; else the app takes the road's), never a too low one that
+    says "Ralentis" for nothing."""
+    for g in gouv:
+        if g["type"] == "DISCRIMINANT":
+            g["limit"] = None
     by_id = {r["id"]: r for r in gouv}
     out = list(gouv)
     for r in sr:
@@ -425,7 +484,20 @@ def merge(official_radars, osm, sections, lufop=()):
                     if distance(o["pos"], p) <= radius:
                         yield o
 
-    extra = []
+    # Radars only OSM or Lufop know, bucketed like the official ones; the list index breaks
+    # distance ties the way a scan of the list in order would.
+    extra, extra_grid = [], {}
+
+    def add_extra(e):
+        extra_grid.setdefault(cell(e["pos"]), []).append((len(extra), e))
+        extra.append(e)
+
+    def nearest_extra(p):
+        c = cell(p)
+        near = ((distance(e["pos"], p), k, e) for di in (-1, 0, 1) for dj in (-1, 0, 1)
+                for k, e in extra_grid.get((c[0] + di, c[1] + dj), []))
+        return min(((d, k, e) for d, k, e in near if d <= MERGE_M), key=lambda t: t[:2], default=(None, None, None))[2]
+
     for k, item in enumerate(osm):
         match = min(nearby(item["pos"], MERGE_M), key=lambda o: distance(o["pos"], item["pos"]), default=None)
         if match:
@@ -435,7 +507,7 @@ def merge(official_radars, osm, sections, lufop=()):
             match["limit"] = match["limit"] or item["limit"]
             match["src"].append("osm")
         else:
-            extra.append({"id": f"osm-{k}", "pos": item["pos"], "type": item["type"], "limit": item["limit"], "dir": item["dir"], "src": ["osm"]})
+            add_extra({"id": f"osm-{k}", "pos": item["pos"], "type": item["type"], "limit": item["limit"], "dir": item["dir"], "src": ["osm"]})
 
     # Lufop last: fills limits, confirms, and adds what the others miss (mobile, roadwork…).
     # Its undocumented "azimut" is compared with known directions (report only, not used yet).
@@ -444,8 +516,7 @@ def merge(official_radars, osm, sections, lufop=()):
     for item in lufop:
         match = min(nearby(item["pos"], MERGE_M), key=lambda o: distance(o["pos"], item["pos"]), default=None)
         if match is None:
-            match = min((e for e in extra if distance(e["pos"], item["pos"]) <= MERGE_M),
-                        key=lambda e: distance(e["pos"], item["pos"]), default=None)
+            match = nearest_extra(item["pos"])
         if match:
             match["limit"] = match["limit"] or item["limit"]
             match["src"].append("lufop")
@@ -454,7 +525,7 @@ def merge(official_radars, osm, sections, lufop=()):
                 azimut_diffs.append(diff)
                 by_flash.setdefault(item["flash"], []).append(diff)
         else:
-            extra.append({k: v for k, v in item.items() if k not in ("azimut", "flash")} | {"src": ["lufop"]})
+            add_extra({k: v for k, v in item.items() if k not in ("azimut", "flash")} | {"src": ["lufop"]})
     if azimut_diffs:
         same = sum(1 for d in azimut_diffs if d <= 30) / len(azimut_diffs)
         opposite = sum(1 for d in azimut_diffs if d >= 150) / len(azimut_diffs)
@@ -467,18 +538,25 @@ def merge(official_radars, osm, sections, lufop=()):
 
     radars = official_radars + extra
     for k, s in enumerate(sections):
-        length = round(distance(s["from"], s["to"]))
-        if length < 200:
+        chord = round(distance(s["from"], s["to"]))
+        if chord < 200:
             continue
+        # The road's direction at each camera when the extract gives it (osm_radars.json from before
+        # it, or a camera off every road: the straight line, as the app's 50° tolerance takes most
+        # sections; no direction would put a start on both carriageways, a false section each way).
         d = bearing(s["from"], s["to"])
+        d_from = d if s.get("from_dir") is None else s["from_dir"]
+        d_to = d if s.get("to_dir") is None else s["to_dir"]
         ends = [e for e in nearby(s["to"], 300) if e["type"] == "SECTION_END"]
         limit = s["limit"] or next((e["limit"] for e in ends if e["limit"]), None)
+        # The official map's road length beats the straight line, always shorter than the road.
+        length = max([chord] + [e["end_len"] for e in ends if e.get("end_len") and e["end_len"] <= chord * SECTION_LEN_MAX_RATIO])
         for e in ends:
-            e["dir"] = e.get("dir") or d
+            e["dir"] = e.get("dir") or d_to
             e["has_start"] = True
-        radars.append({"id": f"sec-{k}", "pos": s["from"], "type": "SECTION_START", "limit": limit, "dir": d, "len": length, "src": ["osm"]})
+        radars.append({"id": f"sec-{k}", "pos": s["from"], "type": "SECTION_START", "limit": limit, "dir": d_from, "len": length, "src": ["osm"]})
         if not ends:
-            radars.append({"id": f"sec-{k}-end", "pos": s["to"], "type": "SECTION_END", "limit": limit, "dir": d, "src": ["osm"]})
+            radars.append({"id": f"sec-{k}-end", "pos": s["to"], "type": "SECTION_END", "limit": limit, "dir": d_to, "src": ["osm"]})
     # A section end without a known start carries the section length: the app places the start on
     # the road behind it (and can pick up a section already under way).
     for r in radars:
@@ -599,37 +677,65 @@ def write_pack(radars, zones, gouv_url, out):
     )
 
 
-def check(previous, current, tiles=None):
+def folded(radars):
+    """A published pack's radars with their duplicates folded the same way as a new merge: removing
+    duplicates is no loss."""
+    return absorb_twins([{**r, "pos": (r["lat"], r["lon"]), "src": r.get("src", "?").split("+")} for r in radars])
+
+
+def refuse_loss(name, what, before, after, max_loss):
+    if after < before * (1 - max_loss):
+        sys.exit(f"::error::{name} perd plus de {max_loss:.0%} de ses {what} ({before} → {after}) : publication refusée")
+
+
+def check(previous, current, tiles=None, previous_abroad=None, abroad=None):
     """
-    Refuses a pack that lost more than MAX_LOSS of the previous one (broken source, bad merge).
-    With [tiles], both are compared on France only (the previous pack may still hold radars from
-    abroad, now published apart).
+    Refuses a pack that lost more than MAX_LOSS of the previous one's radars, or of its radars with
+    a limit, or more than twice that of a kind (200 radars or more) or of its control itineraries
+    (broken source, bad merge). With [tiles], radars are compared on France only (the previous pack
+    may still hold radars from abroad, now published apart). With [previous_abroad] and [abroad],
+    the pack of radars abroad may not lose more than twice MAX_LOSS of its radars either.
     """
-    new = json.load(open(current))["radars"]
+    doc = json.load(open(current))
+    new = doc["radars"]
+    name = os.path.basename(current)
     if previous == "-" or not os.path.exists(previous):
         summary([f"Contrôle : pas de version précédente, {len(new)} radars."])
-        return
-    old = json.load(open(previous))["radars"]
-    if tiles:
-        old = [r for r in old if in_france(r["lat"], r["lon"], tiles)]
-        new = [r for r in new if in_france(r["lat"], r["lon"], tiles)]
-    # Compared after folding the old pack's duplicates the same way: removing duplicates is no loss.
-    old = absorb_twins([{**r, "pos": (r["lat"], r["lon"]), "src": r.get("src", "?").split("+")} for r in old])
-    summary([f"Contrôle : {len(old)} → {len(new)} radars (ancienne version sans ses doublons)."])
-    if len(new) < len(old) * (1 - MAX_LOSS):
-        sys.exit(f"::error::radars.json perd plus de {MAX_LOSS:.0%} des radars ({len(old)} → {len(new)}) : publication refusée")
-    # A whole kind vanishing (a source changed its format) is refused too, even when the total holds.
-    before, after = Counter(r["type"] for r in old), Counter(r["type"] for r in new)
-    for kind, n in before.items():
-        if n >= 200 and after[kind] < n * (1 - 2 * MAX_LOSS):
-            sys.exit(f"::error::radars.json perd trop de radars {kind} ({n} → {after[kind]}) : publication refusée")
+    else:
+        prev = json.load(open(previous))
+        old = prev["radars"]
+        if tiles:
+            old = [r for r in old if in_france(r["lat"], r["lon"], tiles)]
+            new = [r for r in new if in_france(r["lat"], r["lon"], tiles)]
+        old = folded(old)
+        limited = lambda rs: sum(1 for r in rs if r.get("limit"))
+        summary([f"Contrôle : {len(old)} → {len(new)} radars (ancienne version sans ses doublons), "
+                 f"{limited(old)} → {limited(new)} avec limite, "
+                 f"{len(prev.get('zones', []))} → {len(doc.get('zones', []))} itinéraires de contrôle."])
+        refuse_loss(name, "radars", len(old), len(new), MAX_LOSS)
+        refuse_loss(name, "radars avec limite", limited(old), limited(new), MAX_LOSS)
+        # A whole kind vanishing (a source changed its format) is refused too, even when the total holds.
+        before, after = Counter(r["type"] for r in old), Counter(r["type"] for r in new)
+        for kind, n in before.items():
+            if n >= 200:
+                refuse_loss(name, f"radars {kind}", n, after[kind], 2 * MAX_LOSS)
+        refuse_loss(name, "itinéraires de contrôle", len(prev.get("zones", [])), len(doc.get("zones", [])), 2 * MAX_LOSS)
+    if previous_abroad and os.path.exists(previous_abroad) and abroad and os.path.exists(abroad):
+        old = folded(json.load(open(previous_abroad))["radars"])
+        new = json.load(open(abroad))["radars"]
+        summary([f"Contrôle à l'étranger : {len(old)} → {len(new)} radars (ancienne version sans ses doublons)."])
+        refuse_loss(os.path.basename(abroad), "radars", len(old), len(new), 2 * MAX_LOSS)
 
 
 def main():
     args = sys.argv[1:]
     france_path = flag(args, "--france")
     abroad_out = flag(args, "--abroad")
+    previous_abroad = flag(args, "--previous-abroad")
     tiles = france_tiles(france_path) if france_path else None
+    if france_path and tiles is None:
+        # Without it, radars.json would take all of Europe, and the check would compare everything.
+        sys.exit(f"::error::{france_path} absent ou illisible : liste des tuiles de France inconnue")
     sys.argv = [sys.argv[0]] + args
     mode = sys.argv[1]
     if mode == "osm":
@@ -650,7 +756,7 @@ def main():
         else:
             write_pack(radars, zones, gouv_url, sys.argv[4])
     elif mode == "check":
-        check(sys.argv[2], sys.argv[3], tiles)
+        check(sys.argv[2], sys.argv[3], tiles, previous_abroad, abroad_out)
     else:
         sys.exit(__doc__)
 
