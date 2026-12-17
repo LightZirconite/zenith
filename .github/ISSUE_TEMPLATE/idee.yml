@@ -1,0 +1,20 @@
+name: Idée
+description: Proposer une fonction ou une amélioration, avant de coder
+labels: [idée]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: "L'idée"
+      description: "Quel besoin en conduite, et ce que tu imagines."
+    validations:
+      required: true
+  - type: checkboxes
+    id: vision
+    attributes:
+      label: "La vision de Zenith"
+      options:
+        - label: Ça reste simple, natif et local, sans serveur ni compte, sans navigation (Zenith complète Waze ou Maps)
+          required: true
+        - label: Ça peut se faire sur Android et sur iPhone
+          required: true

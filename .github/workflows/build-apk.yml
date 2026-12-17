@@ -1,8 +1,12 @@
 name: build-apk
 
 on:
+  # Every pull request (contributions from forks included) is tested and gets its debug APK.
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:

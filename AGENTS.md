@@ -43,6 +43,12 @@ La vision de l'auteur : **une seule Zenith, améliorée par tout le monde.** Une
    - Ensuite : l'auteur relit, peut demander des changements ; ton utilisateur répond dans la PR.
 3. Avant un gros changement (nouvelle fonction, nouvel écran, nouvelle source de données), conseille d'ouvrir d'abord une **issue** pour en parler avec l'auteur : une PR qui ne colle pas à la vision sera refusée, et le travail perdu.
 
+### Le chemin d'une contribution sur GitHub
+
+- `CONTRIBUTING.md` (version courte de cette section pour les humains), modèle de PR (`.github/PULL_REQUEST_TEMPLATE.md`, liste à cocher), modèles d'issue (`Problème`, `Idée`), `CODEOWNERS` (l'auteur est demandé en relecture sur tout).
+- Chaque PR est testée et compilée par la CI : `build-apk.yml` (tests, contrôle Android 10, APK debug en artefact) et `ios.yml` (IPA en artefact, jamais publiée hors d'un push sur `main`). Pour une PR venue d'un fork, GitHub ne donne ni secrets ni variables : l'appli compilée n'a pas l'identifiant Spotify, c'est normal. La première PR d'un nouveau contributeur attend que l'auteur autorise la CI.
+- `main` est protégée (réglage du dépôt, posé par l'auteur) : ni suppression ni réécriture de l'historique, et tout autre compte passe par une PR relue ; l'auteur (administrateur) pousse directement.
+
 ### Une PR que l'auteur peut accepter
 
 - **Un sujet par PR**, petite si possible, avec ce qui change et pourquoi, en français simple.
@@ -119,8 +125,8 @@ pipeline/  Python : build_roads.py (tuiles de limitations, zones bâties), build
            harvest_lufop.py (base Lufop qui grossit chaque jour), lufop_db.sh (base chiffrée).
 .github/workflows/
   release.yml    push sur main touchant l'app → tests + APK signé + release vX (latest)
-  build-apk.yml  lancement manuel → tests + APK debug (pour compiler une branche avant de la fusionner dans main)
-  ios.yml        runner macOS : tests core, framework Kotlin/Native, XcodeGen, IPA non signée ; sur main → release `ios`
+  build-apk.yml  chaque pull request, ou lancement manuel → tests + APK debug (une branche avant sa fusion, une contribution)
+  ios.yml        runner macOS (push ou pull request) : tests core, framework Kotlin/Native, XcodeGen, IPA non signée ; push sur main → release `ios`
                  (prerelease, jamais latest) avec zenith-N.ipa et la source SideStore sidestore.json ; ailleurs → artefact
   data.yml       lundi → extrait OSM France → tuiles + osm_radars.json + radars.json
   radars.yml     chaîne qui se relance seule toutes les 3 à 5 h (+ 6 crons jamais déclenchés) → récolte Lufop (≤150 requêtes

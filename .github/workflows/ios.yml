@@ -15,6 +15,17 @@ on:
       - "gradle.properties"
       - "scripts/sidestore_source.py"
       - ".github/workflows/ios.yml"
+  # A contribution builds its IPA too (an artifact, never published).
+  pull_request:
+    paths:
+      - "ios/**"
+      - "core/src/main/**"
+      - "core-ios/**"
+      - "gradle/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - "scripts/sidestore_source.py"
+      - ".github/workflows/ios.yml"
   workflow_dispatch:
 
 permissions:
@@ -91,7 +102,7 @@ jobs:
           path: zenith.ipa
 
       - name: Publish (SideStore source)
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

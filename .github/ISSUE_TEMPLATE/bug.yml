@@ -1,0 +1,23 @@
+name: Problème
+description: Une alerte ratée ou fausse, un plantage, quelque chose qui ne marche pas
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: "Ce qui s'est passé"
+      description: "Et ce que tu attendais à la place."
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: "Téléphone et version"
+      description: "Exemple : Pixel 8, Android 16, Zenith 412 (Réglages, en bas)."
+    validations:
+      required: true
+  - type: textarea
+    id: trip
+    attributes:
+      label: "Trajet ou rapport"
+      description: "Une alerte ratée ou fausse ? Joins le dernier trajet (Réglages › Partager le trajet). Un plantage ? Le rapport proposé à l'accueil."
