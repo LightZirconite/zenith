@@ -106,3 +106,7 @@ Au premier lancement, Zenith explique chaque autorisation et un seul bouton « C
 Zenith est sous licence [GPL-3.0](LICENSE) : libre et gratuit pour toujours. Tout le monde peut lire, modifier et partager le code, et contribuer. En échange, toute version modifiée qui est distribuée doit rester sous GPL-3.0, avec son code source ouvert : personne ne peut en tirer une application fermée.
 
 Les données gardent leur propre licence : cartes et routes © OpenStreetMap (ODbL), tuiles OpenFreeMap, radars data.gouv.fr (Licence Ouverte), Lufop (base non redistribuée, chiffrée).
+
+## Contribuer
+
+Toute amélioration est bienvenue, à condition de la partager : une seule Zenith, améliorée par tout le monde, plutôt que des copies chacun dans son coin. Fais un fork, une branche par sujet, puis une pull request vers ce dépôt ; pour un gros changement, ouvre d'abord une issue. Garde la vision du projet : simple, natif, tout en local, sans serveur ni compte, pas un Waze de plus mais un complément, beau et immersif, Android et iPhone ensemble. Les règles détaillées (que ton agent lira aussi) sont dans [AGENTS.md](AGENTS.md), section « Contribuer à Zenith ».
