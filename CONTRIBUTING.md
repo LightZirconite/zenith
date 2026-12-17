@@ -6,6 +6,7 @@ Merci de vouloir améliorer Zenith. Une règle avant tout : **une seule Zenith, 
 
 - **Simple** : un écran, une vitesse, une limite, la prochaine alerte.
 - **Natif et local** : Kotlin sur Android, Swift sur iPhone, un cœur commun (`core/`). Pas de compte, aucune donnée de conduite envoyée.
+- **Propre, légère et économe** : code net, pas de dépendance de trop ; elle ne vide pas la batterie et n'allume le GPS que pendant une conduite.
 - **Pas de serveur** : seul GitHub Actions récupère les radars et les routes et les publie en fichiers.
 - **Pas un Waze de plus** : pas d'itinéraire ni de navigation. Zenith tourne en plus de Waze ou Maps.
 - **Beau et immersif** : style iOS, verre, ressorts, transitions soignées, un son doux sur chaque bouton.
