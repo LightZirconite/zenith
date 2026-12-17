@@ -100,3 +100,9 @@ Au premier lancement, Zenith explique chaque autorisation et un seul bouton « C
 - **Notifications** : « Zenith est en route » quand la conduite démarre seule.
 - **Mouvements et forme** : reconnaître que tu montes en voiture.
 - **Apple Music** : afficher et piloter le titre en cours de l'app Musique.
+
+## Licence
+
+Zenith est sous licence [GPL-3.0](LICENSE) : libre et gratuit pour toujours. Tout le monde peut lire, modifier et partager le code, et contribuer. En échange, toute version modifiée qui est distribuée doit rester sous GPL-3.0, avec son code source ouvert : personne ne peut en tirer une application fermée.
+
+Les données gardent leur propre licence : cartes et routes © OpenStreetMap (ODbL), tuiles OpenFreeMap, radars data.gouv.fr (Licence Ouverte), Lufop (base non redistribuée, chiffrée).

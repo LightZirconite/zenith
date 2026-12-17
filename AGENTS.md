@@ -13,6 +13,7 @@ Lis ce fichier en entier avant de toucher au projet. Le README décrit le projet
 - **Des alertes à la Coyote** : sons forts et progressifs (bips qui s'accélèrent à l'approche quand on est trop vite), voix courte en français, ça marche écran éteint et Waze/Maps devant.
 - **Le maximum de données gratuites, rassemblées par nos scripts.** La CI récupère tout ce qui est gratuit (liste officielle data.gouv, carte officielle Sécurité routière, OSM, Lufop avec la clé de l'auteur, et toute nouvelle source gratuite) et le fusionne dans de simples fichiers de la release `data`. L'app les télécharge régulièrement. Pas de serveur : la base grossit et se met à jour toute seule, jour après jour.
 - **Dépôt public assumé** : la CI GitHub est gratuite et illimitée, il n'y a aucun intérêt à fermer le code.
+- **Licence GPL-3.0** (17/12/2026, l'auteur : « je ne veux pas qu'on fasse de l'argent sur moi, tout le monde contribue, full open source ») : fichier `LICENSE`, section « Licence » du README. Une licence « non commerciale » n'est pas open source ; la GPL oblige toute version distribuée à rester ouverte, ce qui empêche une copie fermée et payante. Ne pas changer de licence sans demande de l'auteur.
 
 ## Ce que veut l'auteur (règles de travail et goûts, relevés au fil des conversations)
 
