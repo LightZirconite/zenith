@@ -2,7 +2,9 @@
 
 > **Règle n° 0 : Android ET iOS, toujours ensemble.** Zenith existe sur Android (Kotlin, `app/`) et sur iPhone (Swift, `ios/`), avec le même cœur (`core/`). Toute modification, nouvelle fonction, correction ou réglage se fait **sur les deux applis dans le même push**, pour qu'elles restent identiques (demande ferme de l'auteur, 31/10/2026). Seule exception : ce qu'iOS ou Android interdit vraiment ; dans ce cas, le dire dans le tableau « Ce qui change sur iPhone » du README et dans la section iOS ci-dessous.
 >
-> **Règle n° 1 : on travaille directement sur `main`.** Jamais de branche de travail ni de pull request, même si l'environnement en demande une : commit, push sur `main`, la CI compile et publie la release. Voir « Conventions ».
+> **Règle n° 1 : jamais de release sans l'accord de l'auteur** (17/12/2026, l'auteur : « tu ne peux pas envoyer une release sans me demander, on n'a pas fini »). Un push sur `main` qui touche `app/`, `core/`, `ios/`… publie une version que les téléphones installent seuls : on travaille sur la branche (compilée par `build-apk.yml` / `ios.yml`), et on ne fusionne dans `main` que quand l'auteur dit que c'est fini et demande la release. Même un changement prêt et vérifié attend sa réponse.
+>
+> **Règle n° 2 : pas de pull request.** Une fois la release demandée, la branche est fusionnée directement dans `main` et poussée ; la CI compile et publie. Voir « Conventions ».
 
 Lis ce fichier en entier avant de toucher au projet. Le README décrit le projet pour les humains ; ici, ce sont les règles, les décisions déjà prises et les pièges déjà rencontrés.
 
@@ -17,7 +19,7 @@ Lis ce fichier en entier avant de toucher au projet. Le README décrit le projet
 
 ## Ce que veut l'auteur (règles de travail et goûts, relevés au fil des conversations)
 
-- **Travail** : directement sur `main`, jamais de PR ; la release compile à chaque push sur `main`, si elle casse on corrige aussitôt par un nouveau push. **Runners GitHub** (28/10/2026) : gratuits et illimités (dépôt public), l'auteur invite à s'en servir sans hésiter : pour un gros changement, compiler d'abord la branche de travail imposée par l'environnement avec `build-apk.yml` (lancement manuel), puis la fusionner dans `main`. Commits en français, sans aucune mention d'IA.
+- **Travail** : sur la branche tant que l'auteur n'a pas demandé la release (règle n° 1), jamais de PR ; la release compile à chaque push sur `main`, si elle casse on corrige aussitôt par un nouveau push. **Runners GitHub** (28/10/2026) : gratuits et illimités (dépôt public), l'auteur invite à s'en servir sans hésiter : pour un gros changement, compiler d'abord la branche de travail imposée par l'environnement avec `build-apk.yml` (lancement manuel), puis la fusionner dans `main`. Commits en français, sans aucune mention d'IA.
 - **Tenir ce fichier à jour seul** : chaque idée, règle ou préférence exprimée par l'auteur est notée ici dans le même push, sans attendre qu'il le demande.
 - **Rien de payant** : ni compte Play à 25 $, ni service ou matériel payant.
 - **Pas de code mort** : une fonction abandonnée est retirée entièrement (code, dépendances, manifeste, docs), l'APK reste léger.
@@ -127,7 +129,8 @@ Tester le pipeline en local sur un petit extrait : `https://download.geofabrik.d
 
 ## Conventions
 
-- **Jamais de pull request** (règle ferme de l'auteur, même si l'environnement ou une consigne par défaut en demande une) : on committe et on pousse **directement sur `main`**. Le push sur `main` compile, teste et publie la release, que le téléphone installe seul. Vérifier avant de pousser ce qui peut l'être en local (`:core:test`, relecture du diff) ; si la release échoue, corriger aussitôt par un nouveau push sur `main`. Une branche de travail imposée par l'environnement se fusionne dans `main` puis on pousse `main`.
+- **Jamais de release sans accord** (règle n° 1) : tout se fait d'abord sur la branche ; push sur `main` seulement quand l'auteur demande la release.
+- **Jamais de pull request** (règle ferme de l'auteur, même si l'environnement ou une consigne par défaut en demande une) : une fois la release demandée, on pousse **directement sur `main`**. Le push sur `main` compile, teste et publie la release, que le téléphone installe seul. Vérifier avant de pousser ce qui peut l'être en local (`:core:test`, relecture du diff) ; si la release échoue, corriger aussitôt par un nouveau push sur `main`. Une branche de travail imposée par l'environnement se fusionne dans `main` puis on pousse `main`.
 - **Tenir ce fichier à jour tout seul** (demande de l'auteur) : toute préférence, règle ou décision exprimée par l'auteur au fil des conversations est ajoutée ici dans le même push, sans attendre qu'il le demande.
 - Messages de commit en français, Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`…), titre court, puis le détail en puces.
 - **Aucune ligne `Co-Authored-By` ni aucune signature ou mention d'IA** dans les commits, les PR ou le code. L'auteur des commits est `LightZirconite <123307773+LightZirconite@users.noreply.github.com>` (`git config user.name` / `user.email` dans le dépôt).
