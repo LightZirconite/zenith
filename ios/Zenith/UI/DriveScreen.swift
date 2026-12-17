@@ -58,7 +58,7 @@ struct DriveScreen: View {
     init(onOpenSettings: @escaping () -> Void) {
         self.onOpenSettings = onOpenSettings
         let model = DriveModel.shared
-        let landed = model.running && model.snapshot?.speedKmh != nil
+        let landed = model.running && (!SettingsStore.shared.flight || model.snapshot?.speedKmh != nil)
         _openedMidDrive = State(initialValue: model.running)
         _stored = State(initialValue: Flight(running: model.running, landed: landed, flightOver: landed))
         _portal = State(initialValue: landed ? 1 : 0)
@@ -73,7 +73,13 @@ struct DriveScreen: View {
      */
     private var flight: Flight {
         stored.running == model.running ? stored
-            : stored.next(running: model.running, openedMidDrive: openedMidDrive, speedKnown: model.snapshot?.speedKmh != nil)
+            : stored.next(
+                running: model.running,
+                openedMidDrive: openedMidDrive,
+                speedKnown: model.snapshot?.speedKmh != nil,
+                // The take-off turned off in the settings: a drive lands at once, the map comes with the first position.
+                skipFlight: !settings.flight
+            )
     }
 
     private func change(_ edit: (inout Flight) -> Void) {
@@ -684,8 +690,8 @@ extension DriveScreen {
         var comingHome = false
 
         /** The flags for a drive that just started or stopped ([now]); a flight cut short only lets the tunnel slow down. */
-        func next(running now: Bool, openedMidDrive: Bool, speedKnown: Bool) -> Flight {
-            let landed = now && openedMidDrive && speedKnown
+        func next(running now: Bool, openedMidDrive: Bool, speedKnown: Bool, skipFlight: Bool) -> Flight {
+            let landed = now && (skipFlight || openedMidDrive && speedKnown)
             return Flight(running: now, landed: landed, flightOver: landed, comingHome: !now && running && self.landed)
         }
     }
@@ -1442,8 +1448,8 @@ extension DriveScreen {
             .animation(Moves.spring(0.85, 200), value: compact)
             .glass(shape, color: running ? Glass : Color.white)
             .animation(Moves.spring(1, 1_500), value: running)
-            // Only the touch: the flight and the way back are the sound.
-            .tap(shape: shape, sound: .silent, lift: 1.04, glow: running ? PressLight : PressShade) {
+            // Only the touch: the flight and the way back are the sound. Without the take-off, Start has its own.
+            .tap(shape: shape, sound: !running && !SettingsStore.shared.flight ? .on : .silent, lift: 1.04, glow: running ? PressLight : PressShade) {
                 if running { DriveEngine.shared.stopByHand() } else { DriveEngine.shared.start() }
             }
             // At home, the button sends out a soft ring of light now and then: the one thing to touch.

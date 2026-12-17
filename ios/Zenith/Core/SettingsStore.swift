@@ -48,6 +48,8 @@ final class SettingsStore {
     var pipLarge: Bool { didSet { defaults.set(pipLarge, forKey: "pip_large") } }
     /** Soft sounds under the finger on every button; the alerts are not concerned. */
     var uiSounds: Bool { didSet { defaults.set(uiSounds, forKey: "ui_sounds") } }
+    /** The take-off at "Démarrer" (stars, Earth, satellites); off: straight to the speed and the map. */
+    var flight: Bool { didSet { defaults.set(flight, forKey: "flight") } }
     /** iOS: speed, limit and next radar on the lock screen and in the Dynamic Island. */
     var liveActivity: Bool { didSet { defaults.set(liveActivity, forKey: "live_activity") } }
     /** iOS: the small window opens by itself when Zenith goes to the background during a drive. */
@@ -94,6 +96,7 @@ final class SettingsStore {
         spotifyCanvas = bool("spotify_canvas", true)
         pipLarge = bool("pip_large", false)
         uiSounds = bool("ui_sounds", true)
+        flight = bool("flight", true)
         liveActivity = bool("live_activity", true)
         autoPip = bool("auto_pip", true)
     }

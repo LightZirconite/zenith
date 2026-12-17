@@ -84,89 +84,97 @@ fun SettingsScreen(
         val data by DriveState.data.collectAsState()
         StatusCard(data, update, Modifier.cascade(order++))
         Section(
-            "Alertes",
+            "Son et voix",
             order++,
-            footer = "Les bips et la voix baissent la musique en douceur, sans jamais la couper net. Pluie : la météo vient " +
-                "d'Open-Meteo (gratuit) ; seule une position arrondie à ~10 km est envoyée.",
+            footer = "Pendant une annonce, la musique baisse puis remonte toute seule. Les bips ne la coupent jamais.",
         ) {
             val noFrench by Speaker.frenchMissing.collectAsState()
             ToggleRow(
                 "Annonces vocales",
                 if (noFrench) {
-                    "Pas de voix française sur cet appareil : installe « Services vocaux Google » (ou une voix française) " +
+                    "Aucune voix française sur cet appareil : installe « Services vocaux Google » (ou une voix française) " +
                         "dans les réglages de synthèse vocale. En attendant, seuls les bips sonnent."
                 } else {
-                    "Sinon, seulement les bips"
+                    "Une voix dit les alertes. Désactivé : seulement des bips"
                 },
                 settings.voice,
                 icon = Glyphs.voice,
                 tint = Color(0xFF5E5CE6),
             ) { on -> onChange { it.copy(voice = on) } }
             Divider()
-            ToggleRow("Volume monté en conduite", "À 60 % au départ, rendu à l'arrêt", settings.raiseVolume, icon = Glyphs.volume, tint = Color(0xFFFF9F0A)) { on ->
-                onChange { it.copy(raiseVolume = on) }
-            }
+            ToggleRow(
+                "Monter le volume au départ",
+                "À 60 % s'il est plus bas, pour bien entendre. Remis comme avant à l'arrêt",
+                settings.raiseVolume,
+                icon = Glyphs.volume,
+                tint = Color(0xFFFF9F0A),
+            ) { on -> onChange { it.copy(raiseVolume = on) } }
             Divider()
-            ToggleRow("Musique en pause pendant la voix", "Désactivé conseillé : elle baisse seulement", settings.pauseMusic, icon = Glyphs.pause, tint = Color(0xFFFF375F)) { on ->
-                onChange { it.copy(pauseMusic = on) }
-            }
-            Divider()
-            ToggleRow("Jeune permis", "110 · 100 · 80 au lieu de 130 · 110 · 90", settings.probationary, icon = Glyphs.learner, tint = Color(0xFF30B0C7)) { on ->
-                onChange { it.copy(probationary = on) }
-            }
-            Divider()
-            ToggleRow("Pluie automatique", "Limites de pluie, sans rien toucher", settings.autoRain, icon = Glyphs.rain, tint = Color(0xFF0A84FF)) { on ->
-                onChange { it.copy(autoRain = on) }
-            }
-            Divider()
-            val skyStatus by SkyWatch.status.collectAsState()
-            ToggleRow("Météo à l'écran", if (settings.weatherFx) skyStatus else "Pluie, neige, orage, brouillard, là où tu es", settings.weatherFx, icon = Glyphs.rain, tint = Color(0xFF5AC8FA)) { on ->
-                onChange { it.copy(weatherFx = on) }
-            }
+            ToggleRow(
+                "Musique en pause pendant la voix",
+                "La musique s'arrête le temps de la phrase. Désactivé (conseillé) : elle baisse seulement",
+                settings.pauseMusic,
+                icon = Glyphs.pause,
+                tint = Color(0xFFFF375F),
+            ) { on -> onChange { it.copy(pauseMusic = on) } }
         }
         Section(
             "Ce qui est annoncé",
             order++,
-            footer = "Les radars sont toujours annoncés ; pour n'entendre qu'eux, désactive le reste. Trop vite : à partir de la " +
-                "vitesse où un radar flashe, sa marge déduite (56 pour 50, 96 pour 90, 138 pour 130), sur une limite sûre et " +
-                "quelques secondes après le panneau.",
+            footer = "Les radars sont toujours annoncés. Pour n'entendre qu'eux, désactive tout ce qui est ici. " +
+                "« Trop vite » veut dire : à la vitesse où un radar flasherait (56 dans un 50, 96 dans un 90, 138 dans un 130).",
         ) {
-            ToggleRow("Excès de vitesse", "« Limite 80 » quand tu roules trop vite", settings.speeding, icon = Glyphs.gauge, tint = Color(0xFFFF453A)) { on ->
+            ToggleRow("Excès de vitesse", "La voix dit « Limite 80 » quand tu roules trop vite", settings.speeding, icon = Glyphs.gauge, tint = Color(0xFFFF453A)) { on ->
                 onChange { it.copy(speeding = on) }
             }
             Divider()
-            ToggleRow("Prévenir dès 3 km/h au-dessus", "Plus tôt que la marge des radars", settings.earlySpeeding, icon = Glyphs.bell, tint = Color(0xFFFF9F0A)) { on ->
+            ToggleRow("Prévenir dès 3 km/h au-dessus", "Alerte dès 53 dans un 50, sans attendre la vitesse où un radar flashe", settings.earlySpeeding, icon = Glyphs.bell, tint = Color(0xFFFF9F0A)) { on ->
                 onChange { it.copy(earlySpeeding = on) }
             }
             Divider()
-            ToggleRow("Bips de danger", "De plus en plus rapides, trop vite près d'un radar", settings.dangerBeeps, icon = Glyphs.sound, tint = Color(0xFFFF375F)) { on ->
+            ToggleRow("Bips de danger", "Des bips de plus en plus rapides si tu arrives trop vite sur un radar", settings.dangerBeeps, icon = Glyphs.sound, tint = Color(0xFFFF375F)) { on ->
                 onChange { it.copy(dangerBeeps = on) }
             }
             Divider()
-            ToggleRow("Résultat au passage", "« Flash probable », moyenne du tronçon", settings.passResult, icon = Glyphs.check, tint = Color(0xFF30D158)) { on ->
+            ToggleRow("Résultat au passage", "Après un radar : « flash probable » si tu étais trop vite. Fin de tronçon : ta moyenne", settings.passResult, icon = Glyphs.check, tint = Color(0xFF30D158)) { on ->
                 onChange { it.copy(passResult = on) }
             }
             Divider()
-            ToggleRow("Itinéraires de contrôle", "« Radar possible » à l'entrée", settings.zones, icon = Glyphs.trip, tint = Color(0xFFFF9F0A)) { on ->
+            ToggleRow("Itinéraires de contrôle", "Routes où un radar est déplacé d'une cabine à l'autre : prévenu en y entrant", settings.zones, icon = Glyphs.trip, tint = Color(0xFFFF9F0A)) { on ->
                 onChange { it.copy(zones = on) }
             }
             Divider()
-            ToggleRow("Dangers de la route", "Passages à niveau, virages dangereux, enfants", settings.hazards, icon = Glyphs.warning, tint = Color(0xFFFFD60A)) { on ->
+            ToggleRow("Dangers de la route", "Passages à niveau, virages dangereux, sorties d'école : prévenu avant", settings.hazards, icon = Glyphs.warning, tint = Color(0xFFFFD60A)) { on ->
                 onChange { it.copy(hazards = on) }
+            }
+        }
+        Section(
+            "Limites de vitesse",
+            order++,
+            footer = "Pour la pluie, Zenith demande la météo pendant le trajet (Open-Meteo, gratuit) en n'envoyant qu'une " +
+                "position approximative, à 10 km près.",
+        ) {
+            ToggleRow("Jeune permis", "Tes limites : 110 sur autoroute, 100 sur voie rapide, 80 sur route", settings.probationary, icon = Glyphs.learner, tint = Color(0xFF30B0C7)) { on ->
+                onChange { it.copy(probationary = on) }
+            }
+            Divider()
+            ToggleRow("Pluie automatique", "S'il pleut, les limites baissent toutes seules (110 · 100 · 80)", settings.autoRain, icon = Glyphs.rain, tint = Color(0xFF0A84FF)) { on ->
+                onChange { it.copy(autoRain = on) }
             }
         }
         Section(
             "En voiture",
             order++,
-            footer = "Pas toi au volant ? Touche « Arrêter » : Zenith ne redémarre plus seul avant la fin du trajet " +
-                "(désactiver le démarrage automatique est déconseillé). Démarrage en roulant : il faut « Activité physique », " +
-                "puis la position « Toujours autoriser », sinon Android coupe le GPS d'une conduite démarrée seule. " +
-                "L'arrêt automatique ne joue jamais sur autoroute ni dans un bouchon ; une conduite lancée par une voiture " +
-                "s'arrête avec elle.",
+            footer = "Tu n'es pas au volant ? Touche « Arrêter » : Zenith ne se relance plus seul avant la fin du trajet. " +
+                "Mieux vaut laisser le démarrage automatique activé.\n\n" +
+                "Démarrage en roulant : Android demande « Activité physique », puis la position « Toujours autoriser » ; " +
+                "sans elle, le GPS est coupé quand Zenith démarre seul.\n\n" +
+                "L'arrêt automatique ne coupe jamais sur autoroute ni dans un bouchon. Une conduite lancée par ta voiture " +
+                "s'arrête quand elle se déconnecte.",
         ) {
             ToggleRow(
                 "Démarrage automatique",
-                if (settings.autoStart) "En roulant ou quand ta voiture se connecte" else "Seulement quand tu touches « Démarrer »",
+                if (settings.autoStart) "Zenith se lance seul quand tu roules ou quand ta voiture se connecte" else "Zenith ne se lance que si tu touches « Démarrer »",
                 settings.autoStart,
                 icon = Glyphs.auto,
                 tint = Color(0xFF32D74B),
@@ -174,7 +182,7 @@ fun SettingsScreen(
             if (settings.autoStart) {
                 if (headUnit) {
                     Divider()
-                    ToggleRow("Démarrage à l'allumage", "Dès que l'autoradio s'allume avec le contact", settings.bootStart, icon = Glyphs.car, tint = Color(0xFF34C759)) { on ->
+                    ToggleRow("Démarrage à l'allumage", "Zenith se lance dès que l'autoradio s'allume avec le contact", settings.bootStart, icon = Glyphs.car, tint = Color(0xFF34C759)) { on ->
                         onChange { it.copy(bootStart = on) }
                     }
                 }
@@ -184,22 +192,22 @@ fun SettingsScreen(
                 CarRows(settings.cars, onPairCar, onUnpairCar)
             }
             Divider()
-            ToggleRow("Arrêt automatique", "Garé 10 min, à pied ou sans GPS", settings.autoStop, icon = Glyphs.park, tint = Color(0xFF8E8E93)) { on ->
+            ToggleRow("Arrêt automatique", "Zenith s'arrête seul une fois garé 10 min, si tu repars à pied ou sans GPS", settings.autoStop, icon = Glyphs.park, tint = Color(0xFF8E8E93)) { on ->
                 onChange { it.copy(autoStop = on) }
             }
         }
         Section(
             "Musique et petite fenêtre",
             order++,
-            footer = "Musique : Android appelle cela « accès aux notifications » ; Zenith n'y lit que le lecteur. Option grisée : " +
-                "Infos de l'appli Zenith → ⋮ → Autoriser les paramètres restreints. Avec Spotify, le compte suffit aussi (Spotify " +
-                "n'accepte que les comptes ajoutés par l'auteur, 5 au plus). Canvas : services gratuits non officiels (Spicy Lyrics, " +
-                "AuraMusic), environ 3 Mo par titre gardés en cache, sinon la pochette floutée. Un double appui sur la petite " +
-                "fenêtre l'agrandit un moment.",
+            footer = "Musique : Android appelle cela « accès aux notifications » ; Zenith n'y lit que la musique en cours. " +
+                "Option grisée : Infos de l'appli Zenith → ⋮ → « Autoriser les paramètres restreints ».\n\n" +
+                "Compte Spotify : utile sans cet accès, mais Spotify n'accepte que 5 comptes, ajoutés par l'auteur.\n\n" +
+                "Canvas : environ 3 Mo par titre, gardés sur le téléphone ; tous les titres n'en ont pas, sinon la pochette floutée.\n\n" +
+                "Petite fenêtre : elle s'ouvre quand tu passes sur Waze ou Maps pendant la conduite. Un double appui l'agrandit un moment.",
         ) {
             InfoRow(
                 "Musique",
-                if (mediaAllowed) "Titre, Canvas et commandes de ton lecteur" else "Conseillé : Deezer, YouTube Music, Apple Music…",
+                if (mediaAllowed) "Titre, pochette et commandes de ton lecteur pendant la conduite" else "Conseillé : pour voir et piloter ta musique (Deezer, YouTube Music…)",
                 done = mediaAllowed,
                 icon = Glyphs.music,
                 tint = Color(0xFFFF2D55),
@@ -215,19 +223,41 @@ fun SettingsScreen(
             Divider()
             SpotifyRows(spotify, mediaAllowed, onSpotifyConnect, onSpotifyDisconnect)
             Divider()
-            ToggleRow("Canvas", "La vidéo en boucle des titres, derrière la carte", settings.spotifyCanvas, icon = Glyphs.canvas, tint = Color(0xFFBF5AF2)) { on ->
+            ToggleRow("Canvas", "La petite vidéo en boucle des titres, derrière la carte", settings.spotifyCanvas, icon = Glyphs.canvas, tint = Color(0xFFBF5AF2)) { on ->
                 onChange { it.copy(spotifyCanvas = on) }
             }
             Divider()
-            ToggleRow("Petite fenêtre carrée", "Sinon un bandeau compact, qui laisse voir Waze", settings.pipLarge, icon = Glyphs.pip, tint = Color(0xFFFF9F0A)) { on ->
+            ToggleRow("Petite fenêtre carrée", "Plus grande. Désactivé : un bandeau fin qui laisse voir Waze", settings.pipLarge, icon = Glyphs.pip, tint = Color(0xFFFF9F0A)) { on ->
                 onChange { it.copy(pipLarge = on) }
             }
         }
-        Section("Application", order++) {
-            ToggleRow("Sons de l'interface", "Un son doux sous le doigt, au volume des médias", settings.uiSounds, icon = Glyphs.sound, tint = Color(0xFFAF52DE)) { on ->
+        Section(
+            "Écran et sons",
+            order++,
+            footer = "Les alertes de conduite sonnent toujours, même sans les sons des boutons.",
+        ) {
+            ToggleRow(
+                "Animation de départ",
+                if (settings.flight) "Étoiles, Terre et satellites quand tu touches « Démarrer »" else "Pas d'animation : la carte s'ouvre dès que le GPS te trouve",
+                settings.flight,
+                icon = Glyphs.globe,
+                tint = Color(0xFF5856D6),
+            ) { on -> onChange { it.copy(flight = on) } }
+            Divider()
+            val skyStatus by SkyWatch.status.collectAsState()
+            ToggleRow(
+                "Météo à l'écran",
+                if (settings.weatherFx) skyStatus else "Pluie, neige ou brouillard dessinés sur la carte, selon le temps qu'il fait",
+                settings.weatherFx,
+                icon = Glyphs.rain,
+                tint = Color(0xFF5AC8FA),
+            ) { on -> onChange { it.copy(weatherFx = on) } }
+            Divider()
+            ToggleRow("Sons des boutons", "Un petit son doux à chaque appui", settings.uiSounds, icon = Glyphs.sound, tint = Color(0xFFAF52DE)) { on ->
                 onChange { it.copy(uiSounds = on) }
             }
-            Divider()
+        }
+        Section("Application", order++) {
             InfoRow(
                 "Mises à jour",
                 when (update) {
@@ -238,7 +268,7 @@ fun SettingsScreen(
                     is UpdateState.Installing, is UpdateState.NeedsConfirmation -> "Installation en cours…"
                     is UpdateState.Failed -> update.message
                     is UpdateState.Blocked -> "Version ${update.version} bloquée par le téléphone (Blocage automatique)"
-                    UpdateState.Idle -> "Version $version, vérifiée à chaque ouverture"
+                    UpdateState.Idle -> "Version $version. Zenith cherche une nouvelle version à chaque ouverture"
                 },
                 done = update is UpdateState.UpToDate,
                 icon = Glyphs.update,
@@ -248,13 +278,13 @@ fun SettingsScreen(
             ActionRow("Rechercher maintenant", onClick = onCheckUpdate)
             if (onSamsungSleep != null) {
                 Divider()
-                InfoRow("Samsung : jamais en veille", "Sinon Samsung endort Zenith entre deux trajets", icon = Glyphs.park, tint = Color(0xFF8E8E93))
+                InfoRow("Samsung : jamais en veille", "Sinon Samsung endort Zenith et les alertes peuvent rester muettes", icon = Glyphs.park, tint = Color(0xFF8E8E93))
                 Divider()
                 ActionRow("Ouvrir la batterie de Samsung", sound = UiSound.Kind.OPEN, onClick = onSamsungSleep)
             }
             if (onShareTrip != null) {
                 Divider()
-                InfoRow("Dernier trajet", "Fichier GPX, pour signaler une alerte manquée", icon = Glyphs.trip, tint = Color(0xFF8E8E93))
+                InfoRow("Dernier trajet", "Envoie-le si une alerte a manqué ou était fausse", icon = Glyphs.trip, tint = Color(0xFF8E8E93))
                 Divider()
                 ActionRow("Partager le trajet", sound = UiSound.Kind.OPEN, onClick = onShareTrip)
             }
@@ -438,7 +468,7 @@ private fun CarRows(cars: List<Car>, onAdd: () -> Unit, onRemove: (Car) -> Unit)
         "Démarrage en voiture",
         when {
             !CarLink.supported -> "Nécessite Android 13 ou plus récent"
-            cars.isEmpty() -> "Choisis le Bluetooth de ta voiture"
+            cars.isEmpty() -> "Zenith démarre quand le Bluetooth de ta voiture se connecte"
             cars.size == 1 -> "Démarre et s'arrête avec « ${cars[0].name} »"
             else -> "Démarre et s'arrête avec tes ${cars.size} voitures"
         },
@@ -497,7 +527,7 @@ private fun SpotifyRows(account: SpotifyAccount, mediaAllowed: Boolean, onConnec
                 mediaAllowed -> " · l'appli Spotify passe d'abord"
                 else -> ""
             }
-            else -> "Sans l'accès aux notifications, la carte le lit"
+            else -> "Pour voir ta musique Spotify sans l'accès ci-dessus"
         },
         done = account.connected,
         icon = Glyphs.music,
@@ -532,8 +562,8 @@ private fun MotionRows(
         when {
             !available -> "Nécessite les services Google Play"
             missing != null -> "Il manque une autorisation"
-            settings.motionStart -> "Même fermé, presque sans batterie"
-            else -> "Seulement avec le Bluetooth de tes voitures"
+            settings.motionStart -> "Zenith sent que tu es en voiture, même fermé, presque sans batterie"
+            else -> "Désactivé : seulement avec le Bluetooth de ta voiture"
         },
         settings.motionStart,
         enabled = available,

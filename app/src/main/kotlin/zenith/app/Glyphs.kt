@@ -64,6 +64,7 @@ object Glyphs {
     val sound by lazy { line("sound", "M3 12h2M7 8v8M11 5v14M15 8v8M19 11v2") }
     val gauge by lazy { line("gauge", "M4 17a8 8 0 1 1 16 0M12 17l4-5") }
     val warning by lazy { line("warning", "M12 4L2.5 20h19zM12 10v4.5M12 17.2v.1", 2.2f) }
+    val globe by lazy { line("globe", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M3 12h18M12 3c3.5 3 3.5 15 0 18M12 3c-3.5 3-3.5 15 0 18") }
     val bell by lazy { line("bell", "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0") }
 }
 

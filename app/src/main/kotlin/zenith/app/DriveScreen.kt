@@ -284,7 +284,9 @@ fun DriveScreen(
     // screen sees it running (the demo's comes within milliseconds).
     var openedMidDrive by remember { mutableStateOf(running) }
     LaunchedEffect(running) { if (!running) openedMidDrive = false }
-    var landed by remember(running) { mutableStateOf(running && openedMidDrive && snapshot?.speedKmh != null) }
+    // The take-off turned off in the settings: a drive lands at once, the map comes with the first position.
+    val flightWanted = UserSettings.state.collectAsState().value.flight
+    var landed by remember(running) { mutableStateOf(running && (!flightWanted || openedMidDrive && snapshot?.speedKmh != null)) }
     var flightOver by remember(running) { mutableStateOf(landed) }
     // The jump itself has begun: the flight's words rush past.
     var diving by remember(running) { mutableStateOf(false) }
@@ -1198,10 +1200,10 @@ private fun StartStop(
                     style = Stroke(1.5.dp.toPx()),
                 )
             }
-            // Only the touch: the flight and the way back are the sound.
+            // Only the touch: the flight and the way back are the sound. Without the take-off, Start has its own.
             .tap(
                 shape = RoundedCornerShape(18.dp),
-                sound = UiSound.Kind.SILENT,
+                sound = if (!running && !UserSettings.state.collectAsState().value.flight) UiSound.Kind.ON else UiSound.Kind.SILENT,
                 lift = 1.04f,
                 glow = if (running) PressLight else PressShade,
                 onClick = if (running) onStop else onStart,
