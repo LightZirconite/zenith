@@ -48,11 +48,15 @@ jobs:
           curl -sSL --fail --retry 8 --retry-delay 90 --retry-all-errors --connect-timeout 30 -o france.osm.pbf https://download.geofabrik.de/europe/france-latest.osm.pbf
           osmium tags-filter france.osm.pbf w/highway n/highway=speed_camera r/type=enforcement \
             wr/landuse=residential,retail,commercial -o drive.osm.pbf
+          # Towns and communes, to read the official "from A to B" of each radar (build_radars.py
+          # text_heading): their own small extract, without the boundaries' ways (-R), which the
+          # road step would otherwise assemble into areas for nothing.
+          osmium tags-filter -R france.osm.pbf n/place=city,town,village r/admin_level=8 -o places.osm.pbf
           rm france.osm.pbf
-          ls -la drive.osm.pbf
+          ls -la drive.osm.pbf places.osm.pbf
 
       - name: OSM radars
-        run: python pipeline/build_radars.py osm drive.osm.pbf out/osm_radars.json
+        run: python pipeline/build_radars.py osm drive.osm.pbf out/osm_radars.json places.osm.pbf
 
       # Where and when the private radar cars keep driving (build_patrols.py), from the official
       # measurements: hundreds of megabytes, read again only when the dataset changes. Best

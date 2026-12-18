@@ -10,7 +10,7 @@
 - Our Lufop database (pipeline/harvest_lufop.py): mobile / roadwork radars and ones missing above.
 
 Usage:
-  build_radars.py osm <france.osm.pbf> <osm_radars.json>     weekly, from the OSM extract
+  build_radars.py osm <france.osm.pbf> <osm_radars.json> [places.osm.pbf]   weekly, from the OSM extract (+ towns)
   build_radars.py merge <osm_radars.json> <lufop.json|-> <radars.json> [official.json] [--france manifest.json --abroad radars_abroad.json]
       [--osm-abroad osm_abroad.json]   the same "osm" step run on the neighbouring countries' extracts (data.yml, monthly)
   build_radars.py check <previous radars.json|-> <radars.json> [--france manifest.json] [--abroad radars_abroad.json --previous-abroad previous.json]
@@ -404,10 +404,11 @@ def lufop_time(value):
         return None
 
 
-def osm_elements(pbf):
+def osm_elements(pbf, places_pbf=None):
     """Enforcement relations, speed cameras and member node locations from an OSM extract; and its
     towns ([name, lat, lon, rank] rows, rank as in PLACE_RANKS): the place nodes, plus each commune
-    under its own name at its centre (a merged commune's name stands on no place node)."""
+    under its own name at its centre (a merged commune's name stands on no place node). The towns
+    may come from their own small extract [places_pbf] (the road extract has none of them)."""
     import osmium  # only needed for this weekly step
 
     class Relations(osmium.SimpleHandler):
@@ -484,10 +485,16 @@ def osm_elements(pbf):
                 if a.valid() and b.valid() and (a.lat, a.lon) != (b.lat, b.lon):
                     self.bearings.setdefault(ref, []).append(bearing((a.lat, a.lon), (b.lat, b.lon)))
 
+    sources = [pbf] + ([places_pbf] if places_pbf else [])
     rel = Relations()
-    rel.apply_file(pbf)
+    for source in sources:
+        rel.apply_file(source)
     nodes = Nodes(rel.refs, rel.centres)
-    nodes.apply_file(pbf)
+    for source in sources:
+        nodes.apply_file(source)
+    # A node in both extracts (a town that is also a road's node) is one radar, not two.
+    seen = set()
+    nodes.nodes = [e for e in nodes.nodes if not (e["id"] in seen or seen.add(e["id"]))]
     ways = WayBearings(nodes.relative | rel.section_ends)
     if ways.wanted:
         ways.apply_file(pbf, locations=True, idx="flex_mem")
@@ -1020,7 +1027,7 @@ def main():
     sys.argv = [sys.argv[0]] + args
     mode = sys.argv[1]
     if mode == "osm":
-        elements, places = osm_elements(sys.argv[2])
+        elements, places = osm_elements(sys.argv[2], sys.argv[4] if len(sys.argv) > 4 else None)
         items, sections = osm_items(elements)
         with open(sys.argv[3], "w", encoding="utf-8") as f:
             json.dump({"generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
