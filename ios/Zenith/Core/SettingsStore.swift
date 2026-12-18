@@ -48,7 +48,7 @@ final class SettingsStore {
     var pipLarge: Bool { didSet { defaults.set(pipLarge, forKey: "pip_large") } }
     /** Soft sounds under the finger on every button; the alerts are not concerned. */
     var uiSounds: Bool { didSet { defaults.set(uiSounds, forKey: "ui_sounds") } }
-    /** The take-off at "Démarrer" (stars, Earth, satellites); off: straight to the speed and the map. */
+    /** The take-off at "Démarrer" (stars, Earth, satellites) and the way back at the stop; off: straight to the map, straight back home. */
     var flight: Bool { didSet { defaults.set(flight, forKey: "flight") } }
     /** iOS: speed, limit and next radar on the lock screen and in the Dynamic Island. */
     var liveActivity: Bool { didSet { defaults.set(liveActivity, forKey: "live_activity") } }

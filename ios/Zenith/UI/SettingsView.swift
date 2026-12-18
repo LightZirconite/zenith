@@ -182,9 +182,10 @@ struct SettingsView: View {
         SettingsGroup("Écran et sons", footer: "Les alertes de conduite sonnent toujours, même sans les sons des boutons.") {
             SettingsToggleRow(
                 icon: .flight,
-                title: "Animation de départ",
-                text: settings.flight ? "Étoiles, Terre et satellites quand tu touches « Démarrer »"
-                    : "Pas d'animation : la carte s'ouvre dès que le GPS te trouve",
+                title: "Animations de départ et d'arrivée",
+                text: settings.flight
+                    ? "Le saut dans les étoiles quand tu touches « Démarrer », et le retour vers l'accueil quand tu t'arrêtes"
+                    : "Désactivé : la carte s'ouvre dès que le GPS te trouve, et l'accueil revient tout de suite à l'arrêt",
                 on: settings.flight
             ) { settings.flight = $0 }
             SettingsSeparator()

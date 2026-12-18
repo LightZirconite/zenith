@@ -47,7 +47,7 @@ struct DriveScreen: View {
     @State private var navApps: [NavApp] = []
 
     /** The flight lasts at least this long, even when the position comes at once (demo, warm GPS). */
-    fileprivate static let minFlightMs = 3_500
+    fileprivate static let minFlightMs = 2_000
     /** The music steps aside for the flight, but not longer than this if the GPS takes its time. */
     fileprivate static let musicAwayMaxMs = 12_000
     /** A position without a trusted speed (indoors) still lands after this wait. */
@@ -77,7 +77,8 @@ struct DriveScreen: View {
                 running: model.running,
                 openedMidDrive: openedMidDrive,
                 speedKnown: model.snapshot?.speedKmh != nil,
-                // The take-off turned off in the settings: a drive lands at once, the map comes with the first position.
+                // The take-off turned off in the settings: a drive lands at once, the map comes with the
+                // first position, and the stop goes straight back home (no way back through the stars either).
                 skipFlight: !settings.flight
             )
     }
@@ -197,7 +198,7 @@ struct DriveScreen: View {
                 .frame(width: size.width, height: size.height)
                 // The way back starts under the fading scene at once.
                 .transition(.asymmetric(
-                    insertion: f.comingHome ? AnyTransition.identity : Moves.fade(Moves.tween(800)),
+                    insertion: f.comingHome ? AnyTransition.identity : Moves.fade(Moves.tween(settings.flight ? 600 : 400)),
                     removal: Moves.fade(Moves.tween(200))
                 ))
             }
@@ -242,8 +243,8 @@ struct DriveScreen: View {
                     .frame(width: size.width, height: size.height, alignment: .top)
                     .allowsHitTesting(false)
                     .transition(.asymmetric(
-                        insertion: Moves.fade(Moves.tween(700, delay: 900))
-                            .combined(with: AnyTransition.offset(y: size.height / 4).animation(Moves.tween(900, delay: 900))),
+                        insertion: Moves.fade(Moves.tween(600, delay: 550))
+                            .combined(with: AnyTransition.offset(y: size.height / 4).animation(Moves.tween(800, delay: 550))),
                         removal: Moves.fade(Moves.tween(300)).combined(with: Moves.zoom(1.8, Moves.tween(400)))
                     ))
             }
@@ -278,8 +279,8 @@ struct DriveScreen: View {
                 if !running {
                     SettingsButton(action: onOpenSettings)
                         .transition(.asymmetric(
-                            insertion: Moves.fade(Moves.tween(500, delay: f.comingHome ? 1_100 : 400))
-                                .combined(with: Moves.zoom(0.7, Moves.spring(0.6, 400).delay(f.comingHome ? 1.1 : 0.4))),
+                            insertion: Moves.fade(Moves.tween(500, delay: f.comingHome ? 650 : 400))
+                                .combined(with: Moves.zoom(0.7, Moves.spring(0.6, 400).delay(f.comingHome ? 0.65 : 0.4))),
                             removal: Moves.fade(Moves.tween(200)).combined(with: Moves.zoom(0.8, Moves.tween(250)))
                         ))
                 }
@@ -380,7 +381,8 @@ struct DriveScreen: View {
                     .transition(.asymmetric(
                         // Back from a drive, home comes out of the distance as the Earth drifts
                         // away; after a flight cut short, as the stars slow down.
-                        insertion: comingHome ? Moves.homecomingIn : Moves.cutShortIn,
+                        // Without the animations, home is simply back at once.
+                        insertion: comingHome ? Moves.homecomingIn : settings.flight ? Moves.cutShortIn : Moves.quickIn,
                         // Start: home rushes past the viewer as the tunnel forms.
                         removal: Moves.rushPast
                     ))
@@ -466,8 +468,8 @@ struct DriveScreen: View {
             TripCard(trip: trip) { self.trip = nil }
                 .padding(.bottom, 10)
                 .transition(.asymmetric(
-                    insertion: Moves.fade(Moves.tween(500, delay: 900))
-                        .combined(with: Moves.zoom(0.9, Moves.spring(0.7, 200).delay(0.9))),
+                    insertion: Moves.fade(Moves.tween(500, delay: flight.comingHome ? 800 : 300))
+                        .combined(with: Moves.zoom(0.9, Moves.spring(0.7, 200).delay(flight.comingHome ? 0.8 : 0.3))),
                     removal: Moves.fade(Moves.tween(300)).combined(with: Moves.zoom(0.95, Moves.tween(300)))
                 ))
         }
@@ -570,7 +572,7 @@ struct DriveScreen: View {
                 stored = f
                 if !running { openedMidDrive = false }
                 // A drive that reached the map: its summary at home; a flight cut short says nothing.
-                trip = !running && f.comingHome ? model.lastTrip : nil
+                trip = !running && f.reachedMap ? model.lastTrip : nil
             }
             .task(id: sound) { await playFlight(sound) }
             // Each satellite locked during the search: a soft "tac", higher each time.
@@ -618,7 +620,7 @@ struct DriveScreen: View {
             if before == .idle {
                 sound.musicAway()
                 sound.engage()
-                guard await Self.pause(1_400) else { return }
+                guard await Self.pause(ENGAGE_MS - 600) else { return }
             }
             sound.startHum()
         } else if cue.phase == .arrive && before == .search {
@@ -640,7 +642,7 @@ struct DriveScreen: View {
     private func movePortal(_ cue: PortalCue) {
         if cue.showMap {
             sceneUp = true
-            withAnimation(Moves.tween(650)) { portal = 1 }
+            withAnimation(Moves.tween(PORTAL_MS)) { portal = 1 }
         } else if cue.running {
             sceneUp = true
             var still = Transaction()
@@ -688,11 +690,17 @@ extension DriveScreen {
         var cruising = false
         /** A drive that had reached the map just ended: the way back, the arrival backwards. */
         var comingHome = false
+        /** A drive that had reached the map just ended, animations or not: its summary shows. */
+        var reachedMap = false
 
-        /** The flags for a drive that just started or stopped ([now]); a flight cut short only lets the tunnel slow down. */
+        /**
+         * The flags for a drive that just started or stopped ([now]); a flight cut short only lets the
+         * tunnel slow down, and without the animations ([skipFlight]) the stop has no way back either.
+         */
         func next(running now: Bool, openedMidDrive: Bool, speedKnown: Bool, skipFlight: Bool) -> Flight {
             let landed = now && (skipFlight || openedMidDrive && speedKnown)
-            return Flight(running: now, landed: landed, flightOver: landed, comingHome: !now && running && self.landed)
+            let reached = !now && running && self.landed
+            return Flight(running: now, landed: landed, flightOver: landed, comingHome: reached && !skipFlight, reachedMap: reached)
         }
     }
 
@@ -924,7 +932,9 @@ extension DriveScreen {
         static let landing = fade(tween(250, delay: 50)).combined(with: zoom(1.5, spring(0.65, 400)))
         static let stepBack = fade(tween(250)).combined(with: zoom(0.85, tween(400)))
         /** The take-off backwards: home comes back from the viewer's side, the way it left, and lands with a little give. */
-        static let homecomingIn = fade(tween(350, delay: 950)).combined(with: zoom(2.4, easeOutBack(950, delay: 900)))
+        static let homecomingIn = fade(tween(300, delay: 450)).combined(with: zoom(2.4, easeOutBack(750, delay: 400)))
+        /** Without the animations: home simply back, at once. */
+        static let quickIn = fade(tween(300, delay: 100)).combined(with: zoom(0.92, spring(0.8, 400)))
         static let cutShortIn = fade(tween(700, delay: 350)).combined(with: zoom(0.55, spring(0.75, 50)))
         /** The drive's cards step back and fade with the scene. */
         static let driveOut = fade(tween(220)).combined(with: zoom(0.9, tween(320)))
@@ -938,7 +948,7 @@ extension DriveScreen {
         /** Home's buttons rise back into place (after a drive, once the Earth has drifted away) and sink away at Start. */
         static func bottom(late: Bool) -> AnyTransition {
             let insertion = late
-                ? fade(tween(500, delay: 1_100)).combined(with: AnyTransition.move(edge: .bottom).animation(easeOutBack(700, delay: 1_000)))
+                ? fade(tween(400, delay: 650)).combined(with: AnyTransition.move(edge: .bottom).animation(easeOutBack(600, delay: 550)))
                 : fade(tween(500, delay: 400)).combined(with: AnyTransition.move(edge: .bottom).animation(spring(0.8, 200)))
             return .asymmetric(insertion: insertion, removal: fade(tween(200)).combined(with: rise(0.5, tween(300))))
         }
@@ -1448,8 +1458,8 @@ extension DriveScreen {
             .animation(Moves.spring(0.85, 200), value: compact)
             .glass(shape, color: running ? Glass : Color.white)
             .animation(Moves.spring(1, 1_500), value: running)
-            // Only the touch: the flight and the way back are the sound. Without the take-off, Start has its own.
-            .tap(shape: shape, sound: !running && !SettingsStore.shared.flight ? .on : .silent, lift: 1.04, glow: running ? PressLight : PressShade) {
+            // Only the touch: the flight and the way back are the sound. Without them, Start and Stop have their own.
+            .tap(shape: shape, sound: SettingsStore.shared.flight ? .silent : running ? .off : .on, lift: 1.04, glow: running ? PressLight : PressShade) {
                 if running { DriveEngine.shared.stopByHand() } else { DriveEngine.shared.start() }
             }
             // At home, the button sends out a soft ring of light now and then: the one thing to touch.

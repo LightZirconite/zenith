@@ -55,7 +55,10 @@ data class SettingsState(
     val pipLarge: Boolean = false,
     /** Soft sounds under the finger on every button ([UiSound]); the alerts are not concerned. */
     val uiSounds: Boolean = true,
-    /** The take-off at "Démarrer" (stars, Earth, satellites); off: straight to the speed and the map. */
+    /**
+     * The take-off at "Démarrer" (stars, Earth, satellites) and the way back at the stop; off:
+     * straight to the speed and the map, and straight back home.
+     */
     val flight: Boolean = true,
 ) {
     val profile: DriverProfile get() = DriverProfile(probationary = probationary, raining = raining, earlySpeeding = earlySpeeding)

@@ -100,20 +100,29 @@ internal const val GLOBE_SHARE = 0.15f
 internal const val HOLD_MS = 250
 
 /** The dive, from the first frame of the rush to the last star; the flash comes at [LANDING] of it. */
-private const val DIVE_MS = 1_300
+private const val DIVE_MS = 950
 private const val LANDING = 0.66f
 
 /** From the start of the arrival (position locked) to the flash: the boom, the map, the music back. */
 internal const val JUMP_IMPACT_MS = HOLD_MS + (DIVE_MS * LANDING).toInt()
 
+/** The scene opening like a portal from the tunnel's heart, after the flash. */
+internal const val PORTAL_MS = 500
+
+/** The tube of stars forming around the viewer at Start. */
+private const val TUNNEL_MS = 1_200
+
+/** The engines at Start, before the hum of the search takes over. */
+internal const val ENGAGE_MS = 1_500
+
 /** The way back: the scene steps back and fades into the stars over [CLOSE_MS]... */
-internal const val CLOSE_MS = 500
+internal const val CLOSE_MS = 400
 
 /** ...the Earth, behind it, drifts away to its size in the tunnel... */
-private const val RECEDE_MS = 1_300
+private const val RECEDE_MS = 800
 
-/** ...then fades into the calm sky of home. */
-internal const val HOMECOMING_MS = 2_000
+/** ...then fades into the calm sky of home, home already landing over it. */
+internal const val HOMECOMING_MS = 1_300
 
 /** A sound heard later than this after it was started is not believed (a broken timestamp). */
 private const val MAX_LAG_NS = 350_000_000L
@@ -160,7 +169,7 @@ fun Starfield(
     LaunchedEffect(home) { home?.let { globe.aimAt(it.lat, it.lon) } }
     val lock by animateFloatAsState((gps.used / 4f).coerceAtMost(1f), tween(900, easing = FastOutSlowInEasing), label = "lock")
     // The tube forms around the viewer at Start and speeds up the longer the search, the more satellites locked.
-    val tunnel by animateFloatAsState(if (phase == FlightPhase.IDLE) 0f else 1f, tween(1_800, easing = FastOutSlowInEasing), label = "tunnel")
+    val tunnel by animateFloatAsState(if (phase == FlightPhase.IDLE) 0f else 1f, tween(TUNNEL_MS, easing = FastOutSlowInEasing), label = "tunnel")
     val orbit by animateFloatAsState(if (phase == FlightPhase.SEARCH) 1f else 0f, tween(900), label = "orbit")
     // Time since the arrival and since the way back began, in ms; -1 while not under way.
     var arriveMs by remember { mutableFloatStateOf(-1f) }
@@ -213,7 +222,7 @@ fun Starfield(
                 }
                 val searched = if (searchingSince == 0L) 0f else (now - searchingSince) / 1e9f
                 // Progressive: from a cruise to a race over the first seconds, a little more per satellite.
-                val cruise = 0.035f + tunnel * (0.45f + 0.9f * (searched / 8f).coerceAtMost(1f) + 0.06f * locked.coerceAtMost(8))
+                val cruise = 0.035f + tunnel * (0.45f + 0.9f * (searched / 5f).coerceAtMost(1f) + 0.06f * locked.coerceAtMost(8))
                 val a = Jump(arriveMs)
                 // The rush, from the very start of the dive.
                 speed = cruise + 18f * a.dive.pow(2) + Back(backMs).speed
@@ -312,7 +321,7 @@ private class Back(ms: Float) {
     private val vanish = if (on) ((ms - RECEDE_MS) / (HOMECOMING_MS - RECEDE_MS)).coerceIn(0f, 1f) else 0f
 
     /** The stars stream back toward the heart, fast at first (the take-off backwards), then rest. */
-    val speed = if (on) -9f * (1f - recede).pow(1.6f) * smooth(ms / 250f) else 0f
+    val speed = if (on) -9f * (1f - recede).pow(1.6f) * smooth(ms / 180f) else 0f
     val tube = if (on) 0.75f * (1f - smooth(vanish)) else 0f
     val glow = if (on) 0.35f * (1f - recede).pow(2) * smooth(ms / CLOSE_MS) else 0f
 
@@ -700,7 +709,7 @@ class WarpSound(context: Context) {
 
         /** Engines spooling up: a sweep from deep to mid, air rushing in, rising then letting go. */
         fun engageWave(): ShortArray {
-            val length = 2.2f
+            val length = ENGAGE_MS / 1_000f
             var phase = 0f
             return pcm(length) { t, noise ->
                 val k = t / length

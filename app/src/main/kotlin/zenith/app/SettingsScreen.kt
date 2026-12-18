@@ -239,8 +239,12 @@ fun SettingsScreen(
             footer = "Les alertes de conduite sonnent toujours, même sans les sons des boutons.",
         ) {
             ToggleRow(
-                "Animation de départ",
-                if (settings.flight) "Étoiles, Terre et satellites quand tu touches « Démarrer »" else "Pas d'animation : la carte s'ouvre dès que le GPS te trouve",
+                "Animations de départ et d'arrivée",
+                if (settings.flight) {
+                    "Le saut dans les étoiles quand tu touches « Démarrer », et le retour vers l'accueil quand tu t'arrêtes"
+                } else {
+                    "Désactivé : la carte s'ouvre dès que le GPS te trouve, et l'accueil revient tout de suite à l'arrêt"
+                },
                 settings.flight,
                 icon = Glyphs.globe,
                 tint = Color(0xFF5856D6),
