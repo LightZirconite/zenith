@@ -11,7 +11,10 @@ import kotlin.random.Random
  * through a random road behind it (turns at real forks included), with variants of the driver and
  * of the phone: speed under or over the limit, GPS noise, missing Doppler, a stop on the way,
  * lost fixes. Each drive is checked like a driver would: announced in time, once, never after it,
- * and counted as passed once driven through.
+ * and counted as passed once driven through. Each arrival rolls its own dice (seed, radar, road,
+ * variant): a radar added, or attached to one more road, leaves every other drive as it was, so
+ * two runs compare drive by drive. A radar no road carries cannot be driven to: it is listed, not
+ * counted as fine.
  * `./gradlew :core:sweep --args="radars.json dossier_des_tuiles [variantes] [graine] [id d'un radar à suivre seconde par seconde]"`.
  */
 object RadarSweep {
@@ -35,11 +38,11 @@ object RadarSweep {
 
     data class Outcome(val kind: String, val radar: Radar, val detail: String)
 
-    data class Report(val drives: Int, val radars: Int, val outcomes: List<Outcome>)
+    /** [untested]: radars of the tiles that hang on no road a car drives (straight-line fallback only). */
+    data class Report(val drives: Int, val radars: Int, val outcomes: List<Outcome>, val untested: List<Radar> = emptyList())
 
     /** [only]: a single radar, its drives traced second by second. */
     fun run(network: RoadNetwork, radars: List<Radar>, variants: Int, seed: Int, only: String? = null): Report {
-        val rnd = Random(seed)
         val fixed = radars.filter { !it.type.mobile }
         val snapper = RadarSnapper(network)
         val segmentIds = network.segments.mapTo(HashSet()) { it.id }
@@ -54,14 +57,19 @@ object RadarSweep {
             it.position.lat in (minLat + 0.03)..(maxLat - 0.03) && it.position.lon in (minLon + 0.04)..(maxLon - 0.04)
         }
         val outcomes = mutableListOf<Outcome>()
+        val untested = mutableListOf<Radar>()
         var drives = 0
         var tested = 0
         for (r in targets) {
             if (only != null && r.id != only) continue
             val snaps = snapper.snap(r).filter { it.segment.id in segmentIds && it.segment.roadClass in DRIVEN }
-            if (snaps.isEmpty()) continue
+            if (snaps.isEmpty()) {
+                untested += r
+                continue
+            }
             tested++
-            for (snap in snaps) repeat(variants) {
+            for (snap in snaps) repeat(variants) { n ->
+                val rnd = Random(listOf(seed, r.id, snap.segment.id, snap.forward, n).hashCode())
                 val variant = Variant(
                     speedFactor = if (rnd.nextDouble() < 0.2) 1.1 + rnd.nextDouble() * 0.2 else 0.55 + rnd.nextDouble() * 0.45,
                     noiseM = listOf(2.0, 4.0, 8.0, 12.0).random(rnd),
@@ -76,7 +84,7 @@ object RadarSweep {
                 outcomes += check(network, fixed, r, route, variant, rnd, trace = only != null)
             }
         }
-        return Report(drives, tested, outcomes)
+        return Report(drives, tested, outcomes, untested)
     }
 
     private class Route(val steps: List<FieldAudit.Step>, val line: Polyline, val radarAtM: Double)
@@ -147,7 +155,7 @@ object RadarSweep {
             if (s.alerts.any { it.radar.id == r.id || it.radar.id in twins }) tracked = true
             if (trace) {
                 val a = s.alerts.firstOrNull { it.radar.id == r.id }
-                println("  t=${s.timeMs / 1000} reste=${(route.radarAtM - done).toInt()} v=${s.speedKmh} route=${s.road?.segment?.name} alerte=${a?.distanceM?.toInt()} " +
+                println("  t=${s.timeMs / 1000} reste=${(route.radarAtM - done).toInt()} v=${s.speedKmh} route=${s.road?.segment?.let { "${it.name ?: it.roadClass}#${it.id}" }} alerte=${a?.distanceM?.toInt()} " +
                     "prochain=${s.upcoming?.radar?.id}@${s.upcoming?.distanceM?.toInt()} ${s.events.filterIsInstance<AlertEvent.Approach>().map { it.radar.id + "@" + it.distanceM.toInt() }}")
             }
             if (s.events.any { it is AlertEvent.Passed && (it.radar.id == r.id || it.radar.id in twins) }) passed = true
@@ -263,6 +271,9 @@ fun sweepMain(args: Array<String>) {
     val network = FieldAudit.loadTiles(File(args[1]))
     val r = RadarSweep.run(network, radars, args.getOrNull(2)?.toInt() ?: 4, args.getOrNull(3)?.toInt() ?: 1, args.getOrNull(4))
     println("${r.radars} radars, ${r.drives} arrivées simulées")
+    if (r.untested.isNotEmpty()) {
+        println("sans route où rouler (non testés) : ${r.untested.size} · " + r.untested.take(25).joinToString { it.id })
+    }
     r.outcomes.groupBy { it.kind }.toSortedMap().forEach { (kind, list) ->
         println("$kind : ${list.size} (${list.map { it.radar.id }.distinct().size} radars)")
     }

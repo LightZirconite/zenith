@@ -50,6 +50,33 @@ object Gpx {
         }
     }
 
+    /**
+     * Epoch milliseconds of an ISO-8601 instant: what [isoInstant] writes, or with a UTC offset as
+     * the data pipeline dates its files ("2026-12-18T07:00:37+00:00"). No offset reads as UTC.
+     * Null when the text is not such an instant.
+     */
+    fun epochMs(iso: String): Long? {
+        val m = INSTANT.matchEntire(iso.trim()) ?: return null
+        val (year, month, day, hour, minute) = m.groupValues.subList(1, 6).map { it.toLong() }
+        val second = m.groupValues[6].toLong()
+        if (month !in 1..12 || day !in 1..31 || hour > 23 || minute > 59 || second > 60) return null
+        // Days since 1970-01-01 from a civil date (H. Hinnant's algorithm, the reverse of isoInstant).
+        val y = if (month <= 2) year - 1 else year
+        val era = floorDiv(y, 400)
+        val yoe = y - era * 400
+        val doy = (153 * (if (month > 2) month - 3 else month + 9) + 2) / 5 + day - 1
+        val days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+        val ms = m.groupValues[7].padEnd(3, '0').take(3).toLong()
+        val zone = m.groupValues[8]
+        val offsetMin = if (zone.isEmpty() || zone.equals("Z", ignoreCase = true)) 0L else {
+            val digits = zone.drop(1).replace(":", "")
+            (digits.take(2).toLong() * 60 + digits.drop(2).toLong()) * if (zone[0] == '-') -1 else 1
+        }
+        return days * 86_400_000L + ((hour * 60 + minute - offsetMin) * 60 + second) * 1000 + ms
+    }
+
+    private val INSTANT = Regex("""(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2}):(\d{2})(?:[.,](\d{1,9}))?(Z|z|[+-]\d{2}:?\d{2})?""")
+
     private fun two(v: Long) = v.toString().padStart(2, '0')
 
     private fun floorDiv(a: Long, b: Long): Long {

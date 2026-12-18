@@ -300,7 +300,7 @@ class AlertEngine(
                     upcoming = UpcomingRadar(r, onPath.first, radarLimit(r, ownLimit(snaps), roadLimit), onPath.second.segment.name)
                 }
                 // Only when the measured direction is known: a section the other way must not show.
-                val oneWay = r.directionDeg != null || snaps.singleOrNull()?.segment?.oneway == true
+                val oneWay = r.senseKnown || snaps.singleOrNull()?.segment?.oneway == true
                 if (onPath != null && r.type == RadarType.SECTION_END && r.sectionLengthM != null && oneWay) {
                     sectionWithoutStart(r, onPath.first, horizon.path, now, ownLimit(snaps), roadLimit, events)?.let(queue::addLast)
                 }
@@ -314,6 +314,12 @@ class AlertEngine(
                 d = Geo.distanceM(state.position, r.position)
                 if (!isAhead(state.position, heading, r.position, d)) continue
                 if (r.directionDeg != null && Geo.headingDiffDeg(heading, r.directionDeg) > settings.directionToleranceDeg) continue
+                // The official "from A to B" is coarse: it only rules out driving the other way.
+                if (r.directionDeg == null && r.towardDeg != null && Geo.headingDiffDeg(heading, r.towardDeg) >= AGAINST_DEG) continue
+                // Only the camera's line is known: it measures one of its two ways, not a road across it.
+                if (!r.senseKnown && r.axisDeg != null &&
+                    Geo.headingDiffDeg(heading, r.axisDeg).let { minOf(it, 180 - it) } > settings.directionToleranceDeg
+                ) continue
                 if (horizon == null && d <= settings.fallbackUpcomingM && (upcoming == null || d < upcoming.distanceM)) {
                     upcoming = UpcomingRadar(r, d, radarLimit(r, null, roadLimit))
                 }

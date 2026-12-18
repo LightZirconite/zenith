@@ -28,6 +28,19 @@ class PortableTest {
     }
 
     @Test
+    fun `instants read back like java, offsets and fractions included`() {
+        val rnd = Random(13)
+        for (ms in listOf(0L, 999L, -1L, 951_782_400_000L) + List(5_000) { rnd.nextLong(-2_000_000_000_000L, 4_000_000_000_000L) }) {
+            assertEquals(ms, Gpx.epochMs(Gpx.isoInstant(ms)), "ms=$ms")
+        }
+        for (text in listOf("2026-12-18T07:00:37+00:00", "2026-12-18T08:00:37+01:00", "2024-02-29T23:59:59.5-03:30", "1999-12-31T23:59:59Z")) {
+            assertEquals(java.time.OffsetDateTime.parse(text).toInstant().toEpochMilli(), Gpx.epochMs(text), text)
+        }
+        assertEquals(Gpx.epochMs("2026-12-18T07:00:37Z"), Gpx.epochMs("2026-12-18T07:00:37"))
+        for (bad in listOf("", "hier", "2026-13-01T00:00:00Z", "2026-12-18", "2026-12-18T07:00")) assertEquals(null, Gpx.epochMs(bad), bad)
+    }
+
+    @Test
     fun `canvas search url encodes like URLEncoder`() {
         val title = "Été à l'ouest * (feat. Ñandú) & co + 100% ~ 日本"
         val url = CanvasSearch.url(title, "Ninho", null, null)

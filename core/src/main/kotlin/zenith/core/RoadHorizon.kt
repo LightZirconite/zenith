@@ -4,7 +4,13 @@ package zenith.core
  * A radar attached to a directed road segment, [offsetM] meters after the start of travel on it;
  * [bearingDeg]: travel direction there.
  */
-data class RadarOnRoad(val radar: Radar, val segment: RoadSegment, val forward: Boolean, val offsetM: Double, val bearingDeg: Double)
+data class RadarOnRoad(
+    val radar: Radar,
+    val segment: RoadSegment,
+    val forward: Boolean,
+    val offsetM: Double,
+    val bearingDeg: Double,
+)
 
 /**
  * Attaches radars to the roads they stand on. Keeps every drivable direction close to the nearest
@@ -13,6 +19,11 @@ data class RadarOnRoad(val radar: Radar, val segment: RoadSegment, val forward: 
  * A radar placed a little off its road (some official positions are 30 to 70 m away, on the
  * verge or a car park) goes to the single nearest road within [farDistanceM] rather than to the
  * straight-line fallback, which could announce it from a parallel road.
+ *
+ * A direction that fits no road where the radar stands is a wrong direction (OSM gives where the
+ * camera looks as often as where the traffic goes; measured on the official records, an A7 camera
+ * hung on a side street 24 m away and was never announced on the motorway): the radar then also
+ * goes to the road it stands on, see [standingOn]. A real radar is never lost to a bad direction.
  * Results are cached: build one snapper per [RoadNetwork] instance.
  */
 class RadarSnapper(
@@ -21,21 +32,75 @@ class RadarSnapper(
     private val tieM: Double = 10.0,
     private val directionToleranceDeg: Double = 50.0,
     private val farDistanceM: Double = 75.0,
+    private val towardToleranceDeg: Double = 60.0,
 ) {
     private val cache = HashMap<String, List<RadarOnRoad>>()
 
     fun snap(radar: Radar): List<RadarOnRoad> = cache.getOrPut(radar.id) {
-        val cands = network.candidates(radar.position, farDistanceM).filter { c ->
-            radar.directionDeg == null || Geo.headingDiffDeg(c.bearingDeg, radar.directionDeg) <= directionToleranceDeg
-        }
-        val nearest = cands.minByOrNull { it.distanceM } ?: return@getOrPut emptyList()
-        val kept = if (nearest.distanceM <= maxDistanceM) {
-            cands.filter { it.distanceM <= nearest.distanceM + tieM }
-        } else {
+        val all = network.candidates(radar.position, farDistanceM)
+        val sense = sense(radar)
+        val along = if (sense == null) all else all.filter { sense.off(it) <= sense.tolerance }
+        val nearest = along.minByOrNull { it.distanceM }
+        val kept = when {
+            nearest == null -> emptyList()
+            nearest.distanceM <= maxDistanceM -> along.filter { it.distanceM <= nearest.distanceM + tieM }
             // Far from every road: only the nearest one, both its directions when it has two.
-            cands.filter { it.segment.id == nearest.segment.id }
+            else -> along.filter { it.segment.id == nearest.segment.id }
         }
-        kept.map { RadarOnRoad(radar, it.segment, it.forward, it.offsetM, it.bearingDeg) }
+        val section = radar.type == RadarType.SECTION_START || radar.type == RadarType.SECTION_END
+        val stoodOn = if (sense == null) emptyList() else standingOn(all, nearest, sense, section)
+        (kept + stoodOn).map { RadarOnRoad(radar, it.segment, it.forward, it.offsetM, it.bearingDeg) }
+    }
+
+    /**
+     * What tells a radar's roads apart: the measured direction first; else the official "from A to
+     * B", coarse, with a wider tolerance; else the line the camera looks along ([line]), which fits
+     * a road in both its ways.
+     */
+    private class Sense(val heading: Double, val tolerance: Double, val line: Boolean) {
+        /** How far a road turns from it: 0 to 180, or 0 to 90 from a line (no road is "against" a line). */
+        fun off(c: RoadCandidate): Double = Geo.headingDiffDeg(c.bearingDeg, heading).let { if (line && it > 90) 180 - it else it }
+    }
+
+    private fun sense(radar: Radar): Sense? = when {
+        radar.directionDeg != null -> Sense(radar.directionDeg, directionToleranceDeg, line = false)
+        radar.towardDeg != null -> Sense(radar.towardDeg, towardToleranceDeg, line = false)
+        radar.axisDeg != null -> Sense(radar.axisDeg, directionToleranceDeg, line = true)
+        else -> null
+    }
+
+    /**
+     * The road the radar stands on (within [maxDistanceM]) when its direction points elsewhere:
+     * - no road around goes its way: the road right there, whichever way, plus any road close by
+     *   going roughly its way (the two carriageways when the direction is across them);
+     * - its direction found a road, but one at least as large runs clearly nearer, across the
+     *   direction (neither along nor against it, where the direction does tell two ways apart):
+     *   that one too, both its ways.
+     * A section camera whose direction is known only takes the ways within a quarter turn of it,
+     * the line to the other camera: a section the other way must never show.
+     */
+    private fun standingOn(all: List<RoadCandidate>, nearest: RoadCandidate?, sense: Sense, section: Boolean): List<RoadCandidate> {
+        val close = all.filter { it.distanceM <= maxDistanceM }
+        val here = close.minByOrNull { it.distanceM } ?: return emptyList()
+        val oneWay = section && !sense.line
+        if (nearest == null) {
+            // A line has no "its way" to follow roughly: only the road right there.
+            val roughly = if (sense.line) emptyList() else close.filter { sense.off(it) < 90 }
+            if (!oneWay) return close.filter { it.distanceM <= here.distanceM + tieM || it in roughly }
+            val first = roughly.minByOrNull { it.distanceM } ?: return emptyList()
+            return roughly.filter { it.distanceM <= first.distanceM + tieM }
+        }
+        val across = { c: RoadCandidate -> sense.off(c) > sense.tolerance && sense.off(c) < 180 - sense.tolerance }
+        return close.filter {
+            across(it) && it.distanceM + tieM < nearest.distanceM && rank(it.segment) <= rank(nearest.segment) && (!oneWay || sense.off(it) < 90)
+        }
+    }
+
+    /** How large a road is, motorway first; a slip road counts as the road it serves. */
+    private fun rank(s: RoadSegment): Int = RANKS.indexOf(s.roadClass?.removeSuffix("_link")).let { if (it < 0) RANKS.size else it }
+
+    private companion object {
+        val RANKS = listOf("motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential")
     }
 }
 

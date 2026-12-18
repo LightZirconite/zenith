@@ -61,6 +61,27 @@ class HazardsTest {
     }
 
     @Test
+    fun `two tracks of one level crossing are one word, two bends further apart are two`() {
+        // The road is split between the two tracks: one hazard at the end of a segment, the next 20 m on.
+        val tracks = RoadNetwork(
+            listOf(
+                road(1, 1, 2, 0.0, 2_000.0, listOf(RoadHazard(HazardKind.LEVEL_CROSSING, 2_000.0))),
+                road(2, 2, 3, 2_000.0, 3_500.0, listOf(RoadHazard(HazardKind.LEVEL_CROSSING, 20.0))),
+            ),
+        )
+        val bends = RoadNetwork(
+            listOf(
+                road(1, 1, 2, 0.0, 2_000.0, listOf(RoadHazard(HazardKind.CURVE, 1_500.0))),
+                road(2, 2, 3, 2_000.0, 3_500.0, listOf(RoadHazard(HazardKind.CURVE, 600.0))),
+            ),
+        )
+        for (seed in seeds) {
+            assertEquals(1, drive(tracks, emptyList(), 3_000.0, 25.0, seed).hazards().size, "seed $seed: tracks")
+            assertEquals(2, drive(bends, emptyList(), 3_200.0, 25.0, seed).hazards().size, "seed $seed: bends")
+        }
+    }
+
+    @Test
     fun `a hazard on a parallel road is never announced`() {
         val network = RoadNetwork(
             listOf(

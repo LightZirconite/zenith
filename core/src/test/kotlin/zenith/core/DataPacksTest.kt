@@ -24,6 +24,28 @@ class DataPacksTest {
         assertEquals(4200.0, radars[1].sectionLengthM)
         assertEquals(1_793_107_800_000L, radars[2].reportedAtMs)
         assertEquals(null, radars[3].reportedAtMs) // a date on a fixed radar is not a live report
+        // When the pipeline built the pack: how old the radars are, whenever the file was fetched.
+        assertEquals(1_793_059_200_000L, RadarPack.parseAll(json).generatedMs)
+        assertEquals(null, RadarPack.parseAll("""{"v":1,"radars":[]}""").generatedMs)
+    }
+
+    @Test
+    fun `reads the three ways a pack tells which way a radar measures`() {
+        val radars = RadarPack.parse(
+            """
+            {"v":1,"radars":[
+              {"id":"sure","lat":45.0,"lon":5.0,"type":"FIXED","dir":171.0},
+              {"id":"text","lat":45.0,"lon":5.0,"type":"FIXED","toward":35.0},
+              {"id":"line","lat":45.0,"lon":5.0,"type":"FIXED","axis":12.5},
+              {"id":"none","lat":45.0,"lon":5.0,"type":"FIXED"}
+            ]}
+            """.trimIndent(),
+        )
+        assertEquals(listOf(171.0, null, null, null), radars.map { it.directionDeg })
+        assertEquals(listOf(null, 35.0, null, null), radars.map { it.towardDeg })
+        assertEquals(listOf(null, null, 12.5, null), radars.map { it.axisDeg })
+        // Only a line: which of its two ways is measured stays unknown.
+        assertEquals(listOf(true, true, false, false), radars.map { it.senseKnown })
     }
 
     @Test

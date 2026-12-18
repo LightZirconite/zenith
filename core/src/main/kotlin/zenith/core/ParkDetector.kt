@@ -58,7 +58,8 @@ class ParkDetector(
     /** No fix for a while (called every few seconds); true when the drive is over. */
     fun onSilence(nowMs: Long): Boolean = nowMs - lastFixMs >= if (lastKmh <= walkKmh) silentMs else silentFastMs
 
-    private companion object {
-        val FAST_ROADS = setOf("motorway", "motorway_link", "trunk", "trunk_link")
+    companion object {
+        /** Roads where standing still is a jam, never the end of a drive. */
+        internal val FAST_ROADS = setOf("motorway", "motorway_link", "trunk", "trunk_link")
     }
 }

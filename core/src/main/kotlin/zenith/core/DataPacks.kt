@@ -10,8 +10,11 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.math.floor
 
-/** Everything radars.json holds. */
-data class RadarData(val radars: List<Radar>, val zones: List<ControlZone>)
+/**
+ * Everything radars.json holds. [generatedMs]: when the pipeline built it (null in a pack without a
+ * readable date): how old the radars really are, whenever the file was downloaded.
+ */
+data class RadarData(val radars: List<Radar>, val zones: List<ControlZone>, val generatedMs: Long? = null)
 
 /** radars.json built by pipeline/build_radars.py. */
 object RadarPack {
@@ -26,7 +29,7 @@ object RadarPack {
             if (flat == null || flat.size < 4 || flat.size % 2 != 0) return@mapNotNull null
             ControlZone(o.str("id") ?: return@mapNotNull null, flat.chunked(2) { LatLon(it[0], it[1]) })
         }
-        return RadarData(radars(root), zones)
+        return RadarData(radars(root), zones, root.str("generated")?.let(Gpx::epochMs))
     }
 
     private fun radars(root: JsonObject): List<Radar> =
@@ -42,6 +45,8 @@ object RadarPack {
                 sectionLengthM = o.num("len"),
                 // Report time (epoch seconds), only meaningful for mobile radars.
                 reportedAtMs = o.num("at")?.takeIf { type.mobile }?.let { (it * 1000).toLong() },
+                towardDeg = o.num("toward"),
+                axisDeg = o.num("axis"),
             )
         }
 

@@ -7,10 +7,14 @@ data class HazardAhead(val kind: HazardKind, val distanceM: Double)
  * Dangers of the road (level crossing, dangerous bend, children), announced like Coyote's: only on
  * the road the driver most likely follows ([RoadHorizon.mostProbablePath]), once each, a few
  * seconds ahead. A level crossing that already has its radar is left to the radar's alert. A bend
- * is only worth a word above [CURVE_MIN_KMH].
+ * is only worth a word above [CURVE_MIN_KMH]. The same kind of danger again within [SAME_M] of one
+ * just announced is that danger (the two tracks of a level crossing, a sign on each side of a
+ * junction): one word, not two in a row.
  */
 class HazardWatch {
-    private val announcedAtMs = HashMap<String, Long>()
+    private class Said(val key: String, val kind: HazardKind, val at: LatLon, val ms: Long)
+
+    private val said = ArrayList<Said>()
     /** The hazard shown, kept until passed (it may fall out of range when the car slows down). */
     private var shownKey: String? = null
 
@@ -27,14 +31,14 @@ class HazardWatch {
         speedKmh: Double,
         hasRadarNear: (LatLon) -> Boolean,
     ): Pair<HazardAhead?, List<AlertEvent>> {
-        announcedAtMs.entries.removeAll { nowMs - it.value > FORGET_MS }
+        said.removeAll { nowMs - it.ms > FORGET_MS }
         val found = ahead(path, rangeM(speedKmh) + KEEP_EXTRA_M)
         val events = ArrayList<AlertEvent>(1)
         var shown: Found? = found.firstOrNull { it.key == shownKey }
         if (moving) {
-            val next = found.firstOrNull { it.distanceM <= rangeM(speedKmh) && it.key !in announcedAtMs && worth(it, speedKmh, hasRadarNear) }
+            val next = found.firstOrNull { it.distanceM <= rangeM(speedKmh) && !alreadySaid(it) && worth(it, speedKmh, hasRadarNear) }
             if (next != null) {
-                announcedAtMs[next.key] = nowMs
+                said += Said(next.key, next.kind, next.at, nowMs)
                 events += AlertEvent.Hazard(nowMs, next.kind, next.distanceM)
                 if (shown == null || next.distanceM < shown.distanceM) shown = next
             }
@@ -42,6 +46,9 @@ class HazardWatch {
         shownKey = shown?.key
         return shown?.let { HazardAhead(it.kind, it.distanceM) } to events
     }
+
+    private fun alreadySaid(f: Found): Boolean =
+        said.any { it.key == f.key || (it.kind == f.kind && Geo.distanceM(it.at, f.at) <= SAME_M) }
 
     private fun worth(f: Found, speedKmh: Double, hasRadarNear: (LatLon) -> Boolean): Boolean = when (f.kind) {
         HazardKind.LEVEL_CROSSING -> !hasRadarNear(f.at)
@@ -75,6 +82,8 @@ class HazardWatch {
         const val CURVE_MIN_KMH = 50.0
         /** A hazard announced is not announced again before this (a loop, a round trip). */
         const val FORGET_MS = 10 * 60_000L
+        /** Two hazards of one kind this close are one danger. */
+        const val SAME_M = 50.0
         /** Shown a little beyond the announce range, so a car slowing down keeps seeing it. */
         private const val KEEP_EXTRA_M = 150.0
     }
