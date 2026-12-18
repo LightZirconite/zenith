@@ -82,7 +82,7 @@ data class Permissions(
     val notifications: Boolean,
     val installs: Boolean,
     val battery: Boolean,
-    /** Notification access, for the music bar (Spotify…): advised, not required. */
+    /** Notification access, for the music bar (Spotify…): it, or a Spotify account, is required. */
     val media: Boolean = false,
     /** Automatic start by activity recognition: Play Services present, activity and "all the time" location. */
     val motionAvailable: Boolean = false,
@@ -111,12 +111,13 @@ data class Permissions(
 
     /**
      * Required permissions still missing; the automatic start counts only when wanted and possible
-     * here. The notification access is not among them: a Spotify account can stand in for it, and
-     * [MusicInvite] asks for one or the other.
+     * here. The music too (the author, 18/12/2026): the notification access, or a Spotify account
+     * instead ([spotifyConnected]), one of the two.
      */
-    fun missing(motionWanted: Boolean, autoStart: Boolean = true, carStart: Boolean = false): Int =
+    fun missing(motionWanted: Boolean, autoStart: Boolean = true, carStart: Boolean = false, spotifyConnected: Boolean = false): Int =
         listOf(
             location, notifications, installs, battery,
+            media || spotifyConnected,
             autoStepDone(motionWanted, carStart),
             !overlayNeeded(motionWanted, autoStart) || overlay,
         ).count { !it }
@@ -191,8 +192,9 @@ private val Dim = Color(0xFF8E8E93)
 
 /**
  * Every permission Zenith needs, each with the reason in plain words, so none of Android's prompts
- * comes as a surprise. All are required but the music's (advised): the screen comes back whenever
- * one is missing (outside a drive), and lets the driver through only once they are granted. A bar
+ * comes as a surprise. All are required (the music: the notification access or a Spotify account):
+ * the screen comes back whenever one is missing (outside a drive), and lets the driver through only
+ * once they are granted. A bar
  * fills as they come, each granted step lights up with a check and a ring of light.
  */
 @Composable
@@ -219,17 +221,20 @@ fun Onboarding(
     mediaStep: Int = 0,
     /** A Spotify account already shows the music: the access only adds the other players. */
     spotifyConnected: Boolean = false,
+    /** A Spotify client id is built in: the account can stand in for the access. */
+    spotifyAvailable: Boolean = false,
+    onSpotify: () -> Unit = {},
     /** The big button: the next missing permission, one after the other. */
     onNext: () -> Unit = {},
     /** Samsung: its sleeping-apps screen was opened once (Zenith cannot read the list, it trusts the driver). */
     samsungSleepDone: Boolean = false,
     onSamsungSleep: () -> Unit = {},
 ) {
-    val missing = permissions.missing(motionWanted, autoStart, carStart)
+    val missing = permissions.missing(motionWanted, autoStart, carStart, spotifyConnected)
     val showMotion = permissions.motionAvailable && motionWanted
     val showAuto = permissions.autoStepShown(motionWanted, carStart)
     val showOverlay = permissions.overlayNeeded(motionWanted, autoStart)
-    val total = 4 + (if (showAuto) 1 else 0) + (if (showOverlay) 1 else 0)
+    val total = 5 + (if (showAuto) 1 else 0) + (if (showOverlay) 1 else 0)
     LargeTitlePage(
         title = if (returning) "Autorisations" else "Bienvenue",
         bottom = { GoButton(missing, onClick = if (missing == 0) onDone else onNext) },
@@ -316,20 +321,23 @@ fun Onboarding(
         // option only after a first try, so the button walks through the three steps.
         val unlock = Build.VERSION.SDK_INT >= 33 && mediaStep == 1
         Step(
-            title = "Musique · conseillé",
+            title = "Musique",
             text = when {
+                permissions.media -> "Titre, Canvas et commandes de ton lecteur pendant la conduite."
+                spotifyConnected -> "Spotify est connecté. L'accès aux notifications ajouterait les autres lecteurs (Deezer, YouTube Music…)."
                 unlock -> "Android l'a bloqué ? Touche Débloquer : ⋮ en haut à droite → « Autoriser les paramètres restreints », " +
                     "valide avec ton code, puis reviens ici."
                 mediaStep == 2 -> "Débloqué : touche Activer, puis active Zenith."
-                spotifyConnected -> "Spotify est connecté. L'accès ajoute les autres lecteurs (Deezer, YouTube Music, Apple Music…). " +
+                spotifyAvailable -> "Titre, Canvas et commandes de ton lecteur pendant la conduite. Au choix : l'accès aux notifications " +
+                    "(tous les lecteurs : Spotify, Deezer, YouTube Music… ; Zenith n'y lit que le lecteur), ou ton compte Spotify."
+                else -> "Titre, Canvas et commandes de ton lecteur (Spotify, Deezer, YouTube Music…) pendant la conduite. " +
                     "Android appelle cela « accès aux notifications » : Zenith n'y lit que le lecteur."
-                else -> "Titre, Canvas et commandes de ton lecteur (Spotify, Deezer, YouTube Music…) pendant la conduite, sans compte. " +
-                    "Android appelle cela « accès aux notifications » : Zenith n'y lit que le lecteur. Pas obligatoire : " +
-                    "avec Spotify, tu peux aussi connecter ton compte dans les réglages."
             },
-            granted = permissions.media,
+            granted = permissions.media || spotifyConnected,
             onClick = onMedia,
             action = if (unlock) "Débloquer" else "Activer",
+            // Or the Spotify account, for whoever cannot get past Android's restricted settings.
+            alternative = if (spotifyAvailable && !spotifyConnected && !permissions.media) "Ou se connecter à Spotify" to onSpotify else null,
             modifier = Modifier.cascade(order++),
         )
         if (showOverlay) {
@@ -424,6 +432,8 @@ private fun Step(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     action: String = "Autoriser",
+    /** A second way to grant it, as a link under the text: its label and what it does. */
+    alternative: Pair<String, () -> Unit>? = null,
 ) {
     // Granted while the screen is open: a ring of light runs out from the check, a warm little chord.
     val view = LocalView.current
@@ -450,6 +460,17 @@ private fun Step(
             Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
             Text(text, color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp)
+            alternative?.let { (label, act) ->
+                Text(
+                    label,
+                    color = SpotifyGreen,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 8.dp)
+                        .tap(shape = RoundedCornerShape(10.dp), sound = UiSound.Kind.OPEN, lift = 1.04f, onClick = act)
+                        .padding(vertical = 4.dp),
+                )
+            }
         }
         Spacer(Modifier.width(14.dp))
         AnimatedContent(
@@ -488,90 +509,7 @@ private fun Step(
 
 private val SpotifyGreen = Color(0xFF1ED760)
 
-/**
- * The invitation to let Zenith see the music, on home once the required permissions are granted:
- * the notification access is no longer required, but without it (or a Spotify account) the music
- * card, its Canvas and its controls stay away. A glass card rising on a dim veil with a soft breath;
- * the access walks through Android 13's unlock like the welcome screen, Spotify signs in in the
- * browser. Never closed by accident: the veil holds the touches, only "Plus tard" or back close it.
- */
-@Composable
-fun MusicInvite(
-    visible: Boolean,
-    /** Where the notification access stands on Android 13+: 0 activate, 1 unlock (blocked), 2 activate again. */
-    mediaStep: Int,
-    /** A Spotify client id is built in: the account can stand in for the access. */
-    spotifyAvailable: Boolean,
-    onAllowMedia: () -> Unit,
-    onSpotify: () -> Unit,
-    onLater: () -> Unit,
-) {
-    val view = LocalView.current
-    LaunchedEffect(visible) { if (visible) UiSound.play(UiSound.Kind.OPEN, view) }
-    BackHandler(enabled = visible) {
-        UiSound.play(UiSound.Kind.CLOSE, view)
-        onLater()
-    }
-    AnimatedVisibility(visible, enter = fadeIn(tween(350)), exit = fadeOut(tween(300))) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) { detectTapGestures { } })
-    }
-    Box(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
-        AnimatedVisibility(
-            visible,
-            enter = slideInVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) { it / 2 } +
-                scaleIn(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.9f) + fadeIn(tween(250)),
-            exit = slideOutVertically(tween(300)) { it / 3 } + scaleOut(tween(300), targetScale = 0.95f) + fadeOut(tween(250)),
-        ) {
-            val unlock = Build.VERSION.SDK_INT >= 33 && mediaStep == 1
-            Column(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), Surface).sheen()
-                    .verticalScroll(rememberScrollState()).padding(20.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(34.dp).background(SpotifyGreen, CircleShape), contentAlignment = Alignment.Center) {
-                        Text("♪", color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Text("Ta musique pendant la conduite", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "Sans l'accès aux notifications, la carte Musique, le Canvas et les commandes ne marchent pas pour Deezer, " +
-                        "YouTube Music, Apple Music, etc. C'est son nom chez Android : Zenith n'y lit que le lecteur. Vivement conseillé.",
-                    color = Color.White.copy(alpha = 0.8f),
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                )
-                if (unlock) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "Android l'a bloqué ? Touche Débloquer : ⋮ en haut à droite → « Autoriser les paramètres restreints », " +
-                            "valide avec ton code, puis reviens et touche Activer.",
-                        color = Color.White.copy(alpha = 0.8f),
-                        fontSize = 15.sp,
-                        lineHeight = 20.sp,
-                    )
-                }
-                if (spotifyAvailable) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "Si tu utilises Spotify et n'arrives pas à activer l'accès (paramètres restreints), connecte plutôt Spotify : " +
-                            "c'est aussi complet et plus rapide.",
-                        color = Dim,
-                        fontSize = 14.sp,
-                        lineHeight = 19.sp,
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                InviteButton(if (unlock) "Débloquer" else "Activer l'accès", Color.White, Color.Black, UiSound.Kind.OPEN, onAllowMedia)
-                if (spotifyAvailable) InviteButton("Se connecter à Spotify", SpotifyGreen, Color.Black, UiSound.Kind.OPEN, onSpotify)
-                InviteButton("Plus tard", null, Color.White.copy(alpha = 0.85f), UiSound.Kind.CLOSE, onLater)
-            }
-        }
-    }
-}
-
-/** A full-width button of [MusicInvite]: filled with [fill], or glass when null. */
+/** A full-width button of a window: filled with [fill], or glass when null. */
 @Composable
 private fun InviteButton(label: String, fill: Color?, textColor: Color, sound: UiSound.Kind, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)

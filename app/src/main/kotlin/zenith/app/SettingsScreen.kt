@@ -232,11 +232,16 @@ fun SettingsScreen(
             order++,
             footer = "Musique : Android appelle cela « accès aux notifications » ; Zenith n'y lit que la musique en cours. " +
                 "Option grisée : Infos de l'appli Zenith → ⋮ → « Autoriser les paramètres restreints ».\n\n" +
-                "Compte Spotify : utile sans cet accès, mais Spotify n'accepte que 5 comptes, ajoutés par l'auteur.",
+                "Il faut l'un des deux : cet accès (tous les lecteurs) ou ton compte Spotify. Spotify n'accepte que 5 comptes, " +
+                "ajoutés par l'auteur.",
         ) {
             InfoRow(
                 "Musique",
-                if (mediaAllowed) "Titre, pochette et commandes de ton lecteur pendant la conduite" else "Conseillé : pour voir et piloter ta musique (Deezer, YouTube Music…)",
+                when {
+                    mediaAllowed -> "Titre, pochette et commandes de ton lecteur pendant la conduite"
+                    spotify.connected -> "Spotify connecté. Cet accès ajouterait les autres lecteurs (Deezer, YouTube Music…)"
+                    else -> "Obligatoire, ou bien ton compte Spotify : pour voir et piloter ta musique"
+                },
                 done = mediaAllowed,
                 icon = Glyphs.music,
                 tint = Color(0xFFFF2D55),

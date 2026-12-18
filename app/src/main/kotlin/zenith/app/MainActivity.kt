@@ -119,7 +119,7 @@ class MainActivity : ComponentActivity() {
             val carStart = settings.autoStart && CarLink.supported && settings.cars.isNotEmpty()
             // Every permission is required (the music's notification access aside): the welcome screen
             // comes back whenever one is missing, a new one or one taken back (never during a drive).
-            val showWelcome = !running && (!onboarded || permissions.missing(settings.motionWanted, settings.autoStart, carStart) > 0)
+            val showWelcome = !running && (!onboarded || permissions.missing(settings.motionWanted, settings.autoStart, carStart, spotify.connected) > 0)
             // "Car connected · tap to start" notification.
             LaunchedEffect(startNow, permissions.location) {
                 if (startNow && permissions.location) {
@@ -193,6 +193,7 @@ class MainActivity : ComponentActivity() {
                     !permissions.installs -> openSettings(Permissions.installsIntent(context))
                     permissions.motionAvailable && settings.motionWanted && !permissions.motion -> onMotion()
                     carStart && !permissions.backgroundLocation -> onBackgroundLocation()
+                    !permissions.media && !spotify.connected -> onMedia()
                     permissions.overlayNeeded(settings.motionWanted, settings.autoStart) && !permissions.overlay -> openSettings(Permissions.overlayIntent(context))
                     else -> Unit
                 }
@@ -234,24 +235,6 @@ class MainActivity : ComponentActivity() {
                 runCatching { startActivity(pending.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 Updater.confirmationShown()
             }
-
-            // The music invitation: notification access is no longer required, but without it (or a
-            // Spotify account) the music card stays empty. Asked once per version, on home, until done.
-            var inviteShownFor by remember { mutableIntStateOf(prefs.getInt(KEY_MUSIC_INVITE, 0)) }
-            var inviteOpen by remember { mutableStateOf(false) }
-            val musicMissing = !permissions.media && !spotify.connected
-            val inviteWanted = onboarded && !showWelcome && !showSettings && !running && musicMissing
-            LaunchedEffect(inviteWanted) {
-                if (inviteWanted && inviteShownFor != BuildConfig.VERSION_CODE) {
-                    // A moment on home first: the welcome screen or the flight back are still settling.
-                    delay(700)
-                    inviteShownFor = BuildConfig.VERSION_CODE
-                    prefs.edit { putInt(KEY_MUSIC_INVITE, inviteShownFor) }
-                    inviteOpen = true
-                }
-            }
-            // Access granted or Spotify connected: done for good.
-            LaunchedEffect(musicMissing) { if (!musicMissing) inviteOpen = false }
 
             // After an update, once, on home: what this version brings (also from the settings).
             val whatsNew by WhatsNew.state.collectAsStateWithLifecycle()
@@ -329,6 +312,8 @@ class MainActivity : ComponentActivity() {
                     onOverlay = { openSettings(Permissions.overlayIntent(context)) },
                     mediaStep = mediaStep,
                     spotifyConnected = spotify.connected,
+                    spotifyAvailable = spotify.configured,
+                    onSpotify = { SpotifyAuth.connect(context) },
                     onNext = onNext,
                     samsungSleepDone = samsungSleepDone,
                     onSamsungSleep = {
@@ -399,14 +384,6 @@ class MainActivity : ComponentActivity() {
                 )
                 // Opened from the settings: over them; after an update: on home only, nothing else open.
                 val whatsNewOpen = whatsNew != WhatsNewState.Closed && !running && !showWelcome
-                MusicInvite(
-                    visible = inviteOpen && musicMissing && screen == Screen.DRIVE && !running && blocked == null && !whatsNewOpen,
-                    mediaStep = mediaStep,
-                    spotifyAvailable = spotify.configured,
-                    onAllowMedia = onMedia,
-                    onSpotify = { SpotifyAuth.connect(context) },
-                    onLater = { inviteOpen = false },
-                )
                 WhatsNewWindow(
                     state = whatsNew,
                     visible = whatsNewOpen && blocked == null,
@@ -630,7 +607,6 @@ class MainActivity : ComponentActivity() {
         private const val KEY_ONBOARDED = "onboarded"
         private const val KEY_MEDIA_STEP = "media_step"
         /** Version code the music invitation was last shown for. */
-        private const val KEY_MUSIC_INVITE = "music_invite_version"
         /** The Samsung sleeping-apps screen was opened from the welcome page. */
         private const val KEY_SAMSUNG_SLEEP = "samsung_sleep"
         /** Samsung's Auto Blocker ("Blocage automatique"). */
