@@ -112,9 +112,14 @@ object Updater {
         if (_state.value is UpdateState.Checking) _state.value = UpdateState.Idle
     }
 
-    /** Hands the downloaded APK to the system installer (asks for confirmation if needed). */
+    /**
+     * Hands the downloaded APK to the system installer (asks for confirmation if needed). Never
+     * during a drive: installing restarts Zenith, the alerts would stop for the rest of the trip;
+     * the APK waits, ready, and installs at the stop.
+     */
     fun install(context: Context) {
         val ready = _state.value as? UpdateState.Ready ?: return
+        if (DriveState.running.value) return
         installingSinceMs = System.currentTimeMillis()
         _state.value = UpdateState.Installing(ready.version)
         // Copying the APK to the installer takes seconds on slow storage (head units): off the main thread.
@@ -122,25 +127,37 @@ object Updater {
     }
 
     private fun commit(context: Context, ready: UpdateState.Ready) {
+        val installer = context.packageManager.packageInstaller
+        var sessionId = -1
+        var driving = false
         runCatching {
-            val installer = context.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 setAppPackageName(context.packageName)
                 if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             }
-            val id = installer.createSession(params)
-            installer.openSession(id).use { session ->
+            sessionId = installer.createSession(params)
+            installer.openSession(sessionId).use { session ->
                 session.openWrite("zenith.apk", 0, ready.file.length()).use { out ->
                     ready.file.inputStream().use { it.copyTo(out) }
                     session.fsync(out)
                 }
-                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                    if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-                val callback = PendingIntent.getBroadcast(context, 0, Intent(context, UpdateReceiver::class.java), flags)
-                session.commit(callback.intentSender)
+                // A drive started while the APK was being copied: not now, at the stop.
+                driving = DriveState.running.value
+                if (!driving) {
+                    val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                        if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+                    val callback = PendingIntent.getBroadcast(context, 0, Intent(context, UpdateReceiver::class.java), flags)
+                    session.commit(callback.intentSender)
+                }
+            }
+            if (driving) {
+                runCatching { installer.abandonSession(sessionId) }
+                _state.value = UpdateState.Ready(ready.version, ready.file)
             }
         }.onFailure {
             Log.w("Zenith", "update install", it)
+            // A session left open would keep its copy of the APK until the next reboot.
+            if (sessionId >= 0) runCatching { installer.abandonSession(sessionId) }
             _state.value = UpdateState.Failed("Installation impossible : ${it.message}")
         }
     }

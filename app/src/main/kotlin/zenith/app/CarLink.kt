@@ -68,7 +68,10 @@ object CarLink {
             .onFailure { Log.w("Zenith", "car unpair", it) }
     }
 
-    /** The car connected: start the drive, or ask for a tap when Android forbids a background start. */
+    /**
+     * The car connected: start the drive, or ask for a tap when Android forbids a background start
+     * or would give it no GPS (location "all the time" missing, [DriveService.locatesInBackground]).
+     */
     fun carConnected(context: Context) {
         UserSettings.init(context)
         if (!UserSettings.state.value.autoStart || !UserSettings.autoStartAllowed(context)) return

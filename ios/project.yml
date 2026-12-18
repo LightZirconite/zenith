@@ -76,7 +76,6 @@ targets:
         UIBackgroundModes:
           - location
           - audio
-          - fetch
         NSLocationWhenInUseUsageDescription: "Zenith suit ta vitesse et ta route pour t'annoncer les radars et les limitations."
         NSLocationAlwaysAndWhenInUseUsageDescription: "Toujours : Zenith continue d'alerter écran éteint ou Waze devant, et démarre seul quand tu roules."
         NSMotionUsageDescription: "Zenith reconnaît quand tu montes en voiture pour démarrer seul."

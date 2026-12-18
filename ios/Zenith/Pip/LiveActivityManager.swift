@@ -20,6 +20,8 @@ final class LiveActivityManager {
     private var activity: Activity<DriveActivityAttributes>?
     /** A drive wants one: start(demo:) was called and end() not yet. */
     private var wanted = false
+    /** The last end() under way, for the app's termination to wait on. */
+    private var endTask: Task<Void, Never>?
     private var demo = false
     private var lastAsk = Date.distantPast
     private var sent: State?
@@ -92,11 +94,28 @@ final class LiveActivityManager {
         let previous = sending
         sending = nil
         guard !ending.isEmpty else { return }
-        Task {
+        endTask = Task {
             await previous?.value
             for a in ending {
                 await a.end(last.map { ActivityContent(state: $0, staleDate: nil) }, dismissalPolicy: .immediate)
             }
+        }
+    }
+
+    /**
+     * The app is being terminated: the last end() is given [seconds] at most to reach iOS, the main
+     * run loop turning meanwhile (what it needs may run there), so nothing stays frozen on the lock screen.
+     */
+    func waitForEnd(seconds: TimeInterval) {
+        guard let task = endTask else { return }
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            await task.value
+            done.signal()
+        }
+        let limit = Date().addingTimeInterval(seconds)
+        while done.wait(timeout: .now()) == .timedOut && Date() < limit {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         }
     }
 
@@ -148,8 +167,10 @@ final class LiveActivityManager {
             progress = 0
             if let alert { progress = (DriveModel.shared.progress(alert) * 20).rounded() / 20 }
         }
+        // No position now: no speed, and why in the road's place (where the tunnel is said).
+        let outage = DriveModel.shared.gpsOutage
         return State(
-            speedKmh: DriveModel.shared.shownSpeed ?? s?.speedKmh,
+            speedKmh: outage != nil ? nil : (DriveModel.shared.shownSpeed ?? s?.speedKmh),
             limitKmh: s?.limitKmh,
             limitGuess: s?.limitSource?.isGuess == true,
             danger: alert?.overLimit == true,
@@ -159,8 +180,8 @@ final class LiveActivityManager {
             radarProgress: progress,
             section: s?.section.map { "Tronçon : moyenne \(Int($0.averageKmh)), limite \($0.limitKmh) · encore \(km($0.remainingM)) km" },
             zone: s?.zone.map { "Itinéraire de contrôle · \(max(1, Int(($0.remainingM ?? $0.lengthM) / 1_000))) km" },
-            road: s?.roadName,
-            tunnel: s?.estimated == true
+            road: outage?.label ?? s?.roadName,
+            tunnel: outage == nil && s?.estimated == true
         )
     }
 

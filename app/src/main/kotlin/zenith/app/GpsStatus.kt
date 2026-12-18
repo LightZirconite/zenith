@@ -7,7 +7,7 @@ import android.os.Handler
 import android.os.Looper
 
 /** Satellites seen and used, from the platform GNSS status. */
-data class GpsInfo(val used: Int = 0, val visible: Int = 0, val accuracyM: Double? = null, val lastFixMs: Long? = null)
+data class GpsInfo(val used: Int = 0, val visible: Int = 0, val accuracyM: Double? = null)
 
 class GpsStatusWatcher(private val manager: LocationManager, private val onChange: (used: Int, visible: Int) -> Unit) {
     private val callback = object : GnssStatus.Callback() {

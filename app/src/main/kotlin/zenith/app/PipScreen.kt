@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,7 +82,9 @@ fun PipScreen(
     )
     val limit = s?.limitKmh
     val live by DriveState.liveSpeed.collectAsState()
-    val speed = live ?: s?.speedKmh
+    // No position now: no speed (not the last one frozen), and the pill at the top says why.
+    val outage by DriveState.gpsOutage.collectAsState()
+    val speed = if (outage != null) null else live ?: s?.speedKmh
     val danger = alert?.overLimit == true
     val digitsColor by animateColorAsState(speedColor(speed, limit), label = "pipSpeed")
     val pulse = rememberInfiniteTransition(label = "pipPulse")
@@ -132,11 +135,29 @@ fun PipScreen(
             )
         }
 
-        // Next radar: pill at the top, red while too fast for it.
+        // Next radar: pill at the top, red while too fast for it. No position: why, in its place.
         val next = alert?.let { Triple(it.radar, it.limitKmh, it.distanceM) }
             ?: s?.upcoming?.let { Triple(it.radar, it.limitKmh, it.distanceM) }
+        var outageShown by remember { mutableStateOf(GpsOutage.LOST) }
+        LaunchedEffect(outage) { outage?.let { outageShown = it } }
         AnimatedVisibility(
-            visible = next != null,
+            visible = outage != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = (unit * 5).dp),
+        ) {
+            Text(
+                (outage ?: outageShown).label,
+                color = Color.White,
+                fontSize = (unit * 9).sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xE616161A))
+                    .padding(horizontal = (unit * 5).dp, vertical = (unit * 3).dp),
+            )
+        }
+        AnimatedVisibility(
+            visible = next != null && outage == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter).padding(top = (unit * 5).dp),

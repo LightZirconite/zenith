@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,8 +22,13 @@ class Speaker(context: Context, private val ducker: AudioDucker) : TextToSpeech.
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
     private val tts = TextToSpeech(context, this)
-    /** Said before the engine was ready: replayed as asked (after the tone, urgent or not) once it is. */
-    private val pending = mutableListOf<() -> Unit>()
+    /**
+     * The latest phrase asked before the engine was ready (several seconds on a head unit), said as
+     * asked once it is, unless older than [PENDING_MAX_MS]: "radar dans 300 mètres" with the radar
+     * already behind would be wrong. The earlier ones are stale by then.
+     */
+    private var pending: (() -> Unit)? = null
+    private var pendingAtMs = 0L
     private val counter = AtomicInteger(0)
     /** Utterances queued or speaking → whether each one paused the music. */
     private val queued = ConcurrentHashMap<String, Boolean>()
@@ -63,8 +69,9 @@ class Speaker(context: Context, private val ducker: AudioDucker) : TextToSpeech.
             override fun onError(utteranceId: String) = finished(utteranceId)
         })
         ready = true
-        pending.forEach { it() }
-        pending.clear()
+        val late = pending
+        pending = null
+        if (late != null && SystemClock.elapsedRealtime() - pendingAtMs <= PENDING_MAX_MS) late()
     }
 
     /**
@@ -75,7 +82,8 @@ class Speaker(context: Context, private val ducker: AudioDucker) : TextToSpeech.
     fun say(text: String, delayMs: Int = 0, urgent: Boolean = false, pauseMusic: Boolean = false) {
         if (muted) return
         if (!ready) {
-            pending += { say(text, delayMs, urgent, pauseMusic) }
+            pending = { say(text, delayMs, urgent, pauseMusic) }
+            pendingAtMs = SystemClock.elapsedRealtime()
             return
         }
         val id = "zenith-${counter.incrementAndGet()}"
@@ -99,7 +107,7 @@ class Speaker(context: Context, private val ducker: AudioDucker) : TextToSpeech.
 
     fun shutdown() {
         watchdog.removeCallbacksAndMessages(null)
-        pending.clear()
+        pending = null
         tts.stop()
         tts.shutdown()
         queued.clear()
@@ -107,10 +115,12 @@ class Speaker(context: Context, private val ducker: AudioDucker) : TextToSpeech.
 
     private fun mute() {
         muted = true
-        pending.clear()
+        pending = null
     }
 
     companion object {
+        /** A phrase waiting for the engine longer than this is not said. */
+        private const val PENDING_MAX_MS = 3_000L
         private const val MIN_SPEECH_MS = 8_000L
         private const val MS_PER_CHAR = 150L
         private const val QUEUED_MS = 6_000L

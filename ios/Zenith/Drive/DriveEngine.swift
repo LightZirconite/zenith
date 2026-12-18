@@ -39,7 +39,14 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private var lastWeatherMs: Int64 = 0
     private var ending = false
     private var generation = 0
-    private var vehicleLeftAt: Date?
+    /** A drive iOS had killed, started again: it keeps its origin and is no false start. */
+    private var resumed = false
+    /** When the receiver last gave a fix; nil before the first one. */
+    private var lastSignal: Date?
+    /** Location turned off, or Zenith's permission taken back, during the drive. */
+    private var locationOff = false
+    /** When the running drive was last marked alive in UserDefaults (resumed after a kill, see start). */
+    private var aliveMarkedAt = Date.distantPast
     private var appliedProfile: (Bool, Bool, Bool)?
     /** The drive added up (distance, time, top speed, radars passed), for its summary back home. */
     private var trip: TripStats?
@@ -50,6 +57,12 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private var parking: ParkDetector?
     private var radarData: RadarData?
     private var radarIndex: RadarIndex?
+    /** The phone left the vehicle (a drive of origin .motion ends with it), core VehicleExit. */
+    private var vehicleExit: VehicleExit?
+    /** The roads around feed only the small window: worked out while it may show (PipController.needsRoads). */
+    private var roadsWanted = true
+    /** Their turn came while they were not wanted: worked out as soon as they are. */
+    private var roadsLate = false
     /** Road network of the drive (the tiles around the car, or the demo's). */
     private var roadNetwork: () -> RoadNetwork? = { nil }
     private var queueGeneration = 0
@@ -66,21 +79,37 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private static let pipelineEveryMs: Int64 = 900
     private static let weatherEvery: TimeInterval = 600
     private static let falseStartMs: Int64 = 5 * 60_000
-    /** A vehicle exit received while fast stops the drive at the first slow fix within this delay. */
-    private static let vehicleExitGrace: TimeInterval = 180
     /** A fix older than this when it is handed over is a remembered position, not the GPS now. */
     private static let maxFixAge: TimeInterval = 10
+    /** The "Zenith est en route" notification. */
+    private static let startedNotice = "drive-start"
+    /** A drive under way, kept while it runs (Android's drive_origin): iOS may kill the app mid-drive. */
+    private static let originKey = "drive_origin"
+    private static let aliveKey = "drive_alive"
+    /** A drive marked alive this recently, then killed, is the one an automatic start picks up again. */
+    private static let resumeWithin: TimeInterval = 15 * 60
 
     // MARK: - Start / stop
 
-    func start(origin: DriveOrigin = .hand) {
+    func start(origin asked: DriveOrigin = .hand) {
         guard !running else { return }
+        // No drive without the position: it would show and say nothing. Started by itself in the
+        // background, iOS cuts the GPS without "Toujours".
+        guard Self.mayLocate(asked) else {
+            NSLog("Zenith: no location permission, drive not started")
+            return
+        }
         // Started by hand: a pause of the automatic start (stop by hand earlier) is over.
-        if origin == .hand { settings.autoPauseSince = 0 }
+        if asked == .hand { settings.autoPauseSince = 0 }
+        // iOS killed the app during a drive, which starts again by itself: the same drive goes on.
+        let resumed = Self.resumable(asked)
+        dangerTimer?.invalidate()
         running = true
-        self.origin = origin
+        self.origin = resumed ?? asked
+        self.resumed = resumed != nil
         ending = false
-        vehicleLeftAt = nil
+        lastSignal = nil
+        locationOff = false
         generation += 1
         let gen = generation
         lastPipelineFixMs = 0
@@ -89,16 +118,24 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         appliedProfile = nil
         liveSpeed = Bridge.shared.speedStabilizer()
         trip = Bridge.shared.tripStats()
+        // The origin of the drive, the one picked up again included.
+        let origin = self.origin
         model.started(origin)
         tones = TonePlayer()
         speaker = Speaker()
         UIApplication.shared.isIdleTimerDisabled = true
         UIDevice.current.isBatteryMonitoringEnabled = true
         if origin == .demo { startDemo(gen) } else { startLive(gen) }
+        // The demo tile missing stops the drive at once: nothing more to set up.
+        guard running, generation == gen else { return }
+        if origin != .demo { markAlive(force: true) }
         // After the session is on the drive queue: the demo too follows the settings.
         applyProfile()
-        // The beeps' own clock, ten times a second: their rhythm does not hang on the GPS rate.
-        dangerTimer = Timer.scheduledTimer(withTimeInterval: Bridge.shared.dangerTickS(), repeats: true) { [weak self] _ in self?.dangerBeep() }
+        // The beeps' own clock, ten times a second: their rhythm does not hang on the GPS rate. In
+        // the common mode, so they go on while the driver scrolls a list.
+        let beeps = Timer(timeInterval: Bridge.shared.dangerTickS(), repeats: true) { [weak self] _ in self?.dangerBeep() }
+        RunLoop.main.add(beeps, forMode: .common)
+        dangerTimer = beeps
         // iOS restarted its audio services: every player made before is dead, the alerts would stay silent.
         audioReset = NotificationCenter.default.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self, self.running else { return }
@@ -124,7 +161,42 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         content.title = "Zenith est en route"
         content.body = "Les alertes radars sont actives. Touche pour ouvrir la petite fenêtre."
         content.interruptionLevel = .timeSensitive
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "drive-start", content: content, trigger: nil))
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.startedNotice, content: content, trigger: nil))
+    }
+
+    /**
+     * Does the position allow this drive? The demo needs none; a drive started by itself runs in the
+     * background, where only "Toujours" keeps the GPS on; by hand, "Lorsque l'app est active" is enough.
+     */
+    private static func mayLocate(_ origin: DriveOrigin) -> Bool {
+        switch CLLocationManager().authorizationStatus {
+        case .authorizedAlways: return true
+        case .authorizedWhenInUse: return origin == .demo || origin == .hand
+        default: return origin == .demo
+        }
+    }
+
+    /**
+     * The origin of a drive iOS killed a moment ago (marked alive within [resumeWithin]), when an
+     * automatic start picks it up again; nil: a new drive. A start by hand or a demo is always new.
+     */
+    private static func resumable(_ origin: DriveOrigin) -> DriveOrigin? {
+        guard origin == .motion || origin == .car else { return nil }
+        let d = UserDefaults.standard
+        guard let raw = d.string(forKey: originKey), let was = DriveOrigin(rawValue: raw) else { return nil }
+        let alive = d.double(forKey: aliveKey)
+        guard alive > 0, Date().timeIntervalSince1970 - alive < resumeWithin else { return nil }
+        return was
+    }
+
+    /** Main thread: the drive under way is written down, at most once a minute ([force]: now). */
+    private func markAlive(force: Bool = false) {
+        let now = Date()
+        guard force || now.timeIntervalSince(aliveMarkedAt) >= 60 else { return }
+        aliveMarkedAt = now
+        let d = UserDefaults.standard
+        d.set(origin.rawValue, forKey: Self.originKey)
+        d.set(now.timeIntervalSince1970, forKey: Self.aliveKey)
     }
 
     /**
@@ -142,6 +214,15 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         audioReset = nil
         // Nothing starts by itself until the phone has been seen out of the vehicle (MotionStarter).
         if origin != .demo { settings.motionQuietSince = stillRiding ? Self.nowMs() : 0 }
+        // Stopped, not killed: the next automatic start is a new drive.
+        UserDefaults.standard.removeObject(forKey: Self.originKey)
+        UserDefaults.standard.removeObject(forKey: Self.aliveKey)
+        aliveMarkedAt = .distantPast
+        // "Zenith est en route" would still say the alerts are on.
+        let notices = UNUserNotificationCenter.current()
+        notices.removeDeliveredNotifications(withIdentifiers: [Self.startedNotice])
+        notices.removePendingNotificationRequests(withIdentifiers: [Self.startedNotice])
+        UIDevice.current.isBatteryMonitoringEnabled = false
         manager?.stopUpdatingLocation()
         manager?.delegate = nil
         manager = nil
@@ -158,6 +239,10 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             recorder = nil
             session = nil
             parking = nil
+            vehicleExit = nil
+            roadsWanted = true
+            roadsLate = false
+            lastShown = nil
             roadNetwork = { nil }
             radarData = nil
             radarIndex = nil
@@ -209,10 +294,22 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         if running && self.origin == origin { stop() }
     }
 
-    /** The phone left the vehicle: a drive it started ends once the car is slow, now or within 3 min. */
+    /**
+     * The phone left the vehicle: a drive it started ends once the car is slow, now or within 3 min,
+     * never on a motorway (core VehicleExit, on the drive queue with the last snapshot).
+     */
     func motionExit() {
         guard running, origin == .motion else { return }
-        if (model.snapshot?.speedKmh ?? 0) < 10 { stop() } else { vehicleLeftAt = Date() }
+        let gen = generation
+        queue.async { [self] in
+            guard let v = vehicleExit else { return }
+            let s = lastShown
+            guard Bridge.shared.vehicleLeft(v: v, nowMs: Self.nowMs(), speedKmh: Int32(s?.speedKmh ?? -1), roadClass: s?.roadClass) else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.generation == gen else { return }
+                self.stop()
+            }
+        }
     }
 
     /**
@@ -235,12 +332,16 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         data = live
         live.onStatus = { [weak self] s in self?.model.setData(s) }
         let sess = Bridge.shared.liveSession { [weak live] in live?.network }
-        let park = Bridge.shared.parkDetector(startMs: Self.nowMs(), falseStartMs: origin == .motion ? Self.falseStartMs : 0)
+        // A drive picked up again after iOS killed the app has driven already (maybe now in a jam):
+        // never a false start.
+        let park = Bridge.shared.parkDetector(startMs: Self.nowMs(), falseStartMs: origin == .motion && !resumed ? Self.falseStartMs : 0)
         let rec = TripRecorder()
+        let exit = Bridge.shared.vehicleExit()
         queue.async { [self] in
             queueGeneration = gen
             session = sess
             parking = park
+            vehicleExit = exit
             recorder = rec
             roadNetwork = { [weak live] in live?.network }
             lastNearbyMs = 0
@@ -287,11 +388,17 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     /** Drive queue, every second. */
     private func tick(_ gen: Int) {
         guard queueGeneration == gen, let session else { return }
+        var coasting = false
         if let wall = lastFixWall {
             let lost = Date().timeIntervalSince(wall)
             if lost > 2.5, let core = Bridge.shared.coast(session: session, nowMs: lastFixTimeMs + Int64(lost * 1000)) {
+                coasting = true
                 show(Snapshot(core), gen)
             }
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.generation == gen else { return }
+            self.watchSignal(coasting: coasting)
         }
         if let p = parking, Bridge.shared.parkOnSilence(p: p, nowMs: Self.nowMs()) {
             DispatchQueue.main.async { [weak self] in
@@ -307,6 +414,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         NSLog("Zenith location: \(error)")
+        if (error as? CLError)?.code == .denied { locationGone() }
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -314,7 +422,38 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         if status == .authorizedAlways || status == .authorizedWhenInUse {
             manager.allowsBackgroundLocationUpdates = true
             manager.showsBackgroundLocationIndicator = true
+        } else {
+            locationGone()
         }
+    }
+
+    /** Location turned off or the permission taken back: the screen says so instead of a frozen speed. */
+    private func locationGone() {
+        guard running, origin != .demo else { return }
+        locationOff = true
+        setOutage(.off)
+    }
+
+    /**
+     * Main thread, every second: no fix for a while and no estimated position either (tunnel) →
+     * "GPS perdu" instead of the last speed as if it were live (core GpsLoss).
+     */
+    private func watchSignal(coasting: Bool) {
+        guard running, origin != .demo else { return }
+        if locationOff {
+            setOutage(.off)
+        } else if let last = lastSignal, Bridge.shared.gpsLost(silenceMs: Int64(Date().timeIntervalSince(last) * 1000), coasting: coasting) {
+            setOutage(.lost)
+        } else {
+            setOutage(nil)
+        }
+    }
+
+    private func setOutage(_ outage: GpsOutage?) {
+        guard outage != model.gpsOutage else { return }
+        model.setGpsOutage(outage)
+        if outage != nil { model.setLiveSpeed(nil) }
+        if settings.liveActivity, let s = model.snapshot { LiveActivityManager.shared.update(s) }
     }
 
     /** Main thread, each fix. */
@@ -333,17 +472,14 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             courseDeg: loc.course
         )
         satellites(accuracy: loc.horizontalAccuracy)
+        // The signal is back: no more "GPS perdu".
+        lastSignal = Date()
+        locationOff = false
+        setOutage(nil)
+        markAlive()
         // The big number first, from this very fix: no wait for the road horizon on the drive queue.
         let shown = Bridge.shared.liveSpeed(stabilizer: liveSpeed, fix: fix, filteredMps: Double(model.snapshot?.speedKmh ?? 0) / 3.6)
         model.setLiveSpeed(shown >= 0 ? Int(shown) : nil)
-        if let left = vehicleLeftAt {
-            if Date().timeIntervalSince(left) > Self.vehicleExitGrace {
-                vehicleLeftAt = nil
-            } else if (model.shownSpeed ?? 0) < 10 {
-                stop()
-                return
-            }
-        }
         // The receiver may give several fixes a second: the rest keeps its pace of about one a second.
         // A clock that jumped back restarts the pace rather than blocking it.
         let sinceLast = timeMs - lastPipelineFixMs
@@ -353,11 +489,13 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         let wall = Date()
         let battery = UIDevice.current.batteryState
         let charging = battery == .charging || battery == .full
+        let roads = PipController.shared.needsRoads
         queuedLock.lock()
         queuedFixes += 1
         queuedLock.unlock()
         queue.async { [self] in
             guard queueGeneration == gen else { return }
+            roadsWanted = roads
             recorder?.add(fix)
             lastFixTimeMs = timeMs
             lastFixWall = wall
@@ -381,6 +519,16 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
                     DispatchQueue.main.async { [weak self] in
                         guard let self, self.generation == gen else { return }
                         self.endByItself(falseStart: falseStart)
+                    }
+                }
+            }
+            // Out of the vehicle a moment ago, still rolling then: ends at the first slow fix.
+            if let v = vehicleExit {
+                let s = lastShown
+                if Bridge.shared.vehicleExitOnFix(v: v, nowMs: Int64(wall.timeIntervalSince1970 * 1000), speedKmh: Int32(s?.speedKmh ?? -1), roadClass: s?.roadClass) {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.generation == gen else { return }
+                        self.stop()
                     }
                 }
             }
@@ -418,13 +566,22 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     /** Drive queue: hands a snapshot to the screens and the sounds. */
     private func show(_ s: Snapshot, _ gen: Int) {
         lastShown = s
-        var nearby: ([RadarInfo], [ZoneInfo], [RoadLine])?
-        if lastNearbyMs == 0 || s.timeMs - lastNearbyMs >= 3_000 {
+        var nearby: ([RadarInfo], [ZoneInfo])?
+        var roads: [RoadLine]?
+        let due = lastNearbyMs == 0 || s.timeMs - lastNearbyMs >= 3_000
+        if due {
             lastNearbyMs = s.timeMs
             let radars = radarIndex.map { Bridge.shared.nearbyRadars(index: $0, lat: s.position.lat, lon: s.position.lon, radiusM: 3_000).map(RadarInfo.init) } ?? []
             let zones = radarData.map { Bridge.shared.nearbyZones(data: $0, lat: s.position.lat, lon: s.position.lon, marginM: 4_000).map(ZoneInfo.init) } ?? []
-            let roads = Bridge.shared.roadsNear(network: roadNetwork(), lat: s.position.lat, lon: s.position.lon, radiusM: 600).map(RoadLine.init)
-            nearby = (radars, zones, roads)
+            nearby = (radars, zones)
+        }
+        // The roads only feed the small window: not worked out while it cannot show (screen off,
+        // window closed), at once when it may again.
+        if roadsWanted && (due || roadsLate) {
+            roadsLate = false
+            roads = Bridge.shared.roadsNear(network: roadNetwork(), lat: s.position.lat, lon: s.position.lon, radiusM: 600).map(RoadLine.init)
+        } else if due {
+            roadsLate = true
         }
         DispatchQueue.main.async { [weak self] in
             guard let self, self.generation == gen, self.running else { return }
@@ -437,10 +594,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
                     speedKmh: Int32(s.speedKmh ?? -1), radarsPassed: Int32(passed)
                 )
             }
-            if let n = nearby {
-                self.model.setNearby(radars: n.0, zones: n.1)
-                self.model.setRoads(n.2)
-            }
+            if let n = nearby { self.model.setNearby(radars: n.0, zones: n.1) }
+            if let roads { self.model.setRoads(roads) }
             s.events.forEach(self.announce)
             self.danger = s.alerts.first(where: { $0.overLimit }).map { (seenMs: Self.nowMs(), distanceM: $0.distanceM, speedMps: Double(s.speedKmh ?? 0) / 3.6) }
             if self.settings.liveActivity { LiveActivityManager.shared.update(s) }
@@ -478,14 +633,16 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
 
     /** Rain mode from the weather: checked every 10 minutes at the car's position (rounded to ~10 km), spoken when it changes. */
     private func watchWeather() {
-        let rain = Bridge.shared.rainDetector()
         lastWeatherMs = Self.nowMs()
         weatherTask = Task { [weak self] in
+            var rain = Bridge.shared.rainDetector()
             while !Task.isCancelled {
                 guard let self else { return }
                 let (autoRain, raining, position) = await MainActor.run { (self.settings.autoRain, self.settings.raining, self.model.snapshot?.position) }
                 // Setting turned off while it rained: the limits come back at once.
                 if !autoRain && raining { await MainActor.run { self.settings.raining = false } }
+                // Turned on again later: the rain is judged afresh, not from reports of long ago.
+                if !autoRain { rain = Bridge.shared.rainDetector() }
                 // The same report draws the sky on screen (SkyWatch), even with the rain limits off.
                 let weatherFx = await MainActor.run { self.settings.weatherFx }
                 guard autoRain || weatherFx, let position else {
@@ -493,8 +650,9 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
                     continue
                 }
                 var read = false
+                // 15 s at most: a weak network must not hold the next report back for a minute.
                 if let url = URL(string: Bridge.shared.weatherUrl(lat: position.lat, lon: position.lon)),
-                   let answer = try? await URLSession.shared.data(from: url),
+                   let answer = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 15)),
                    (answer.1 as? HTTPURLResponse)?.statusCode == 200,
                    let text = String(data: answer.0, encoding: .utf8) {
                     if let sky = Bridge.shared.weatherSky(text: text) {
@@ -510,11 +668,12 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
                 }
                 // No network for long: the rain limits go back to normal, quietly (the sky is unknown).
                 let didRead = read
+                let detector = rain
                 await MainActor.run {
                     guard self.running else { return }
                     if didRead {
                         self.lastWeatherMs = Self.nowMs()
-                    } else if Bridge.shared.rainForget(rain: rain, lastReportMs: self.lastWeatherMs, nowMs: Self.nowMs()), self.settings.raining {
+                    } else if Bridge.shared.rainForget(rain: detector, lastReportMs: self.lastWeatherMs, nowMs: Self.nowMs()), self.settings.raining {
                         self.settings.raining = false
                     }
                 }

@@ -748,7 +748,7 @@ fun DriveScreen(
         ) {
             // At home the settings button sits at the top right: the chips leave it room.
             Box(Modifier.padding(end = if (running) 0.dp else 56.dp)) { StatusRow(running && landed, gps, data, demo, snapshot) }
-            UpdateBanner(update, canInstall, onInstallUpdate)
+            UpdateBanner(update, canInstall, running, onInstallUpdate)
             CrashBanner(visible = !running && crashReport != null, onShareCrash)
             if (!landscape) {
                 Column(
@@ -841,7 +841,13 @@ private fun StatusRow(
     demo: Boolean,
     snapshot: DriveSnapshot?,
 ) {
-    val estimated = snapshot?.estimated == true
+    // No position at all (GPS lost, location off): said in place of the tunnel's estimate.
+    val outage by DriveState.gpsOutage.collectAsState()
+    // The last one kept, so the chip fades out with its own words.
+    var outageShown by remember { mutableStateOf(GpsOutage.LOST) }
+    LaunchedEffect(outage) { outage?.let { outageShown = it } }
+    val lost = running && !demo && outage != null
+    val estimated = snapshot?.estimated == true && !lost
     val gpsGood = (gps.accuracyM ?: 99.0) <= 15
     var showGps by remember { mutableStateOf(true) }
     LaunchedEffect(gpsGood, running) {
@@ -859,12 +865,15 @@ private fun StatusRow(
         AnimatedVisibility(visible = running && !demo && estimated, enter = ChipIn, exit = ChipOut) {
             Chip("Tunnel · position estimée", Orange)
         }
+        AnimatedVisibility(visible = lost, enter = ChipIn, exit = ChipOut) {
+            Chip((outage ?: outageShown).label, Orange)
+        }
         // Control itinerary: a movable radar may be anywhere along it.
         val zone = snapshot?.zone
-        AnimatedVisibility(visible = running && zone != null && !estimated, enter = ChipIn, exit = ChipOut) {
+        AnimatedVisibility(visible = running && zone != null && !estimated && !lost, enter = ChipIn, exit = ChipOut) {
             Chip("Itinéraire de contrôle · ${((zone?.remainingM ?: 0.0) / 1_000).roundToInt().coerceAtLeast(1)} km", Orange)
         }
-        AnimatedVisibility(visible = running && !demo && !estimated && zone == null && showGps, enter = ChipIn, exit = ChipOut) {
+        AnimatedVisibility(visible = running && !demo && !estimated && !lost && zone == null && showGps, enter = ChipIn, exit = ChipOut) {
             val text = when {
                 gps.accuracyM == null -> "Satellites ${gps.used}/${gps.visible} · recherche"
                 gpsGood -> "GPS ±${gps.accuracyM.roundToInt()} m · ${gps.used} sat."
@@ -908,13 +917,16 @@ private fun CrashBanner(visible: Boolean, onShare: () -> Unit) {
     }
 }
 
+/** [driving]: an update is never installed during a drive (Zenith restarts with it), it waits for the stop. */
 @Composable
-private fun UpdateBanner(update: UpdateState, canInstall: Boolean, onInstall: () -> Unit) {
+private fun UpdateBanner(update: UpdateState, canInstall: Boolean, driving: Boolean, onInstall: () -> Unit) {
     val text = when (update) {
         is UpdateState.Downloading -> "Téléchargement de la version ${update.version}… ${(update.progress * 100).roundToInt()} %"
-        is UpdateState.Ready ->
-            if (canInstall) "Version ${update.version} prête · toucher pour installer"
-            else "Version ${update.version} prête · toucher pour autoriser les mises à jour"
+        is UpdateState.Ready -> when {
+            !canInstall -> "Version ${update.version} prête · toucher pour autoriser les mises à jour"
+            driving -> "Version ${update.version} prête · installée à l'arrêt"
+            else -> "Version ${update.version} prête · toucher pour installer"
+        }
         is UpdateState.Installing -> "Installation de la version ${update.version}…"
         is UpdateState.NeedsConfirmation -> "Version ${update.version} · confirme l'installation"
         else -> null
@@ -926,7 +938,7 @@ private fun UpdateBanner(update: UpdateState, canInstall: Boolean, onInstall: ()
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                .tap(enabled = update is UpdateState.Ready, shape = RoundedCornerShape(12.dp), lift = 1.03f, onClick = onInstall)
+                .tap(enabled = update is UpdateState.Ready && !(driving && canInstall), shape = RoundedCornerShape(12.dp), lift = 1.03f, onClick = onInstall)
                 .glass(RoundedCornerShape(12.dp)).padding(12.dp),
         )
     }
@@ -1045,7 +1057,9 @@ private fun Dashboard(s: DriveSnapshot?, modifier: Modifier = Modifier, compact:
     val limit = s?.limitKmh
     // Straight from each GPS fix, ahead of the rest of the drive (the demo has only its snapshot).
     val live by DriveState.liveSpeed.collectAsState()
-    val speed = live ?: s?.speedKmh
+    // No position now (GPS lost, location off): no speed, as before the first fix, not the last one frozen.
+    val outage by DriveState.gpsOutage.collectAsState()
+    val speed = if (outage != null) null else live ?: s?.speedKmh
     // Short roll between two fixes: the number glides but keeps up with the car.
     val animatedSpeed by animateIntAsState(speed ?: 0, tween(250, easing = LinearOutSlowInEasing), label = "speed")
     val color by animateColorAsState(speedColor(speed, limit), label = "speedColor")

@@ -26,6 +26,15 @@ enum class DriveOrigin {
     MOTION,
 }
 
+/** Why a running drive has no position now ([zenith.core.GpsLoss]); the screen says it instead of a frozen speed. */
+enum class GpsOutage(val label: String) {
+    /** No fix for a while, and no tunnel estimate either. */
+    LOST("GPS perdu"),
+
+    /** The location was turned off on the phone. */
+    OFF("Localisation désactivée"),
+}
+
 /** Live state shared between [DriveService] and the UI. */
 object DriveState {
     private val _running = MutableStateFlow(false)
@@ -38,6 +47,7 @@ object DriveState {
     private val _origin = MutableStateFlow(DriveOrigin.HAND)
     private val _musicChoice = MutableStateFlow<Boolean?>(null)
     private val _liveSpeed = MutableStateFlow<Int?>(null)
+    private val _gpsOutage = MutableStateFlow<GpsOutage?>(null)
     private val _lastTrip = MutableStateFlow<TripSummary?>(null)
     @Volatile
     private var musicChoiceAtMs = 0L
@@ -60,6 +70,9 @@ object DriveState {
      * the big number shows. Null before the first usable fix, or in the demo (its snapshot has it).
      */
     val liveSpeed: StateFlow<Int?> = _liveSpeed
+
+    /** The position is missing during the drive (null while fixes come): no speed is shown then. */
+    val gpsOutage: StateFlow<GpsOutage?> = _gpsOutage
 
     /** The running drive is the hidden simulated one. */
     val demo: StateFlow<Boolean> = _demo
@@ -93,25 +106,33 @@ object DriveState {
         _origin.value = origin
         _musicChoice.value = null
         _liveSpeed.value = null
+        _gpsOutage.value = null
         trip = TripStats()
         _lastTrip.value = null
         _running.value = true
     }
 
+    /** Ignored once the drive is over: a step still finishing on the drive thread must not bring it back. */
     internal fun update(snapshot: DriveSnapshot) {
+        if (!_running.value) return
         _snapshot.value = snapshot
         trip.add(snapshot.timeMs, snapshot.position, snapshot.speedKmh, snapshot.events.count { it is AlertEvent.Passed })
         _musicChoice.update { Cockpit.keepChoice(it, snapshot.speedKmh, System.currentTimeMillis() - musicChoiceAtMs) }
-        _gps.update { it.copy(accuracyM = snapshot.gpsAccuracyM, lastFixMs = System.currentTimeMillis()) }
+        _gps.update { it.copy(accuracyM = snapshot.gpsAccuracyM) }
     }
 
     internal fun liveSpeed(kmh: Int?) {
         _liveSpeed.value = kmh
     }
 
+    internal fun gpsOutage(outage: GpsOutage?) {
+        _gpsOutage.value = outage
+    }
+
     internal fun satellites(used: Int, visible: Int) = _gps.update { it.copy(used = used, visible = visible) }
 
     internal fun nearby(radars: List<Radar>, zones: List<ControlZone>) {
+        if (!_running.value) return
         _nearbyRadars.value = radars
         _nearbyZones.value = zones
     }
@@ -125,6 +146,7 @@ object DriveState {
         _running.value = false
         _snapshot.value = null
         _liveSpeed.value = null
+        _gpsOutage.value = null
         _demo.value = false
         _origin.value = DriveOrigin.HAND
         _nearbyRadars.value = emptyList()

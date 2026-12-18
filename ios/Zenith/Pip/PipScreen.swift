@@ -32,6 +32,8 @@ struct PipScreen: View {
     var now: Date = Date()
     /** The weather over the map (SkyWatch); clear when the setting is off. */
     var weather: SkyLook = .clear
+    /** "GPS perdu" / "Localisation désactivée": no speed, and this in the radar's pill. */
+    var outage: String? = nil
 
     var body: some View {
         GeometryReader { geo in
@@ -45,7 +47,7 @@ struct PipScreen: View {
         let unit = min(size.width, size.height) / 100
         let alert = snapshot?.alerts.first
         let danger = alert?.overLimit == true
-        let speed = speedKmh ?? snapshot?.speedKmh
+        let speed = outage != nil ? nil : (speedKmh ?? snapshot?.speedKmh)
         let limit = snapshot?.limitKmh
         let share = Cockpit.music(speedKmh: snapshot?.speedKmh, choice: musicChoice, alerting: alert != nil || snapshot?.section != nil)
         let pose = snapshot.map { PipCamera.shared.pose($0, music: share, now: now) }
@@ -131,12 +133,26 @@ struct PipScreen: View {
         .frame(width: size.width, height: size.height)
     }
 
-    /** The radar being announced, else the next one on the road: a pill at the top, red while too fast for it. */
+    /**
+     * The radar being announced, else the next one on the road: a pill at the top, red while too fast
+     * for it. No position: why, in its place.
+     */
     @ViewBuilder
     private func nextRadar(unit: CGFloat, danger: Bool) -> some View {
         let alert = snapshot?.alerts.first
         let upcoming = snapshot?.upcoming
-        if let radar = alert?.radar ?? upcoming?.radar, let distance = alert?.distanceM ?? upcoming?.distanceM {
+        if let outage {
+            Text(outage)
+                .font(.system(size: unit * 9, weight: .bold))
+                .foregroundStyle(Color.white)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, unit * 5)
+                .padding(.vertical, unit * 3)
+                .background(Capsule().fill(PipPalette.pill))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, unit * 5)
+        } else if let radar = alert?.radar ?? upcoming?.radar, let distance = alert?.distanceM ?? upcoming?.distanceM {
             HStack(spacing: unit * 3) {
                 RadarBadge(kind: radar.kind, limitKmh: alert.map { $0.limitKmh } ?? upcoming?.limitKmh, size: unit * 14)
                 Text(Self.distanceText(distance))

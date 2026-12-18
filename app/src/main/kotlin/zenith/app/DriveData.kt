@@ -22,6 +22,7 @@ import zenith.core.RadarPack
 import zenith.core.RoadNetwork
 import zenith.core.RoadSegment
 import zenith.core.RoadTiles
+import zenith.core.TileCache
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -31,8 +32,7 @@ import java.util.zip.GZIPInputStream
 /** What the data layer has loaded, for the UI. */
 data class DataStatus(
     val radarCount: Int = 0,
-    /** Control itineraries (official map) in memory. */
-    val zoneCount: Int = 0,
+    /** When the CI built the radar list (the file's date if the list does not say): how old the radars are. */
     val radarsUpdatedMs: Long? = null,
     val tilesLoaded: Int = 0,
     val loading: Boolean = false,
@@ -60,6 +60,10 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
     private val manifestFile = File(dir, "manifest.json")
     /** Content version of the cached tiles (manifest "schema"). */
     private val schemaFile = File(tileDir, "schema")
+    /** Last use of each cached tile (TileCache): the file's date says when it was downloaded. */
+    private val tileUse = context.getSharedPreferences("tile_use", Context.MODE_PRIVATE)
+    /** Old tiles are cleared once per drive. */
+    private var tilesPurged = false
     private val tiles = ConcurrentHashMap<RoadTiles.Key, List<RoadSegment>>()
     private val pending = ConcurrentHashMap.newKeySet<RoadTiles.Key>()
     private val failedAtMs = ConcurrentHashMap<RoadTiles.Key, Long>()
@@ -149,7 +153,12 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
                         Log.w("Zenith", "data tile ${key.fileName}", it)
                         failed = "Données tuile ${key.fileName} indisponibles"
                     }.getOrNull()
-                    if (segments != null) tiles[key] = segments else failedAtMs[key] = System.currentTimeMillis()
+                    if (segments != null) {
+                        tiles[key] = segments
+                        if (file.exists()) touchTile(key.fileName)
+                    } else {
+                        failedAtMs[key] = System.currentTimeMillis()
+                    }
                     pending -= key
                 }
                 // Only the tiles within KEEP_M stay in memory: a whole ring of neighbours around Paris
@@ -158,8 +167,35 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
                 network = RoadNetwork(tiles.values.flatten().distinctBy { it.id })
                 // A tile that failed once and came back (network back) no longer shows an error.
                 _status.update { it.copy(tilesLoaded = tiles.size, loading = false, tileError = failed, roadsReady = settled(lastWanted)) }
+                if (!tilesPurged) {
+                    tilesPurged = true
+                    runCatching { purgeTiles() }.onFailure { Log.w("Zenith", "data tile purge", it) }
+                }
             }
         }
+    }
+
+    /** A cached tile is in use: its last use written, at most once a day. */
+    private fun touchTile(name: String) {
+        val now = System.currentTimeMillis()
+        val last = runCatching { tileUse.getLong(name, -1L) }.getOrDefault(-1L).takeIf { it >= 0 }
+        if (TileCache.touch(last, now)) tileUse.edit().putLong(name, now).apply()
+    }
+
+    /**
+     * Tiles not used for 90 days leave the phone (a head unit has little storage), never one around
+     * the car or in memory. Tile lock held.
+     */
+    private fun purgeTiles() {
+        val files = tileDir.listFiles { f -> f.name.endsWith(".json.gz") } ?: return
+        val record = tileUse.all.mapNotNull { (name, ms) -> (ms as? Long)?.let { name to it } }.toMap()
+        val wanted = (lastWanted + tiles.keys).mapTo(HashSet()) { it.fileName }
+        val plan = TileCache.plan(files.map { it.name }, record, System.currentTimeMillis(), wanted)
+        plan.stale.forEach { File(tileDir, it).delete() }
+        if (plan.lastUsed == record) return
+        val edit = tileUse.edit().clear()
+        plan.lastUsed.forEach { (name, ms) -> edit.putLong(name, ms) }
+        edit.apply()
     }
 
     /** Each tile is loaded, or failed and waits for its retry (offline): nothing more to wait for. */
@@ -189,9 +225,14 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
     }
 
     private fun publishRadars() {
-        val pack = runCatching { RadarPack.parseAll(radarFile.readText()) }.onFailure { fail("radars", it) }.getOrNull() ?: return
+        val pack = runCatching { RadarPack.parseAll(radarFile.readText()) }.onFailure {
+            fail("radars", it)
+            // A damaged cached list would look fresh for up to 4 h: gone, it is fetched again at once.
+            radarFile.delete()
+        }.getOrNull() ?: return
         france = pack
-        _status.update { it.copy(radarsUpdatedMs = radarFile.lastModified(), radarError = null) }
+        // How old the radars are, not when the file came: a broken data chain shows an orange dot.
+        _status.update { it.copy(radarsUpdatedMs = pack.generatedMs ?: radarFile.lastModified(), radarError = null) }
         deliver()
     }
 
@@ -199,8 +240,8 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
     private fun deliver() {
         val home = france ?: return
         val away = abroad
-        val pack = if (away == null) home else RadarData(home.radars + away.radars, home.zones)
-        _status.update { it.copy(radarCount = pack.radars.size, zoneCount = pack.zones.size) }
+        val pack = if (away == null) home else RadarData(home.radars + away.radars, home.zones, home.generatedMs)
+        _status.update { it.copy(radarCount = pack.radars.size) }
         onRadars?.invoke(pack)
     }
 

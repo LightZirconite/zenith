@@ -36,8 +36,10 @@ struct RadarInfo: Identifiable, Equatable, Hashable {
     /** "Radar fixe", "Radar tronçon"… */
     let label: String
     let limitKmh: Int?
-    /** Traffic heading it measures; nil both ways. */
+    /** Measured traffic heading; nil when unknown. */
     let directionDeg: Double?
+    /** False: nothing says which way it measures (both ways alerted). */
+    let senseKnown: Bool
     /** False: red light or level crossing (no limit, no "too fast"). */
     let measuresSpeed: Bool
     let mobile: Bool
@@ -223,6 +225,7 @@ extension RadarInfo {
             label: r.label,
             limitKmh: optInt(r.limitKmh),
             directionDeg: optDouble(r.directionDeg),
+            senseKnown: r.senseKnown,
             measuresSpeed: r.measuresSpeed,
             mobile: r.mobile,
             reportedAt: r.reportedAtMs >= 0 ? Date(timeIntervalSince1970: Double(r.reportedAtMs) / 1000) : nil

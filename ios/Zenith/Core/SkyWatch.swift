@@ -85,10 +85,13 @@ final class SkyWatch {
         Task { [weak self] in
             defer { Task { @MainActor in self?.reading = false } }
             guard let answer = try? await URLSession.shared.data(from: url),
-                  (answer.1 as? HTTPURLResponse)?.statusCode == 200,
-                  let text = String(data: answer.0, encoding: .utf8),
-                  let sky = Bridge.shared.weatherSky(text: text) else {
+                  (answer.1 as? HTTPURLResponse)?.statusCode == 200 else {
                 await MainActor.run { self?.status = "Relevé impossible (réseau)" }
+                return
+            }
+            // An answer that came but cannot be read is not the network's fault (as on Android).
+            guard let text = String(data: answer.0, encoding: .utf8), let sky = Bridge.shared.weatherSky(text: text) else {
+                await MainActor.run { self?.status = "Réponse météo illisible" }
                 return
             }
             await MainActor.run {

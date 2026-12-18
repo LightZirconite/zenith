@@ -242,7 +242,7 @@ private fun cornerSafeTop(screen: Dp, w: Dp, r: Dp, corner: Dp): Dp {
 private fun detail(a: ActiveAlert, s: DriveSnapshot?): String? = when {
     a.ageMs != null -> "signalé il y a ${(a.ageMs!! / 60_000).coerceAtLeast(1)} min"
     s?.road?.segment?.name != null -> "sur ${s.road!!.segment.name}"
-    a.radar.directionDeg == null -> "sens non vérifié"
+    !a.radar.senseKnown -> "sens non vérifié"
     else -> null
 }
 

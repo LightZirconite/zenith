@@ -100,14 +100,24 @@ data class Permissions(
         overlayAvailable && autoStart && ((motionAvailable && motionWanted) || CarLink.supported)
 
     /**
-     * Required permissions still missing; the motion start counts only when wanted and possible
+     * A drive may start by itself: riding (activity and location "all the time"), or a paired car
+     * connecting ([carStart]: location "all the time", or Android gives that drive no GPS).
+     */
+    fun autoStepShown(motionWanted: Boolean, carStart: Boolean): Boolean = (motionAvailable && motionWanted) || carStart
+
+    /** What the automatic start needs is granted (nothing when it is not wanted). */
+    fun autoStepDone(motionWanted: Boolean, carStart: Boolean): Boolean =
+        (!(motionAvailable && motionWanted) || motion) && (!carStart || backgroundLocation)
+
+    /**
+     * Required permissions still missing; the automatic start counts only when wanted and possible
      * here. The notification access is not among them: a Spotify account can stand in for it, and
      * [MusicInvite] asks for one or the other.
      */
-    fun missing(motionWanted: Boolean, autoStart: Boolean = true): Int =
+    fun missing(motionWanted: Boolean, autoStart: Boolean = true, carStart: Boolean = false): Int =
         listOf(
             location, notifications, installs, battery,
-            !(motionAvailable && motionWanted) || motion,
+            autoStepDone(motionWanted, carStart),
             !overlayNeeded(motionWanted, autoStart) || overlay,
         ).count { !it }
 
@@ -198,7 +208,11 @@ fun Onboarding(
     motionWanted: Boolean = true,
     /** Automatic start switched on: the small-window permission only serves it. */
     autoStart: Boolean = true,
+    /** A paired car may start a drive by itself: the location "all the time" is needed. */
+    carStart: Boolean = false,
     onMotion: () -> Unit = {},
+    /** Asks the location "all the time" alone (the car start needs no activity recognition). */
+    onBackgroundLocation: () -> Unit = {},
     onMedia: () -> Unit = {},
     onOverlay: () -> Unit = {},
     /** Where the notification access stands on Android 13+: 0 activate, 1 unlock (blocked), 2 activate again. */
@@ -211,10 +225,11 @@ fun Onboarding(
     samsungSleepDone: Boolean = false,
     onSamsungSleep: () -> Unit = {},
 ) {
-    val missing = permissions.missing(motionWanted, autoStart)
+    val missing = permissions.missing(motionWanted, autoStart, carStart)
     val showMotion = permissions.motionAvailable && motionWanted
+    val showAuto = permissions.autoStepShown(motionWanted, carStart)
     val showOverlay = permissions.overlayNeeded(motionWanted, autoStart)
-    val total = 4 + (if (showMotion) 1 else 0) + (if (showOverlay) 1 else 0)
+    val total = 4 + (if (showAuto) 1 else 0) + (if (showOverlay) 1 else 0)
     LargeTitlePage(
         title = if (returning) "Autorisations" else "Bienvenue",
         bottom = { GoButton(missing, onClick = if (missing == 0) onDone else onNext) },
@@ -277,19 +292,23 @@ fun Onboarding(
                 modifier = Modifier.cascade(order++),
             )
         }
-        if (showMotion) {
+        if (showAuto) {
+            // Riding, or only a paired car: the car needs the location "all the time" alone.
             Step(
-                title = "Démarrage en roulant",
+                title = if (showMotion) "Démarrage en roulant" else "Démarrage avec la voiture",
                 text = when {
-                    !permissions.activity ->
+                    showMotion && !permissions.activity ->
                         "Zenith démarre seul dès que le téléphone sent que tu roules en voiture, même fermé, presque sans batterie. " +
                             "D'abord « Activité physique », puis la position « Toujours autoriser »."
-                    !permissions.backgroundLocation ->
+                    !permissions.backgroundLocation && showMotion ->
                         "Encore la position « Toujours autoriser » : sans elle, Android coupe le GPS d'une conduite démarrée seule."
-                    else -> "Zenith démarre seul quand tu roules en voiture et s'arrête une fois garé."
+                    !permissions.backgroundLocation ->
+                        "La position « Toujours autoriser » : sans elle, Android coupe le GPS d'une conduite démarrée seule."
+                    showMotion -> "Zenith démarre seul quand tu roules en voiture et s'arrête une fois garé."
+                    else -> "Zenith démarre seul quand ta voiture se connecte et s'arrête avec elle."
                 },
-                granted = permissions.motion,
-                onClick = onMotion,
+                granted = permissions.autoStepDone(motionWanted, carStart),
+                onClick = if (showMotion) onMotion else onBackgroundLocation,
                 modifier = Modifier.cascade(order++),
             )
         }

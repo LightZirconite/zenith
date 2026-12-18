@@ -23,6 +23,8 @@ class CoreRadar(
     val label: String,
     val limitKmh: Int,
     val directionDeg: Double,
+    /** False: nothing says which way it measures (both ways alerted). */
+    val senseKnown: Boolean,
     val measuresSpeed: Boolean,
     val mobile: Boolean,
     val reportedAtMs: Long,
@@ -36,6 +38,7 @@ class CoreRadar(
             label = r.type.label,
             limitKmh = r.limitKmh ?: -1,
             directionDeg = r.directionDeg ?: -1.0,
+            senseKnown = r.senseKnown,
             measuresSpeed = r.type.measuresSpeed,
             mobile = r.type.mobile,
             reportedAtMs = r.reportedAtMs ?: -1,

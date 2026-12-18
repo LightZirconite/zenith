@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /** What started the running drive. */
-enum DriveOrigin {
+enum DriveOrigin: String {
     /** The Start button. */
     case hand
     /** The hidden simulated drive. */
@@ -11,6 +11,16 @@ enum DriveOrigin {
     case motion
     /** The car connected (Shortcuts automation "Voiture connectée"): it ends with the car. */
     case car
+}
+
+/** Why a running drive has no position now (core GpsLoss): the screens say it instead of a frozen speed. */
+enum GpsOutage {
+    /** No fix for a while, and no tunnel estimate either. */
+    case lost
+    /** Location turned off on the iPhone, or Zenith's permission taken back. */
+    case off
+
+    var label: String { self == .off ? "Localisation désactivée" : "GPS perdu" }
 }
 
 /** A road around the car, for the small window's map. */
@@ -79,6 +89,8 @@ final class DriveModel {
     private(set) var nearbyRoads: [RoadLine] = []
     /** Speed straight from each fix, before the road horizon: the big number. Nil in the demo. */
     private(set) var liveSpeed: Int?
+    /** The position is missing during the drive (nil while fixes come): no speed is shown then. */
+    private(set) var gpsOutage: GpsOutage?
     private(set) var demo = false
     private(set) var origin: DriveOrigin = .hand
     /**
@@ -92,8 +104,8 @@ final class DriveModel {
     /** The last drive, kept after it stopped (nil when too short to tell). */
     private(set) var lastTrip: TripRecap?
 
-    /** Speed shown in big: the live one, else the snapshot's (demo, tunnel). */
-    var shownSpeed: Int? { liveSpeed ?? snapshot?.speedKmh }
+    /** Speed shown in big: the live one, else the snapshot's (demo, tunnel); none while the position is missing. */
+    var shownSpeed: Int? { gpsOutage != nil ? nil : (liveSpeed ?? snapshot?.speedKmh) }
 
     /** Countdown of [alert], 0 at first sight to 1 on the radar. */
     func progress(_ alert: AlertInfo) -> Double {
@@ -115,6 +127,7 @@ final class DriveModel {
         self.origin = origin
         musicChoice = nil
         liveSpeed = nil
+        gpsOutage = nil
         firstSight = nil
         lastTrip = nil
         running = true
@@ -140,6 +153,10 @@ final class DriveModel {
 
     func setLiveSpeed(_ kmh: Int?) {
         if liveSpeed != kmh { liveSpeed = kmh }
+    }
+
+    func setGpsOutage(_ outage: GpsOutage?) {
+        if gpsOutage != outage { gpsOutage = outage }
     }
 
     func setSatellites(used: Int, visible: Int) {
@@ -168,6 +185,7 @@ final class DriveModel {
         running = false
         snapshot = nil
         liveSpeed = nil
+        gpsOutage = nil
         demo = false
         origin = .hand
         nearbyRadars = []

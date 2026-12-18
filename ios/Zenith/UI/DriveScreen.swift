@@ -1273,14 +1273,17 @@ extension DriveScreen {
         @State private var showGps = true
 
         var body: some View {
-            let estimated = snapshot?.estimated == true
+            // No position at all (GPS lost, location off): said in place of the tunnel's estimate.
+            let outage = DriveModel.shared.gpsOutage
+            let lostChip = running && !demo && outage != nil
+            let estimated = snapshot?.estimated == true && !lostChip
             let gpsGood = (gps.accuracyM ?? 99) <= 15
             // Control itinerary: a movable radar may be anywhere along it.
             let zone = snapshot?.zone
             let demoChip = running && demo
             let tunnelChip = running && !demo && estimated
-            let zoneChip = running && zone != nil && !estimated
-            let gpsChip = running && !demo && !estimated && zone == nil && showGps
+            let zoneChip = running && zone != nil && !estimated && !lostChip
+            let gpsChip = running && !demo && !estimated && !lostChip && zone == nil && showGps
             let dataChip = data.loading || data.error != nil
             HStack(spacing: 6) {
                 if demoChip {
@@ -1288,6 +1291,9 @@ extension DriveScreen {
                 }
                 if tunnelChip {
                     Chip(text: "Tunnel · position estimée", dot: Ink.orange).transition(Moves.chip)
+                }
+                if lostChip, let outage {
+                    Chip(text: outage.label, dot: Ink.orange).transition(Moves.chip)
                 }
                 if zoneChip {
                     let km = max(1, Int(((zone?.remainingM ?? 0) / 1_000).rounded()))
@@ -1303,7 +1309,7 @@ extension DriveScreen {
                 }
             }
             .frame(height: 32)
-            .animation(Moves.spring(0.6, 1_500), value: [demoChip, tunnelChip, zoneChip, gpsChip, dataChip])
+            .animation(Moves.spring(0.6, 1_500), value: [demoChip, tunnelChip, lostChip, zoneChip, gpsChip, dataChip])
             .task(id: [gpsGood, running]) {
                 if gpsGood {
                     if await DriveScreen.pause(3_000) { showGps = false }

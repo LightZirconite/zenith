@@ -19,6 +19,11 @@ final class AudioFocus {
     private var pausers = 0
     private var held = Held.none
     private var duckedAt = Date.distantPast
+    /**
+     * Spotify on another device was asked to go down: it comes back once Zenith's sounds are done,
+     * whatever became of the session (a call or Siri may have taken it meanwhile), as on Android.
+     */
+    private var remoteDucked = false
     private var abandon: DispatchWorkItem?
     private var toPause: DispatchWorkItem?
     private var toDuck: DispatchWorkItem?
@@ -36,9 +41,10 @@ final class AudioFocus {
     func acquire(pause: Bool = false) {
         holders += 1
         cancel(&abandon)
-        if held == .none {
-            activate(.duck)
+        if held == .none { activate(.duck) }
+        if !remoteDucked {
             // Spotify playing on the car or a speaker: lowered there too.
+            remoteDucked = true
             SpotifyRemoteDuck.duck()
         }
         guard pause else { return }
@@ -118,11 +124,17 @@ final class AudioFocus {
         let center = NotificationCenter.default
         center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             let began = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
-            if began { self?.held = .none }
+            if began { self?.sessionLost() }
         }
         center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.held = .none
+            self?.sessionLost()
         }
+    }
+
+    /** The session went away: no longer held; Spotify on the car back up unless a sound still holds it. */
+    private func sessionLost() {
+        held = .none
+        if holders == 0 { restoreRemote() }
     }
 
     /** End of a drive: everything given back now. */
@@ -177,7 +189,12 @@ final class AudioFocus {
     }
 
     private func releaseNow(tries: Int) {
-        guard holders == 0, held != .none else { return }
+        guard holders == 0 else { return }
+        guard held != .none else {
+            // The session was taken meanwhile (a call, Siri) or never given: Spotify on the car comes back all the same.
+            restoreRemote()
+            return
+        }
         // Stop ducking at once (the music rises while our last sounds ring out)…
         if held == .duck { try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers]) }
         // …and hand the session back once none of them sounds: on iOS that would cut them dead.
@@ -188,16 +205,22 @@ final class AudioFocus {
         do {
             try session.setActive(false, options: .notifyOthersOnDeactivation)
             held = .none
-            SpotifyRemoteDuck.restore()
+            restoreRemote()
         } catch {
             // Something else still holds the output (a video): tried again in a moment.
             if tries < 130 {
                 abandon = schedule(after: 0.4) { [weak self] in self?.releaseNow(tries: tries + 1) }
             } else {
                 held = .none
-                SpotifyRemoteDuck.restore()
+                restoreRemote()
             }
         }
+    }
+
+    private func restoreRemote() {
+        guard remoteDucked else { return }
+        remoteDucked = false
+        SpotifyRemoteDuck.restore()
     }
 
     private func schedule(after seconds: Double, _ block: @escaping () -> Void) -> DispatchWorkItem {

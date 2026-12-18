@@ -66,10 +66,6 @@ object SpotifyPlayer {
     var liked: Boolean? = null
         private set
 
-    /** Last read that found it playing (elapsedRealtime). */
-    var lastPlayingAtMs = 0L
-        private set
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var loop: Job? = null
     private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -259,7 +255,6 @@ object SpotifyPlayer {
     }
 
     private fun set(new: Track?) {
-        if (new?.playing == true) lastPlayingAtMs = SystemClock.elapsedRealtime()
         val old = track
         if (new == old) return
         track = new

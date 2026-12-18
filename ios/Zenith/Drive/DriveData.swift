@@ -5,8 +5,8 @@ import ZenithCore
  * Offline data built by the CI and published on the GitHub "data" release, as on Android:
  * radars.json (whole France) and 0.5° road tiles with speed limits, downloaded around the car and
  * cached on the phone, so alerts keep working without network. Loading runs on its own queue; the
- * road network is read by the drive queue under a lock. The radar lists download on a queue of
- * their own, as Android does in parallel: the road tiles never wait behind them.
+ * road network is read by the drive queue under a lock. The radar lists download, load and go to
+ * the drive on a queue of their own, as Android does in parallel: neither ever waits for the other.
  */
 final class DriveData {
     private static let base = "https://github.com/LightZirconite/zenith/releases/download/data"
@@ -21,10 +21,14 @@ final class DriveData {
     /** How often a fresh radars.json is looked at again during a drive. */
     private static let radarsCheck: TimeInterval = 600
 
+    private static let tileUseKey = "tile_use"
+
     private let queue = DispatchQueue(label: "zenith-data")
-    /** Downloads of the radar lists (no state of this class is touched there). */
+    /** The radar lists: downloaded, read and delivered there, never behind a road tile download. */
     private let fetch = DispatchQueue(label: "zenith-data-radars")
     private let lock = NSLock()
+    /** The status, changed from both queues. */
+    private let statusLock = NSLock()
     private let dir: URL
     private let tileDir: URL
     private let radarFile: URL
@@ -40,11 +44,17 @@ final class DriveData {
     private var failedAt: [String: Date] = [:]
     private var lastWanted: [String] = []
     private var availableTiles: [String: Int64?]?
-    private var status = DataStatus()
+    private var abroadAsked = false
+    /** Old tiles are cleared once per drive. */
+    private var tilesPurged = false
+
+    // Radar queue only.
     private var onRadars: ((RadarData) -> Void)?
     private var france: RadarData?
     private var abroad: RadarData?
-    private var abroadAsked = false
+
+    // Under statusLock.
+    private var status = DataStatus()
 
     private var _network: RoadNetwork?
     /** Current road network around the car (any thread). */
@@ -81,7 +91,7 @@ final class DriveData {
      * without network gets its radars as soon as the network is there).
      */
     func loadRadars(_ onLoaded: @escaping (RadarData) -> Void) {
-        queue.async { [self] in
+        fetch.async { [self] in
             onRadars = onLoaded
             if FileManager.default.fileExists(atPath: radarFile.path) { publishRadars() }
         }
@@ -95,14 +105,11 @@ final class DriveData {
             var wait = Self.radarsCheck
             let exists = FileManager.default.fileExists(atPath: radarFile.path)
             if !exists || age(radarFile) > Self.radarsMaxAge {
-                let ok = download("radars.json", to: radarFile, valid: Self.isRadarList)
-                queue.async {
-                    if ok {
-                        self.publishRadars()
-                    } else if !exists {
-                        // With a cached list the drive goes on with it: nothing to warn about.
-                        self.change { $0.radarError = "Données radars indisponibles" }
-                    }
+                if download("radars.json", to: radarFile, valid: Self.isRadarList) {
+                    publishRadars()
+                } else if !exists {
+                    // With a cached list the drive goes on with it: nothing to warn about.
+                    change { $0.radarError = "Données radars indisponibles" }
                 }
                 wait = Self.retry
             }
@@ -136,7 +143,7 @@ final class DriveData {
             }
             if missing.isEmpty {
                 let ready = settled(names)
-                if status.roadsReady != ready { change { $0.roadsReady = ready } }
+                if currentStatus.roadsReady != ready { change { $0.roadsReady = ready } }
                 return
             }
             change { $0.roadsReady = false; $0.loading = true }
@@ -149,6 +156,7 @@ final class DriveData {
                 if let segments = loadTile(name, file: file, available: available) {
                     tiles[name] = segments
                     failedAt[name] = nil
+                    if FileManager.default.fileExists(atPath: file.path) { touchTile(name) }
                 } else {
                     failedAt[name] = Date()
                     failed = "Données tuile \(name) indisponibles"
@@ -174,7 +182,46 @@ final class DriveData {
             // A tile that failed once and came back (network back) no longer shows an error.
             change { $0.tilesLoaded = count; $0.loading = false; $0.tileError = failed; $0.roadsReady = ready }
             CrashGuard.shared.note(tiles: count)
+            if !tilesPurged {
+                tilesPurged = true
+                purgeTiles()
+            }
         }
+    }
+
+    /** A cached tile is in use: its last use written, at most once a day (data queue). */
+    private func touchTile(_ name: String) {
+        var use = Self.tileUse()
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        guard Bridge.shared.tileTouch(lastUsedMs: use[name] ?? -1, nowMs: now) else { return }
+        use[name] = now
+        UserDefaults.standard.set(use, forKey: Self.tileUseKey)
+    }
+
+    /**
+     * Tiles not used for 90 days leave the phone, never one around the car or in memory (data
+     * queue). Their last use is kept apart: the file's date says when it was downloaded.
+     */
+    private func purgeTiles() {
+        let files = (try? FileManager.default.contentsOfDirectory(at: tileDir, includingPropertiesForKeys: nil)) ?? []
+        let cached = files.map(\.lastPathComponent).filter { $0.hasSuffix(".json.gz") }
+        let use = Self.tileUse()
+        let names = Array(use.keys)
+        guard let plan = Bridge.shared.tileCachePlan(
+            cached: cached,
+            recordNames: names,
+            recordMs: names.map { KotlinLong(value: use[$0] ?? -1) },
+            nowMs: Int64(Date().timeIntervalSince1970 * 1000),
+            wanted: Array(Set(lastWanted).union(tiles.keys))
+        ) else { return }
+        for name in plan.stale { try? FileManager.default.removeItem(at: tileDir.appendingPathComponent(name)) }
+        let kept = plan.lastUsed.mapValues { $0.int64Value }
+        if kept != use { UserDefaults.standard.set(kept, forKey: Self.tileUseKey) }
+    }
+
+    /** Last use of each cached tile (epoch ms). */
+    private static func tileUse() -> [String: Int64] {
+        (UserDefaults.standard.dictionary(forKey: tileUseKey) ?? [:]).compactMapValues { ($0 as? NSNumber)?.int64Value }
     }
 
     /** One tile: cached, refreshed when the manifest gives another size, parsed; nil on failure. */
@@ -229,21 +276,32 @@ final class DriveData {
         try? String(schema).write(to: schemaFile, atomically: true, encoding: .utf8)
     }
 
+    /** The cached radars.json to the drive (radar queue). */
     private func publishRadars() {
-        guard let text = try? String(contentsOf: radarFile, encoding: .utf8), let pack = Bridge.shared.radarData(text: text) else {
+        // A file iOS does not let us read now (locked phone just after a restart) stays.
+        guard let raw = try? Data(contentsOf: radarFile) else {
             change { $0.radarError = "Données radars indisponibles" }
             return
         }
+        guard let text = String(data: raw, encoding: .utf8), let pack = Bridge.shared.radarData(text: text) else {
+            // A damaged cached list would look fresh for up to 4 h: gone, it is fetched again at once.
+            try? FileManager.default.removeItem(at: radarFile)
+            change { $0.radarError = "Données radars indisponibles" }
+            return
+        }
+        // How old the radars are, not when the file came: a broken data chain shows an orange dot.
+        let generated = Bridge.shared.radarsGeneratedMs(data: pack)
         let modified = (try? FileManager.default.attributesOfItem(atPath: radarFile.path)[.modificationDate] as? Date) ?? nil
+        let updated = generated >= 0 ? Date(timeIntervalSince1970: Double(generated) / 1000) : modified
         france = pack
         change {
-            $0.radarsUpdated = modified
+            $0.radarsUpdated = updated
             $0.radarError = nil
         }
         deliver()
     }
 
-    /** France's radars, with those abroad once loaded, to the drive (data queue). */
+    /** France's radars, with those abroad once loaded, to the drive (radar queue). */
     private func deliver() {
         guard let home = france else { return }
         let pack = abroad.map { Bridge.shared.withAbroad(home: home, abroad: $0) } ?? home
@@ -273,16 +331,23 @@ final class DriveData {
                 fetch.asyncAfter(deadline: .now() + Self.retry) { [weak self] in self?.fetchAbroad() }
                 return
             }
-            queue.async {
-                self.abroad = pack
-                self.deliver()
-            }
+            abroad = pack
+            deliver()
         }
     }
 
+    private var currentStatus: DataStatus {
+        statusLock.lock()
+        defer { statusLock.unlock() }
+        return status
+    }
+
     private func change(_ edit: (inout DataStatus) -> Void) {
+        statusLock.lock()
+        defer { statusLock.unlock() }
         edit(&status)
         let s = status
+        // Sent under the lock: the main thread gets the changes of both queues in order.
         DispatchQueue.main.async { [weak self] in self?.onStatus?(s) }
     }
 

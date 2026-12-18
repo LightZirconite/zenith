@@ -371,7 +371,7 @@ extension DriveScreen {
         private func detail(_ alert: AlertInfo) -> String? {
             if let age = alert.ageMs { return "signalé il y a \(max(1, age / 60_000)) min" }
             if let road = snapshot?.roadName, !road.isEmpty { return "sur \(road)" }
-            if alert.radar.directionDeg == nil { return "sens non vérifié" }
+            if !alert.radar.senseKnown { return "sens non vérifié" }
             return nil
         }
 

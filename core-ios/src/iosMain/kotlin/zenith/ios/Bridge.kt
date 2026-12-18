@@ -14,6 +14,7 @@ import zenith.core.DriveVolume
 import zenith.core.DriverProfile
 import zenith.core.DrivingSession
 import zenith.core.GpsFix
+import zenith.core.GpsLoss
 import zenith.core.Glide
 import zenith.core.Gpx
 import zenith.core.HttpAnswer
@@ -40,7 +41,9 @@ import zenith.core.Weather
 import zenith.core.Island
 import zenith.core.Gauge
 import zenith.core.Daylight
+import zenith.core.TileCache
 import zenith.core.TripStats
+import zenith.core.VehicleExit
 
 /**
  * Entry points for the Swift app. A Kotlin exception reaching Swift aborts the app, so every call
@@ -101,11 +104,13 @@ object Bridge {
     fun radarData(text: String): RadarData? = runCatching { RadarPack.parseAll(text) }.getOrNull()
 
     /** France's radars and zones with the radars abroad (radars_abroad.json, no zones). */
-    fun withAbroad(home: RadarData, abroad: RadarData): RadarData = RadarData(home.radars + abroad.radars, home.zones)
+    fun withAbroad(home: RadarData, abroad: RadarData): RadarData =
+        RadarData(home.radars + abroad.radars, home.zones, home.generatedMs)
 
     fun radarCount(data: RadarData): Int = data.radars.size
 
-    fun zoneCount(data: RadarData): Int = data.zones.size
+    /** When the pipeline built this list (epoch ms); -1 when the file does not say. */
+    fun radarsGeneratedMs(data: RadarData): Long = data.generatedMs ?: -1
 
     fun radarIndex(data: RadarData): RadarIndex = RadarIndex(data.radars)
 
@@ -147,6 +152,16 @@ object Bridge {
 
     fun tileFileName(i: Int, j: Int): String = RoadTiles.Key(i, j).fileName
 
+    /**
+     * Cached tiles to delete and the last-use record to keep (see TileCache); the record comes as
+     * [recordNames] and [recordMs], one time per name. Nil on an error: nothing is deleted.
+     */
+    fun tileCachePlan(cached: List<String>, recordNames: List<String>, recordMs: List<Long>, nowMs: Long, wanted: List<String>): TileCache.Plan? =
+        runCatching { TileCache.plan(cached, recordNames.zip(recordMs).toMap(), nowMs, wanted.toSet()) }.getOrNull()
+
+    /** A tile is used now: true when its last use must be written ([lastUsedMs] -1: none yet). */
+    fun tileTouch(lastUsedMs: Long, nowMs: Long): Boolean = TileCache.touch(lastUsedMs.takeIf { it >= 0 }, nowMs)
+
     // ---- Demo ----
 
     fun demo(tileText: String): DemoScenario? = runCatching { DemoDrive.scenario(tileText) }.getOrNull()
@@ -170,6 +185,20 @@ object Bridge {
         runCatching { p.onFix(timeMs, LatLon(lat, lon), speedKmh.takeIf { it >= 0 }, roadClass, charging) }.getOrDefault(false)
 
     fun parkOnSilence(p: ParkDetector, nowMs: Long): Boolean = runCatching { p.onSilence(nowMs) }.getOrDefault(false)
+
+    /** The phone left the vehicle: see VehicleExit. One per drive. */
+    fun vehicleExit() = VehicleExit()
+
+    /** The exit event; true: the drive ends now. [speedKmh] -1 unknown. */
+    fun vehicleLeft(v: VehicleExit, nowMs: Long, speedKmh: Int, roadClass: String?): Boolean =
+        v.left(nowMs, speedKmh.takeIf { it >= 0 }, roadClass)
+
+    /** A fix after an exit; true: the drive ends now. [speedKmh] -1 unknown. */
+    fun vehicleExitOnFix(v: VehicleExit, nowMs: Long, speedKmh: Int, roadClass: String?): Boolean =
+        v.onFix(nowMs, speedKmh.takeIf { it >= 0 }, roadClass)
+
+    /** No fix for [silenceMs] and no estimated position: the screen says "GPS perdu" (see GpsLoss). */
+    fun gpsLost(silenceMs: Long, coasting: Boolean): Boolean = GpsLoss.lost(silenceMs, coasting)
 
     /** The drive [p] ended is a false start: it ends whatever the "automatic stop" setting says. */
     fun parkFalseStart(p: ParkDetector): Boolean = p.falseStart

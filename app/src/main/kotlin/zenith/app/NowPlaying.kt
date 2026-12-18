@@ -107,7 +107,8 @@ object NowPlaying {
         following = true
         SpotifyAuth.init(context)
         SpotifyPlayer.start()
-        startSessions(context)
+        // The manager kept here holds the context it came from: never the activity's (leaked).
+        startSessions(context.applicationContext)
     }
 
     /** The media sessions, only with the notification access. */

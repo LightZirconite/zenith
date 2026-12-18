@@ -31,6 +31,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return true
     }
 
+    /**
+     * Swiped away during a drive: the drive ends properly (GPX, volume put back, music given back)
+     * and the Live Activity goes from the lock screen instead of staying frozen. iOS gives a few
+     * seconds at most: the Live Activity is waited for one.
+     */
+    func applicationWillTerminate(_ application: UIApplication) {
+        if DriveEngine.shared.running { DriveEngine.shared.stop() } else { LiveActivityManager.shared.end() }
+        AudioFocus.shared.shutdown()
+        LiveActivityManager.shared.waitForEnd(seconds: 1)
+    }
+
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .sound]
     }

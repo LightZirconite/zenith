@@ -116,9 +116,11 @@ class MainActivity : ComponentActivity() {
             val permissions = remember(resumeCount, permissionResults) { Permissions.read(context) }
             var onboarded by remember { mutableStateOf(prefs.getBoolean(KEY_ONBOARDED, false)) }
             var samsungSleepDone by remember { mutableStateOf(prefs.getBoolean(KEY_SAMSUNG_SLEEP, false)) }
+            // A paired car may start a drive by itself: like the motion start, it needs the location "all the time".
+            val carStart = settings.autoStart && CarLink.supported && settings.cars.isNotEmpty()
             // Every permission is required (the music's notification access aside): the welcome screen
             // comes back whenever one is missing, a new one or one taken back (never during a drive).
-            val showWelcome = !running && (!onboarded || permissions.missing(settings.motionWanted, settings.autoStart) > 0)
+            val showWelcome = !running && (!onboarded || permissions.missing(settings.motionWanted, settings.autoStart, carStart) > 0)
             // "Car connected · tap to start" notification.
             LaunchedEffect(startNow, permissions.location) {
                 if (startNow && permissions.location) {
@@ -144,6 +146,14 @@ class MainActivity : ComponentActivity() {
                     !permissions.backgroundLocation && Build.VERSION.SDK_INT >= 29 ->
                         requestOrSettings(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), { launcher.launch(it) }, details)
                     else -> Unit
+                }
+            }
+            // The car start: the location "all the time" alone (Android 11+ answers with its settings page).
+            val onBackgroundLocation = {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    requestOrSettings(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), { launcher.launch(it) }) {
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                    }
                 }
             }
             LaunchedEffect(chainBackground, permissions) {
@@ -183,6 +193,7 @@ class MainActivity : ComponentActivity() {
                     !permissions.battery -> openSettings(Permissions.batteryIntent(context))
                     !permissions.installs -> openSettings(Permissions.installsIntent(context))
                     permissions.motionAvailable && settings.motionWanted && !permissions.motion -> onMotion()
+                    carStart && !permissions.backgroundLocation -> onBackgroundLocation()
                     permissions.overlayNeeded(settings.motionWanted, settings.autoStart) && !permissions.overlay -> openSettings(Permissions.overlayIntent(context))
                     else -> Unit
                 }
@@ -213,7 +224,7 @@ class MainActivity : ComponentActivity() {
             // Music bar: picks up a notification access granted during the drive.
             LaunchedEffect(resumeCount, running) { if (running) NowPlaying.start(context) }
             // Parked: install as soon as the update is downloaded (silent once Zenith installed itself once).
-            // Driving: the banner waits for a tap.
+            // Driving: it waits for the stop (installing restarts Zenith, the drive would end).
             LaunchedEffect(update, running, permissions.installs) {
                 if (update is UpdateState.Ready && !running && permissions.installs) Updater.install(context)
             }
@@ -295,6 +306,8 @@ class MainActivity : ComponentActivity() {
                     returning = onboarded,
                     motionWanted = settings.motionWanted,
                     autoStart = settings.autoStart,
+                    carStart = carStart,
+                    onBackgroundLocation = onBackgroundLocation,
                     onLocation = onLocation,
                     onNotifications = onNotifications,
                     onInstalls = { openSettings(Permissions.installsIntent(context)) },
@@ -333,7 +346,10 @@ class MainActivity : ComponentActivity() {
                         DriveService.stop(context)
                     },
                     onInstallUpdate = {
-                        if (permissions.installs) Updater.install(context) else openSettings(Permissions.installsIntent(context))
+                        // Driving: never now (Zenith restarts with the update, the alerts would stop);
+                        // it installs by itself at the stop.
+                        if (!permissions.installs) openSettings(Permissions.installsIntent(context))
+                        else if (!DriveState.running.value) Updater.install(context)
                     },
                     navApps = navApps,
                     onOpenNavApp = { it.launch(context) },

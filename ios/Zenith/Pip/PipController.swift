@@ -22,6 +22,16 @@ final class PipController: NSObject {
     /** The window is open. */
     private(set) var isActive = false
 
+    /**
+     * The window shows, is asked for, or may open any moment (Zenith in front, about to be left):
+     * only then are its roads worth working out (DriveEngine). Main thread.
+     */
+    var needsRoads: Bool {
+        MainActor.assumeIsolated {
+            pip != nil && (isActive || wantStart != nil || UIApplication.shared.applicationState != .background)
+        }
+    }
+
     private let displayLayer = AVSampleBufferDisplayLayer()
     private var pip: AVPictureInPictureController?
     private weak var host: UIView?
@@ -224,7 +234,8 @@ final class PipController: NSObject {
             roads: model.nearbyRoads,
             canvasFrame: isActive ? canvasPlayer.frame() : nil,
             now: Date(),
-            weather: settings.weatherFx ? SkyWatch.shared.look : .clear
+            weather: settings.weatherFx ? SkyWatch.shared.look : .clear,
+            outage: model.gpsOutage?.label
         )
         let content = PipFrame(screen: screen, size: size)
         let renderer: ImageRenderer<PipFrame>
