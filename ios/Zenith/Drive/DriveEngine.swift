@@ -47,7 +47,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private var locationOff = false
     /** When the running drive was last marked alive in UserDefaults (resumed after a kill, see start). */
     private var aliveMarkedAt = Date.distantPast
-    private var appliedProfile: (Bool, Bool, Bool)?
+    private var appliedProfile: (Bool, Bool, Bool, Bool)?
     /** The drive added up (distance, time, top speed, radars passed), for its summary back home. */
     private var trip: TripStats?
 
@@ -551,12 +551,16 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
 
     /** Licence, rain and "too fast" rules, and what is announced, follow the settings during the drive. */
     private func applyProfile() {
-        Bridge.shared.setAnnounce(speeding: settings.speeding, passResult: settings.passResult, zones: settings.zones, hazards: settings.hazards)
-        let p = (settings.probationary, settings.raining, settings.earlySpeeding)
+        Bridge.shared.setAnnounce(
+            speeding: settings.speeding, passResult: settings.passResult, zones: settings.zones, hazards: settings.hazards, patrols: settings.patrols
+        )
+        let p = (settings.probationary, settings.raining, settings.earlySpeeding, settings.possibleRadars)
         if let a = appliedProfile, a == p { return }
         appliedProfile = p
         queue.async { [self] in
-            if let session { Bridge.shared.setProfile(session: session, probationary: p.0, raining: p.1, earlySpeeding: p.2) }
+            if let session {
+                Bridge.shared.setProfile(session: session, probationary: p.0, raining: p.1, earlySpeeding: p.2, possibleRadars: p.3)
+            }
         }
     }
 
@@ -625,7 +629,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         guard running, settings.dangerBeeps, let danger, let tones else { return }
         if speaker?.speaking == true { return } // never over the voice
         if Bridge.shared.dangerDue(beeps: dangerBeeps, nowMs: Self.nowMs(), seenMs: danger.seenMs, distanceM: danger.distanceM, speedMps: danger.speedMps) {
-            tones.play(.danger)
+            tones.play(.danger, pauseMusic: settings.pauseMusic)
         }
     }
 

@@ -11,9 +11,9 @@ data class DemoScenario(
 /**
  * Hidden demo: about three and a half minutes on the real D 107 (Corsica, OSM tile bundled in
  * core). The driver first speeds past a radar (warning, brake, danger beeps, "too fast"), passes a
- * second one at the limit, enters a control itinerary, hears of a dangerous bend, slows for the 50
- * village shown ahead, then drives a section whose start camera is unknown (placed on the road
- * from the end and its length).
+ * second one at the limit, enters a control itinerary, hears of a dangerous bend, then of a stretch
+ * the private radar cars keep driving, slows for the 50 village shown ahead, then drives a section
+ * whose start camera is unknown (placed on the road from the end and its length).
  * Fixes go through the normal [DrivingSession].
  */
 object DemoDrive {
@@ -28,6 +28,9 @@ object DemoDrive {
     private const val SECTION_LENGTH_M = 800.0
     /** A dangerous bend in the control itinerary, before the village (announced above 50 km/h). */
     private const val BEND_M = 2_250.0
+    /** The pieces of road that start in here are driven by the private radar cars, at any time. */
+    private const val PATROL_FROM_M = 2_100.0
+    private const val PATROL_TO_M = 2_500.0
     private const val OVER_KMH = 18
     private const val ACCEL_MPS2 = 1.5
     private const val BRAKE_MPS2 = 2.0
@@ -54,11 +57,14 @@ object DemoDrive {
             if (bendStep.forward) bendAlong else bendStep.segment.lengthM - bendAlong,
             direction = if (bendStep.forward) 1 else 2,
         )
+        val patrolled = path.filter { it.startM >= PATROL_FROM_M && it.startM < PATROL_TO_M }.map { it.segment.id }.toSet()
         val network = RoadNetwork(
             raw.segments.map { seg ->
                 val fill = limits[seg.id]?.takeIf { seg.maxspeedForward == null && seg.maxspeedBackward == null }
-                val filled = if (fill == null) seg else seg.copy(maxspeedForward = fill, maxspeedBackward = fill, limitSource = LimitSource.EXPLICIT)
-                if (seg.id == bendStep.segment.id) filled.copy(hazards = listOf(bend)) else filled
+                var out = if (fill == null) seg else seg.copy(maxspeedForward = fill, maxspeedBackward = fill, limitSource = LimitSource.EXPLICIT)
+                if (seg.id == bendStep.segment.id) out = out.copy(hazards = listOf(bend))
+                if (seg.id in patrolled) out = out.copy(patrolSlots = PatrolSlots.ALWAYS)
+                out
             },
         )
         fun limitAt(d: Double): Int = limits[path.lastOrNull { it.startM <= d }?.segment?.id] ?: DEFAULT_KMH

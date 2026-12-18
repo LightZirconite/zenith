@@ -58,8 +58,8 @@ object Bridge {
     private var prefs = AnnouncePrefs()
 
     /** Radars are always announced; each of these can be turned off (see AnnouncePrefs). */
-    fun setAnnounce(speeding: Boolean, passResult: Boolean, zones: Boolean, hazards: Boolean) {
-        prefs = AnnouncePrefs(speeding, passResult, zones, hazards)
+    fun setAnnounce(speeding: Boolean, passResult: Boolean, zones: Boolean, hazards: Boolean, patrols: Boolean) {
+        prefs = AnnouncePrefs(speeding, passResult, zones, hazards, patrols)
     }
 
     /** A CoreLocation fix: a negative accuracy, speed or course means unknown. */
@@ -81,9 +81,12 @@ object Bridge {
     fun coast(session: DrivingSession, nowMs: Long): CoreSnapshot? =
         runCatching { session.coast(nowMs)?.let { CoreSnapshot.of(it, prefs) } }.getOrNull()
 
-    /** [earlySpeeding]: too fast from 3 km/h over the limit, instead of from the radar's flash speed. */
-    fun setProfile(session: DrivingSession, probationary: Boolean, raining: Boolean, earlySpeeding: Boolean) {
-        session.profile = DriverProfile(probationary, raining, earlySpeeding)
+    /**
+     * [earlySpeeding]: too fast from 3 km/h over the limit, instead of from the radar's flash speed.
+     * [possibleRadars]: also the places where a movable radar may stand.
+     */
+    fun setProfile(session: DrivingSession, probationary: Boolean, raining: Boolean, earlySpeeding: Boolean, possibleRadars: Boolean) {
+        session.profile = DriverProfile(probationary, raining, earlySpeeding, possibleRadars)
     }
 
     fun setRadars(session: DrivingSession, data: RadarData) {

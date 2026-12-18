@@ -29,10 +29,14 @@ data class SettingsState(
     val zones: Boolean = true,
     /** Dangers of the road announced: level crossings, dangerous bends, children. */
     val hazards: Boolean = true,
+    /** Places where an autonomous radar is sometimes put: announced as possible radars. */
+    val possibleRadars: Boolean = true,
+    /** Roads the private radar cars keep driving at this time of the week: said on entering one. */
+    val patrols: Boolean = true,
     /** Beeps getting faster while too fast near a radar. */
     val dangerBeeps: Boolean = true,
-    /** The music pauses while the voice speaks (else it slides down and back up). */
-    val pauseMusic: Boolean = false,
+    /** The music pauses for the voice and the danger beeps (else it only slides down and back up). */
+    val pauseMusic: Boolean = true,
     /** The media volume (alerts and voice) raised to 60 % for a drive when lower, put back after. */
     val raiseVolume: Boolean = true,
     /** Battery saver: a drive started by hand ends by itself once the car is parked. */
@@ -55,12 +59,17 @@ data class SettingsState(
     val pipLarge: Boolean = false,
     /** Soft sounds under the finger on every button ([UiSound]); the alerts are not concerned. */
     val uiSounds: Boolean = true,
-    /** The take-off at "Démarrer" (stars, Earth, satellites); off: straight to the speed and the map. */
-    val flight: Boolean = true,
+    /**
+     * The take-off at "Démarrer" (stars, Earth, satellites) and the way back into the stars at the
+     * stop; off: straight to the speed and the map, and straight back home.
+     */
+    val flight: Boolean = false,
 ) {
-    val profile: DriverProfile get() = DriverProfile(probationary = probationary, raining = raining, earlySpeeding = earlySpeeding)
+    val profile: DriverProfile
+        get() = DriverProfile(probationary = probationary, raining = raining, earlySpeeding = earlySpeeding, possibleRadars = possibleRadars)
 
-    val announce: AnnouncePrefs get() = AnnouncePrefs(speeding = speeding, passResult = passResult, zones = zones, hazards = hazards)
+    val announce: AnnouncePrefs
+        get() = AnnouncePrefs(speeding = speeding, passResult = passResult, zones = zones, hazards = hazards, patrols = patrols)
 
     /** The start by activity recognition is wanted: its own switch and the master one. */
     val motionWanted: Boolean get() = autoStart && motionStart
@@ -88,9 +97,11 @@ object UserSettings {
             passResult = p.getBoolean("say_pass", true),
             zones = p.getBoolean("say_zones", true),
             hazards = p.getBoolean("say_hazards", true),
+            possibleRadars = p.getBoolean("say_possible", true),
+            patrols = p.getBoolean("say_patrols", true),
             dangerBeeps = p.getBoolean("danger_beeps", true),
-            // New key: the voice now lowers the music by default, the old "pause" choice is not kept.
-            pauseMusic = p.getBoolean("voice_pause", false),
+            // New key: the music now pauses for the alerts by default, the older choices are not kept.
+            pauseMusic = p.getBoolean("alerts_pause", true),
             autoStop = p.getBoolean("auto_stop", true),
             raiseVolume = p.getBoolean("raise_volume", true),
             autoRain = p.getBoolean("auto_rain", true),
@@ -105,7 +116,8 @@ object UserSettings {
             spotifyCanvas = p.getBoolean("spotify_canvas", true),
             pipLarge = p.getBoolean("pip_large", false),
             uiSounds = p.getBoolean("ui_sounds", true),
-            flight = p.getBoolean("flight", true),
+            // New key: the animations are now off by default, the older choice is not kept.
+            flight = p.getBoolean("flight_fx", false),
         )
         loaded = true
     }
@@ -124,8 +136,10 @@ object UserSettings {
             putBoolean("say_pass", next.passResult)
             putBoolean("say_zones", next.zones)
             putBoolean("say_hazards", next.hazards)
+            putBoolean("say_possible", next.possibleRadars)
+            putBoolean("say_patrols", next.patrols)
             putBoolean("danger_beeps", next.dangerBeeps)
-            putBoolean("voice_pause", next.pauseMusic)
+            putBoolean("alerts_pause", next.pauseMusic)
             putBoolean("auto_stop", next.autoStop)
             putBoolean("raise_volume", next.raiseVolume)
             putBoolean("auto_rain", next.autoRain)
@@ -137,7 +151,9 @@ object UserSettings {
             putBoolean("spotify_canvas", next.spotifyCanvas)
             putBoolean("pip_large", next.pipLarge)
             putBoolean("ui_sounds", next.uiSounds)
-            putBoolean("flight", next.flight)
+            putBoolean("flight_fx", next.flight)
+            remove("flight")
+            remove("voice_pause")
             remove("pause_music")
             remove("car_id")
             remove("car_name")

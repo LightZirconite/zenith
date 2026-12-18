@@ -111,8 +111,8 @@ fun SettingsScreen(
             ) { on -> onChange { it.copy(raiseVolume = on) } }
             Divider()
             ToggleRow(
-                "Musique en pause pendant la voix",
-                "La musique s'arrête le temps de la phrase. Désactivé (conseillé) : elle baisse seulement",
+                "Musique en pause pendant les alertes",
+                "La musique s'arrête le temps de la voix et des bips de danger, puis reprend. Désactivé : elle baisse seulement",
                 settings.pauseMusic,
                 icon = Glyphs.pause,
                 tint = Color(0xFFFF375F),
@@ -122,7 +122,9 @@ fun SettingsScreen(
             "Ce qui est annoncé",
             order++,
             footer = "Les radars sont toujours annoncés. Pour n'entendre qu'eux, désactive tout ce qui est ici. " +
-                "« Trop vite » veut dire : à la vitesse où un radar flasherait (56 dans un 50, 96 dans un 90, 138 dans un 130).",
+                "« Trop vite » veut dire : à la vitesse où un radar flasherait (56 dans un 50, 96 dans un 90, 138 dans un 130).\n\n" +
+                "Voitures radar : personne ne sait où elles roulent aujourd'hui. Zenith connaît les routes et les heures où " +
+                "elles ont roulé le plus souvent (mesures publiées par l'État) et te prévient quand tu y es.",
         ) {
             ToggleRow("Excès de vitesse", "La voix dit « Limite 80 » quand tu roules trop vite", settings.speeding, icon = Glyphs.gauge, tint = Color(0xFFFF453A)) { on ->
                 onChange { it.copy(speeding = on) }
@@ -146,6 +148,14 @@ fun SettingsScreen(
             Divider()
             ToggleRow("Dangers de la route", "Passages à niveau, virages dangereux, sorties d'école : prévenu avant", settings.hazards, icon = Glyphs.warning, tint = Color(0xFFFFD60A)) { on ->
                 onChange { it.copy(hazards = on) }
+            }
+            Divider()
+            ToggleRow("Radars autonomes possibles", "Endroits où un radar autonome est parfois posé : annoncés comme possibles. Désactivé : ni annoncés ni affichés", settings.possibleRadars, icon = Glyphs.camera, tint = Color(0xFFFF9F0A)) { on ->
+                onChange { it.copy(possibleRadars = on) }
+            }
+            Divider()
+            ToggleRow("Voitures radar", "Prévenu en arrivant sur une route où les voitures radar privées roulent souvent à cette heure-ci", settings.patrols, icon = Glyphs.car, tint = Color(0xFF64D2FF)) { on ->
+                onChange { it.copy(patrols = on) }
             }
         }
         Section(
@@ -237,8 +247,12 @@ fun SettingsScreen(
             footer = "Les alertes de conduite sonnent toujours, même sans les sons des boutons.",
         ) {
             ToggleRow(
-                "Animation de départ",
-                if (settings.flight) "Étoiles, Terre et satellites quand tu touches « Démarrer »" else "Pas d'animation : la carte s'ouvre dès que le GPS te trouve",
+                "Animations de départ et d'arrivée",
+                if (settings.flight) {
+                    "Étoiles, Terre et satellites quand tu touches « Démarrer », retour dans les étoiles à l'arrêt"
+                } else {
+                    "Désactivé : la carte s'ouvre dès que le GPS te trouve, et l'accueil revient tout de suite à l'arrêt"
+                },
                 settings.flight,
                 icon = Glyphs.globe,
                 tint = Color(0xFF5856D6),
@@ -291,7 +305,7 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            "Zenith $version\nCartes © OpenFreeMap © OpenStreetMap\nRadars : data.gouv.fr (Licence Ouverte), OpenStreetMap (ODbL), Lufop\n" +
+            "Zenith $version\nCartes © OpenFreeMap © OpenStreetMap\nRadars et voitures radar : data.gouv.fr (Licence Ouverte), OpenStreetMap (ODbL), Lufop\n" +
                 "Astuce : appui long sur le logo de l'accueil pour un trajet de démo.",
             color = Dim,
             fontSize = 12.sp,

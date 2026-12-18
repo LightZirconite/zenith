@@ -50,6 +50,17 @@ class DemoDriveTest {
     }
 
     @Test
+    fun `a stretch driven by the radar cars is said once, after the bend, before the section`() {
+        val order = events.filter { it is AlertEvent.Hazard || it is AlertEvent.PatrolEntered || it is AlertEvent.SectionStarted }.map { it::class.simpleName }
+        assertEquals(listOf("Hazard", "PatrolEntered", "SectionStarted"), order)
+        val on = snaps.filter { it.patrol }
+        assertTrue(on.size in 30..80, "${on.size} s on the stretch")
+        // Over before the section starts: one thing at a time on the screen.
+        val sectionAt = events.filterIsInstance<AlertEvent.SectionStarted>().single().timeMs
+        assertTrue(on.last().timeMs < sectionAt && !snaps.first().patrol)
+    }
+
+    @Test
     fun `next radar is shown on the road before its alert`() {
         assertTrue(snaps.any { it.upcoming?.radar?.id == "demo-1" && it.upcoming.roadName == "D 107" && it.alerts.isEmpty() })
     }

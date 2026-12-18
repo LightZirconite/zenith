@@ -36,7 +36,9 @@ class PointList(private val flat: DoubleArray) : AbstractList<LatLon>(), RandomA
  * Streaming reader of a road tile ({"v":1,"segments":[[id, from, to, oneway, fwd, bwd, src,
  * class, name, [lat, lon, ...]], ...]}): rows are built as they are read, with no JSON tree in
  * between (the tree of the Paris tile alone took hundreds of megabytes). Names and limits are
- * shared between the segments of a tile. Throws [IllegalArgumentException] on malformed input.
+ * shared between the segments of a tile. After the segments, "hazards" (dangers of the road) and
+ * "patrols" ([segment id, slots]: when the private radar cars drive it, see [PatrolSlots]) are put
+ * on their segments. Throws [IllegalArgumentException] on malformed input.
  */
 internal class TileReader(private val source: CharSource, private val classes: List<String>, private val sources: List<LimitSource>) {
     private val buf = CharArray(1 shl 16)
@@ -51,6 +53,7 @@ internal class TileReader(private val source: CharSource, private val classes: L
     private class RawHazard(val kind: HazardKind, val segmentId: Long, val at: LatLon, val direction: Int)
 
     private val hazards = ArrayList<RawHazard>()
+    private val patrols = HashMap<Long, Int>()
 
     fun read(): List<RoadSegment> {
         val out = ArrayList<RoadSegment>()
@@ -62,11 +65,12 @@ internal class TileReader(private val source: CharSource, private val classes: L
             when (key) {
                 "segments" -> rows(out)
                 "hazards" -> hazardRows()
+                "patrols" -> patrolRows()
                 else -> skipValue()
             }
             when (val c = nextNonSpace()) {
                 ','.code -> continue
-                '}'.code -> return withHazards(out)
+                '}'.code -> return withHazards(withPatrols(out))
                 else -> fail("',' or '}' expected, got ${c.toChar()}")
             }
         }
@@ -94,6 +98,35 @@ internal class TileReader(private val source: CharSource, private val classes: L
                 else -> fail("',' or ']' expected, got ${c.toChar()}")
             }
         }
+    }
+
+    private fun patrolRows() {
+        expect('[')
+        if (skipSpace() == ']'.code) return Unit.also { next() }
+        while (true) {
+            expect('[')
+            val segment = long()
+            comma()
+            val slots = intOrNull() ?: 0
+            // Columns a later version adds: skipped.
+            while (skipSpace() == ','.code) {
+                next()
+                skipValue()
+            }
+            expect(']')
+            if (slots != 0) patrols[segment] = slots
+            when (val c = nextNonSpace()) {
+                ','.code -> continue
+                ']'.code -> return
+                else -> fail("',' or ']' expected, got ${c.toChar()}")
+            }
+        }
+    }
+
+    private fun withPatrols(segments: MutableList<RoadSegment>): MutableList<RoadSegment> {
+        if (patrols.isEmpty()) return segments
+        for (i in segments.indices) patrols[segments[i].id]?.let { segments[i] = segments[i].copy(patrolSlots = it) }
+        return segments
     }
 
     /** Puts each hazard on its segment, at the vertex it is (an OSM node of the road); 30 m off: dropped. */

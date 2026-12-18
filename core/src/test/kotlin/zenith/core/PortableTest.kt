@@ -28,6 +28,28 @@ class PortableTest {
     }
 
     @Test
+    fun `Paris time matches java's Europe-Paris zone, summer time included`() {
+        val paris = java.time.ZoneId.of("Europe/Paris")
+        val rnd = Random(17)
+        // 1996: the year the October rule began. Around each change of hour, and anywhere.
+        val changes = (1996..2060).flatMap { year ->
+            listOf(3, 10).flatMap { month ->
+                val day = java.time.LocalDate.of(year, month, 31).with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.SUNDAY))
+                val at = day.atTime(1, 0).toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+                listOf(at - 1, at, at + 1, at - 3_600_000, at + 3_600_000)
+            }
+        }
+        for (ms in changes + List(20_000) { rnd.nextLong(820_454_400_000L, 2_871_763_200_000L) }) {
+            val z = Instant.ofEpochMilli(ms).atZone(paris)
+            assertEquals(
+                ParisTime.Local(z.dayOfWeek.value - 1, z.hour, z.minute),
+                ParisTime.of(ms),
+                "ms=$ms",
+            )
+        }
+    }
+
+    @Test
     fun `instants read back like java, offsets and fractions included`() {
         val rnd = Random(13)
         for (ms in listOf(0L, 999L, -1L, 951_782_400_000L) + List(5_000) { rnd.nextLong(-2_000_000_000_000L, 4_000_000_000_000L) }) {

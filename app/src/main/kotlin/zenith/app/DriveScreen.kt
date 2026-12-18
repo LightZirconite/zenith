@@ -284,7 +284,8 @@ fun DriveScreen(
     // screen sees it running (the demo's comes within milliseconds).
     var openedMidDrive by remember { mutableStateOf(running) }
     LaunchedEffect(running) { if (!running) openedMidDrive = false }
-    // The take-off turned off in the settings: a drive lands at once, the map comes with the first position.
+    // The animations turned off in the settings (the default): a drive lands at once, the map comes
+    // with the first position, and home comes straight back at the stop.
     val flightWanted = UserSettings.state.collectAsState().value.flight
     var landed by remember(running) { mutableStateOf(running && (!flightWanted || openedMidDrive && snapshot?.speedKmh != null)) }
     var flightOver by remember(running) { mutableStateOf(landed) }
@@ -334,7 +335,7 @@ fun DriveScreen(
     // A drive that had reached the map just ended (seen at the change itself): the way back, the
     // arrival backwards. A flight cut short only lets the tunnel slow down.
     val wasLanded = remember { booleanArrayOf(false) }
-    val comingHome = remember(running) { !running && wasLanded[0] }
+    val comingHome = remember(running) { !running && wasLanded[0] && flightWanted }
     wasLanded[0] = running && landed
     // Where the driver is, kept after the drive: the globe dives onto it, and the way back leaves from it.
     var home by remember { mutableStateOf<LatLon?>(null) }
@@ -868,12 +869,18 @@ private fun StatusRow(
         AnimatedVisibility(visible = lost, enter = ChipIn, exit = ChipOut) {
             Chip((outage ?: outageShown).label, Orange)
         }
+        // A road the private radar cars keep driving at this time of the week: one chip at a time,
+        // the itinerary's comes back after it.
+        val patrol = snapshot?.patrol == true && !estimated && !lost
+        AnimatedVisibility(visible = running && patrol, enter = ChipIn, exit = ChipOut) {
+            Chip("Voiture radar possible", Orange)
+        }
         // Control itinerary: a movable radar may be anywhere along it.
         val zone = snapshot?.zone
-        AnimatedVisibility(visible = running && zone != null && !estimated && !lost, enter = ChipIn, exit = ChipOut) {
+        AnimatedVisibility(visible = running && zone != null && !patrol && !estimated && !lost, enter = ChipIn, exit = ChipOut) {
             Chip("Itinéraire de contrôle · ${((zone?.remainingM ?: 0.0) / 1_000).roundToInt().coerceAtLeast(1)} km", Orange)
         }
-        AnimatedVisibility(visible = running && !demo && !estimated && !lost && zone == null && showGps, enter = ChipIn, exit = ChipOut) {
+        AnimatedVisibility(visible = running && !demo && !estimated && !lost && zone == null && !patrol && showGps, enter = ChipIn, exit = ChipOut) {
             val text = when {
                 gps.accuracyM == null -> "Satellites ${gps.used}/${gps.visible} · recherche"
                 gpsGood -> "GPS ±${gps.accuracyM.roundToInt()} m · ${gps.used} sat."
@@ -1214,10 +1221,14 @@ private fun StartStop(
                     style = Stroke(1.5.dp.toPx()),
                 )
             }
-            // Only the touch: the flight and the way back are the sound. Without the take-off, Start has its own.
+            // Only the touch: the flight and the way back are the sound. Without them, Start and Stop have their own.
             .tap(
                 shape = RoundedCornerShape(18.dp),
-                sound = if (!running && !UserSettings.state.collectAsState().value.flight) UiSound.Kind.ON else UiSound.Kind.SILENT,
+                sound = when {
+                    UserSettings.state.collectAsState().value.flight -> UiSound.Kind.SILENT
+                    running -> UiSound.Kind.OFF
+                    else -> UiSound.Kind.ON
+                },
                 lift = 1.04f,
                 glow = if (running) PressLight else PressShade,
                 onClick = if (running) onStop else onStart,

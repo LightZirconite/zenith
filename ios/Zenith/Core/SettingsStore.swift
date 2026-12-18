@@ -26,10 +26,14 @@ final class SettingsStore {
     var zones: Bool { didSet { defaults.set(zones, forKey: "say_zones") } }
     /** Dangers of the road announced: level crossings, dangerous bends, children. */
     var hazards: Bool { didSet { defaults.set(hazards, forKey: "say_hazards") } }
+    /** Places where an autonomous radar is sometimes put: announced as possible radars. */
+    var possibleRadars: Bool { didSet { defaults.set(possibleRadars, forKey: "say_possible") } }
+    /** Roads the private radar cars keep driving at this time of the week: said on entering one. */
+    var patrols: Bool { didSet { defaults.set(patrols, forKey: "say_patrols") } }
     /** Beeps getting faster while too fast near a radar. */
     var dangerBeeps: Bool { didSet { defaults.set(dangerBeeps, forKey: "danger_beeps") } }
-    /** The music pauses while the voice speaks (else it slides down and back up). */
-    var pauseMusic: Bool { didSet { defaults.set(pauseMusic, forKey: "voice_pause") } }
+    /** The music pauses for the voice and the danger beeps (else it only slides down and back up). */
+    var pauseMusic: Bool { didSet { defaults.set(pauseMusic, forKey: "alerts_pause") } }
     /** The media volume raised to 60 % for a drive when lower, put back after. */
     var raiseVolume: Bool { didSet { defaults.set(raiseVolume, forKey: "raise_volume") } }
     /** A drive started by hand ends by itself once the car is parked. */
@@ -48,8 +52,11 @@ final class SettingsStore {
     var pipLarge: Bool { didSet { defaults.set(pipLarge, forKey: "pip_large") } }
     /** Soft sounds under the finger on every button; the alerts are not concerned. */
     var uiSounds: Bool { didSet { defaults.set(uiSounds, forKey: "ui_sounds") } }
-    /** The take-off at "Démarrer" (stars, Earth, satellites); off: straight to the speed and the map. */
-    var flight: Bool { didSet { defaults.set(flight, forKey: "flight") } }
+    /**
+     * The take-off at "Démarrer" (stars, Earth, satellites) and the way back into the stars at the
+     * stop; off: straight to the speed and the map, and straight back home.
+     */
+    var flight: Bool { didSet { defaults.set(flight, forKey: "flight_fx") } }
     /** iOS: speed, limit and next radar on the lock screen and in the Dynamic Island. */
     var liveActivity: Bool { didSet { defaults.set(liveActivity, forKey: "live_activity") } }
     /** iOS: the small window opens by itself when Zenith goes to the background during a drive. */
@@ -83,8 +90,12 @@ final class SettingsStore {
         passResult = bool("say_pass", true)
         zones = bool("say_zones", true)
         hazards = bool("say_hazards", true)
+        possibleRadars = bool("say_possible", true)
+        patrols = bool("say_patrols", true)
         dangerBeeps = bool("danger_beeps", true)
-        pauseMusic = bool("voice_pause", false)
+        // New keys, as on Android: the music now pauses for the alerts and the animations are off
+        // by default; the older choices ("voice_pause", "flight") are not kept.
+        pauseMusic = bool("alerts_pause", true)
         raiseVolume = bool("raise_volume", true)
         autoStop = bool("auto_stop", true)
         autoStart = bool("auto_start", true)
@@ -96,7 +107,9 @@ final class SettingsStore {
         spotifyCanvas = bool("spotify_canvas", true)
         pipLarge = bool("pip_large", false)
         uiSounds = bool("ui_sounds", true)
-        flight = bool("flight", true)
+        flight = bool("flight_fx", false)
+        d.removeObject(forKey: "flight")
+        d.removeObject(forKey: "voice_pause")
         liveActivity = bool("live_activity", true)
         autoPip = bool("auto_pip", true)
     }

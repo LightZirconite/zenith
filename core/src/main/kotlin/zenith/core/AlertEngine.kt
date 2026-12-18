@@ -87,6 +87,8 @@ sealed interface AlertEvent {
     data class ZoneLeft(override val timeMs: Long, val zone: ControlZone) : AlertEvent
     /** A danger of the road ahead ([HazardWatch]), [distanceM] by the road. */
     data class Hazard(override val timeMs: Long, val kind: HazardKind, val distanceM: Double) : AlertEvent
+    /** The car is now on a stretch the private radar cars keep driving at this time of the week ([PatrolWatch]). */
+    data class PatrolEntered(override val timeMs: Long) : AlertEvent
 }
 
 data class ActiveAlert(val radar: Radar, val distanceM: Double, val limitKmh: Int?, val overLimit: Boolean, val ageMs: Long?)
@@ -150,6 +152,10 @@ class AlertEngine(
      */
     @kotlin.concurrent.Volatile
     var earlySpeeding: Boolean = false
+
+    /** Places where a movable radar may stand ([RadarType.possible]): off, they are neither announced nor shown. */
+    @kotlin.concurrent.Volatile
+    var possibleRadars: Boolean = true
 
     /** [silent]: same camera as one already announced, from another source. */
     private class Track(
@@ -291,6 +297,7 @@ class AlertEngine(
         while (queue.isNotEmpty()) {
             val r = queue.removeFirst()
             if (r.type.mobile && r.reportedAtMs != null && now - r.reportedAtMs > settings.mobileMaxAgeMs) continue
+            if (r.type.possible && !possibleRadars) continue
             if (heading == null || r.id in recentlyPassed) continue
             val snaps = horizon?.snaps(r).orEmpty()
             val d: Double
@@ -618,7 +625,8 @@ class AlertEngine(
         // Section cameras time the car: they never flash its speed on the spot.
         val spot = r.type != RadarType.SECTION_START && r.type != RadarType.SECTION_END
         val retained = SpeedRules.retainedSpeed(speedKmh, movingRadar = r.type == RadarType.MOBILE_VEHICLE)
-        val flash = spot && rl != null && retained > rl
+        // Nobody knows whether the cabin was there today: no verdict on a radar that is only possible.
+        val flash = spot && !r.type.possible && rl != null && retained > rl
         val points = if (flash && rl != null) SpeedRules.pointsLost(retained - rl) else 0
         if (!t.silent) events += AlertEvent.Passed(now, r, speedKmh, rl, wouldFlash = flash, points = points)
         when (r.type) {

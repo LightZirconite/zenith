@@ -501,8 +501,9 @@ class DriveService : Service(), LocationListener {
      */
     private fun dangerBeep() {
         val (seenMs, distanceM, speedMps) = danger ?: return
-        if (!UserSettings.state.value.dangerBeeps || speaker.speaking) return // never over the voice
-        if (dangerBeeps.due(SystemClock.elapsedRealtime(), seenMs, distanceM, speedMps)) tones.play(Tone.DANGER)
+        val settings = UserSettings.state.value
+        if (!settings.dangerBeeps || speaker.speaking) return // never over the voice
+        if (dangerBeeps.due(SystemClock.elapsedRealtime(), seenMs, distanceM, speedMps)) tones.play(Tone.DANGER, pauseMusic = settings.pauseMusic)
     }
 
     override fun onDestroy() {
@@ -538,7 +539,7 @@ class DriveService : Service(), LocationListener {
      * re-posts it every 30 s anyway so it comes back if it was dismissed.
      */
     private fun refreshNotification(s: DriveSnapshot) {
-        val key = Triple(s.speedKmh, s.limitKmh, listOfNotNull(sectionText(s), nextRadarText(s), zoneText(s)).joinToString())
+        val key = Triple(s.speedKmh, s.limitKmh, listOfNotNull(sectionText(s), nextRadarText(s), zoneText(s), "patrol".takeIf { s.patrol }).joinToString())
         val stale = s.timeMs - lastNotifiedAtMs >= 30_000
         if (!stale && (key == lastNotified || s.timeMs - lastNotifiedAtMs < 2_000)) return
         lastNotified = key
@@ -578,12 +579,13 @@ class DriveService : Service(), LocationListener {
         }
         val zone = s?.let(::zoneText)
         val section = s?.let(::sectionText)
-        val text = section ?: next ?: zone ?: s?.road?.segment?.name ?: "Aucun radar sur ta route pour l'instant"
+        val patrol = "Voiture radar possible sur cette route".takeIf { s?.patrol == true }
+        val text = section ?: next ?: patrol ?: zone ?: s?.road?.segment?.name ?: "Aucun radar sur ta route pour l'instant"
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull(section, next, zone, s?.road?.segment?.name).joinToString("\n").ifEmpty { text }))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull(section, next, patrol, zone, s?.road?.segment?.name).joinToString("\n").ifEmpty { text }))
             .setContentIntent(open)
             .setDeleteIntent(reshow)
             .addAction(0, "Arrêter", stop)

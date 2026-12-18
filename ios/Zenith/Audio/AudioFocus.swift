@@ -5,8 +5,9 @@ import Foundation
  * Makes room for Zenith's sounds, like a navigation app (Android's AudioDucker). The music ducks
  * under the beeps and the voice: iOS slides it down when Zenith's session activates with
  * duckOthers, and back up when it deactivates, a little after the last sound so close alerts do not
- * make it pump. A voice may pause it instead (setting): ducked first, then interrupted (Spotify,
- * Apple Music pause), and given back on deactivation (they resume). One owner for tones, voice and
+ * make it pump. The voice and the danger beeps pause it instead (setting, on by default): ducked
+ * first, then interrupted (Spotify, Apple Music pause), and given back on deactivation (they
+ * resume); a single chime never pauses it. One owner for tones, voice and
  * take-off, so one never releases the other's. Main thread only.
  */
 final class AudioFocus {
@@ -75,11 +76,16 @@ final class AudioFocus {
         }
     }
 
-    /** Ducks for a sound of [durationMs] starting now, the music back [holdMs] after it. */
-    func duckFor(durationMs: Int, holdMs: Int = AudioFocus.holdMs) {
-        acquire()
-        DispatchQueue.main.asyncAfter(deadline: .now() + Double(durationMs) / 1000) { [weak self] in
-            self?.release(holdMs: holdMs)
+    /**
+     * Ducks for a sound of [durationMs] starting now, the music back [holdMs] after it. [pause]: a
+     * sound that repeats (danger beeps): the music stops and stays stopped until [holdMs] after the
+     * last of them.
+     */
+    func duckFor(durationMs: Int, holdMs: Int = AudioFocus.holdMs, pause: Bool = false) {
+        acquire(pause: pause)
+        let wait = Double(pause ? durationMs + holdMs : durationMs) / 1000
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            if pause { self?.release(pause: true, holdMs: 0) } else { self?.release(holdMs: holdMs) }
         }
     }
 

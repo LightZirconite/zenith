@@ -15,6 +15,8 @@ data class AnnouncePrefs(
     val zones: Boolean = true,
     /** "Passage à niveau dans 300 mètres", "Virage dangereux…", "Attention, enfants…". */
     val hazards: Boolean = true,
+    /** "Voiture radar possible sur cette route". */
+    val patrols: Boolean = true,
 )
 
 /** Sound played before the voice; each app has a tone of the same name. */
@@ -37,6 +39,7 @@ object Announcer {
             is AlertEvent.SectionEnded -> Cue.PASSED.takeIf { prefs.passResult }
             is AlertEvent.ZoneEntered -> Cue.CHIME.takeIf { prefs.zones }
             is AlertEvent.Hazard -> Cue.CHIME.takeIf { prefs.hazards }
+            is AlertEvent.PatrolEntered -> Cue.CHIME.takeIf { prefs.patrols }
             is AlertEvent.LimitChanged, is AlertEvent.ZoneLeft -> null
         } ?: return null
         val urgent = event is AlertEvent.Brake || event is AlertEvent.Overspeed || (event is AlertEvent.Passed && event.wouldFlash)
@@ -66,6 +69,7 @@ object Announcer {
         is AlertEvent.ZoneEntered -> "Itinéraire de contrôle sur ${spokenDistance(event.remainingM)}, radar possible"
         is AlertEvent.ZoneLeft -> null
         is AlertEvent.Hazard -> "${event.kind.spoken} dans ${spokenDistance(event.distanceM)}"
+        is AlertEvent.PatrolEntered -> "Voiture radar possible sur cette route"
     }
 
     /** Distance rounded the way it is said: 50 m steps under 1 km, then tenths of km. */

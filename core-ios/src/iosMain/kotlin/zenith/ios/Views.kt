@@ -79,7 +79,7 @@ class CoreZone(val zoneId: String, val points: List<Double>, val lengthM: Double
 
 /**
  * One alert event. [kind]: approach, brake, passed, sectionStarted, sectionEnded, overspeed,
- * limitChanged, zoneEntered, zoneLeft. [cue]: tone played (Cue name: APPROACH, CHIME, BRAKE,
+ * limitChanged, zoneEntered, zoneLeft, hazard, patrolEntered. [cue]: tone played (Cue name: APPROACH, CHIME, BRAKE,
  * OVERSPEED, PASSED), nil when nothing is heard; [text]: what the voice says then, nil for none;
  * both as the driver chose (AnnouncePrefs). [urgent]: said first, older queued texts dropped.
  * [level]: overspeed level name (NONE, OVER, WARN).
@@ -133,6 +133,7 @@ class CoreEvent(
                 is AlertEvent.ZoneEntered -> v("zoneEntered", distanceM = e.remainingM)
                 is AlertEvent.ZoneLeft -> v("zoneLeft")
                 is AlertEvent.Hazard -> v("hazard", distanceM = e.distanceM)
+                is AlertEvent.PatrolEntered -> v("patrolEntered")
             }
         }
     }
@@ -167,6 +168,8 @@ class CoreSnapshot(
     /** Next danger of the road ahead once announced ("Passage à niveau"…), nil if none; [hazardM] -1 then. */
     val hazardLabel: String?,
     val hazardM: Double,
+    /** On a stretch the private radar cars keep driving at this time of the week. */
+    val patrol: Boolean,
 ) {
     internal companion object {
         fun of(s: DriveSnapshot, prefs: AnnouncePrefs) = CoreSnapshot(
@@ -192,6 +195,7 @@ class CoreSnapshot(
             rainLowered = s.rainLowered,
             hazardLabel = s.hazard?.kind?.label,
             hazardM = s.hazard?.distanceM ?: -1.0,
+            patrol = s.patrol,
         )
     }
 }

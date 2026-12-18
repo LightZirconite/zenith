@@ -1,14 +1,27 @@
 package zenith.core
 
-/** [measuresSpeed] false: the camera checks a red light, not the speed (no limit, no "too fast"). */
-enum class RadarType(val label: String, val mobile: Boolean = false, val measuresSpeed: Boolean = true) {
+/**
+ * [measuresSpeed] false: the camera checks a red light, not the speed (no limit, no "too fast").
+ * [possible]: a place where a movable radar is put from time to time, not a radar that is always
+ * there: announced as possible, never judged afterwards ("flash probable").
+ */
+enum class RadarType(
+    val label: String,
+    val mobile: Boolean = false,
+    val measuresSpeed: Boolean = true,
+    val possible: Boolean = false,
+) {
     FIXED("Radar fixe"),
     DISCRIMINANT("Radar discriminant"),
     RED_LIGHT("Radar feu rouge", measuresSpeed = false),
     LEVEL_CROSSING("Radar passage à niveau", measuresSpeed = false),
     SECTION_START("Début de radar tronçon"),
     SECTION_END("Fin de radar tronçon"),
-    WORKZONE("Radar chantier"),
+    /**
+     * Lufop's "chantier" radars: the known spots of autonomous radars (4 in 5 stand on an official
+     * control itinerary). The cabin moves every few weeks and no source dates them.
+     */
+    WORKZONE("Radar autonome possible", possible = true),
     MOBILE("Radar mobile", mobile = true),
     MOBILE_VEHICLE("Voiture radar", mobile = true),
     POLICE("Contrôle", mobile = true),

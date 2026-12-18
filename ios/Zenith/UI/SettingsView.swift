@@ -135,6 +135,20 @@ struct SettingsView: View {
                 text: "Passages à niveau, virages dangereux, sorties d'école : prévenu avant",
                 on: settings.hazards
             ) { settings.hazards = $0 }
+            SettingsSeparator()
+            SettingsToggleRow(
+                icon: .possibleRadars,
+                title: "Radars autonomes possibles",
+                text: "Endroits où un radar autonome est parfois posé : annoncés comme possibles. Désactivé : ni annoncés ni affichés",
+                on: settings.possibleRadars
+            ) { settings.possibleRadars = $0 }
+            SettingsSeparator()
+            SettingsToggleRow(
+                icon: .patrols,
+                title: "Voitures radar",
+                text: "Prévenu en arrivant sur une route où les voitures radar privées roulent souvent à cette heure-ci",
+                on: settings.patrols
+            ) { settings.patrols = $0 }
         }
     }
 
@@ -151,8 +165,8 @@ struct SettingsView: View {
             SettingsSeparator()
             SettingsToggleRow(
                 icon: .pause,
-                title: "Musique en pause pendant la voix",
-                text: "La musique s'arrête le temps de la phrase. Désactivé (conseillé) : elle baisse seulement",
+                title: "Musique en pause pendant les alertes",
+                text: "La musique s'arrête le temps de la voix et des bips de danger, puis reprend. Désactivé : elle baisse seulement",
                 on: settings.pauseMusic
             ) { settings.pauseMusic = $0 }
         }
@@ -182,9 +196,9 @@ struct SettingsView: View {
         SettingsGroup("Écran et sons", footer: "Les alertes de conduite sonnent toujours, même sans les sons des boutons.") {
             SettingsToggleRow(
                 icon: .flight,
-                title: "Animation de départ",
-                text: settings.flight ? "Étoiles, Terre et satellites quand tu touches « Démarrer »"
-                    : "Pas d'animation : la carte s'ouvre dès que le GPS te trouve",
+                title: "Animations de départ et d'arrivée",
+                text: settings.flight ? "Étoiles, Terre et satellites quand tu touches « Démarrer », retour dans les étoiles à l'arrêt"
+                    : "Désactivé : la carte s'ouvre dès que le GPS te trouve, et l'accueil revient tout de suite à l'arrêt",
                 on: settings.flight
             ) { settings.flight = $0 }
             SettingsSeparator()
@@ -337,7 +351,7 @@ struct SettingsView: View {
 
     private var footer: some View {
         Text(verbatim: "Zenith \(updater.currentVersion)\nCartes © OpenFreeMap © OpenStreetMap\n" +
-            "Radars : data.gouv.fr (Licence Ouverte), OpenStreetMap (ODbL), Lufop\n" +
+            "Radars et voitures radar : data.gouv.fr (Licence Ouverte), OpenStreetMap (ODbL), Lufop\n" +
             "Astuce : appui long sur le logo de l'accueil pour un trajet de démo.")
             .font(.system(size: 12))
             .lineSpacing(2)
@@ -362,7 +376,9 @@ struct SettingsView: View {
 
     private var announcedFooter: String {
         "Les radars sont toujours annoncés. Pour n'entendre qu'eux, désactive tout ce qui est ici. « Trop vite » veut dire : " +
-            "à la vitesse où un radar flasherait (56 dans un 50, 96 dans un 90, 138 dans un 130)."
+            "à la vitesse où un radar flasherait (56 dans un 50, 96 dans un 90, 138 dans un 130).\n\n" +
+            "Voitures radar : personne ne sait où elles roulent aujourd'hui. Zenith connaît les routes et les heures où " +
+            "elles ont roulé le plus souvent (mesures publiées par l'État) et te prévient quand tu y es."
     }
 
     private var limitsFooter: String {
@@ -552,6 +568,8 @@ private struct SettingsIcon {
     static let passResult = SettingsIcon(symbol: "checkmark", rgb: 0x30D158)
     static let zones = SettingsIcon(symbol: "road.lanes", rgb: 0xFF9F0A)
     static let hazards = SettingsIcon(symbol: "exclamationmark.triangle.fill", rgb: 0xFFD60A)
+    static let possibleRadars = SettingsIcon(symbol: "camera.fill", rgb: 0xFF9F0A)
+    static let patrols = SettingsIcon(symbol: "car.side.fill", rgb: 0x64D2FF)
     static let autoStart = SettingsIcon(symbol: "power", rgb: 0x32D74B)
     static let moving = SettingsIcon(symbol: "car.fill", rgb: 0x34C759)
     static let autoStop = SettingsIcon(symbol: "parkingsign", rgb: 0x8E8E93)

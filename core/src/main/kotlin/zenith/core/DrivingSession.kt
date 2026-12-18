@@ -1,7 +1,15 @@
 package zenith.core
 
-/** [earlySpeeding]: too fast from 3 km/h over the limit, instead of from the radar's flash speed. */
-data class DriverProfile(val probationary: Boolean = false, val raining: Boolean = false, val earlySpeeding: Boolean = false)
+/**
+ * [earlySpeeding]: too fast from 3 km/h over the limit, instead of from the radar's flash speed.
+ * [possibleRadars]: also announce the places where a movable radar may stand ([RadarType.possible]).
+ */
+data class DriverProfile(
+    val probationary: Boolean = false,
+    val raining: Boolean = false,
+    val earlySpeeding: Boolean = false,
+    val possibleRadars: Boolean = true,
+)
 
 /** Everything the UI needs after one GPS fix. */
 data class DriveSnapshot(
@@ -31,6 +39,8 @@ data class DriveSnapshot(
     val rainLowered: Boolean = false,
     /** Next danger of the road ahead, once announced, until passed. */
     val hazard: HazardAhead? = null,
+    /** On a stretch the private radar cars keep driving at this time of the week. */
+    val patrol: Boolean = false,
 )
 
 /**
@@ -65,6 +75,7 @@ class DrivingSession(
     private var zoneTracker = ZoneTracker(zones)
     private val motion = MotionGate()
     private val hazards = HazardWatch()
+    private val patrols = PatrolWatch()
 
     /** Swaps in a newer radar list (e.g. after a pack download) without resetting the drive. */
     fun setRadars(radars: List<Radar>) {
@@ -116,6 +127,7 @@ class DrivingSession(
         val moving = motion.update(state, fix)
         val shown = stabilizer.update(fix, state.speedMps)
         engine.earlySpeeding = profile.earlySpeeding
+        engine.possibleRadars = profile.possibleRadars
         val out = engine.step(state, road, net, motion = moving, shownKmh = shown)
         // A phone at home next to a control itinerary must not enter it either.
         val zone = if (moving == Motion.MOVING) zoneTracker.step(state) else zoneTracker.idle()
@@ -123,6 +135,7 @@ class DrivingSession(
         val (hazard, hazardEvents) = hazards.step(state.timeMs, out.path, moving == Motion.MOVING, state.speedMps * 3.6) { p ->
             radars.near(p, HAZARD_RADAR_M).any { it.type == RadarType.LEVEL_CROSSING }
         }
+        val (patrol, patrolEvents) = patrols.step(state.timeMs, state.position, road?.segment?.takeIf { sure }, moving == Motion.MOVING)
         return DriveSnapshot(
             timeMs = state.timeMs,
             position = state.position,
@@ -137,12 +150,13 @@ class DrivingSession(
             upcoming = out.upcoming,
             limitAhead = out.limitAhead,
             ahead = out.ahead,
-            events = out.events + zone.events + hazardEvents,
+            events = out.events + zone.events + hazardEvents + patrolEvents,
             estimated = estimated,
             zone = zone.status,
             rainLowered = roadLimit != null && profile.raining && SpeedRules.rainLimit(roadLimit) < roadLimit &&
                 (!profile.probationary || SpeedRules.rainLimit(roadLimit) < SpeedRules.probationaryLimit(roadLimit)),
             hazard = hazard,
+            patrol = patrol,
         ).also { last = it }
     }
 

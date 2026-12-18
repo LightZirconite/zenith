@@ -77,7 +77,8 @@ struct DriveScreen: View {
                 running: model.running,
                 openedMidDrive: openedMidDrive,
                 speedKnown: model.snapshot?.speedKmh != nil,
-                // The take-off turned off in the settings: a drive lands at once, the map comes with the first position.
+                // The animations turned off in the settings (the default): a drive lands at once, the map
+                // comes with the first position, and home comes straight back at the stop.
                 skipFlight: !settings.flight
             )
     }
@@ -570,7 +571,7 @@ struct DriveScreen: View {
                 stored = f
                 if !running { openedMidDrive = false }
                 // A drive that reached the map: its summary at home; a flight cut short says nothing.
-                trip = !running && f.comingHome ? model.lastTrip : nil
+                trip = !running && f.endedOnMap ? model.lastTrip : nil
             }
             .task(id: sound) { await playFlight(sound) }
             // Each satellite locked during the search: a soft "tac", higher each time.
@@ -686,13 +687,16 @@ extension DriveScreen {
         var demoLocked = 0
         var heardLocks = 0
         var cruising = false
-        /** A drive that had reached the map just ended: the way back, the arrival backwards. */
+        /** A drive that had reached the map just ended: its summary is shown at home. */
+        var endedOnMap = false
+        /** Such an end with the animations on: the way back, the arrival backwards. */
         var comingHome = false
 
         /** The flags for a drive that just started or stopped ([now]); a flight cut short only lets the tunnel slow down. */
         func next(running now: Bool, openedMidDrive: Bool, speedKnown: Bool, skipFlight: Bool) -> Flight {
             let landed = now && (skipFlight || openedMidDrive && speedKnown)
-            return Flight(running: now, landed: landed, flightOver: landed, comingHome: !now && running && self.landed)
+            let ended = !now && running && self.landed
+            return Flight(running: now, landed: landed, flightOver: landed, endedOnMap: ended, comingHome: ended && !skipFlight)
         }
     }
 
@@ -1278,12 +1282,15 @@ extension DriveScreen {
             let lostChip = running && !demo && outage != nil
             let estimated = snapshot?.estimated == true && !lostChip
             let gpsGood = (gps.accuracyM ?? 99) <= 15
+            // A road the private radar cars keep driving at this time of the week: one chip at a time,
+            // the itinerary's comes back after it.
+            let patrolChip = running && snapshot?.patrol == true && !estimated && !lostChip
             // Control itinerary: a movable radar may be anywhere along it.
             let zone = snapshot?.zone
             let demoChip = running && demo
             let tunnelChip = running && !demo && estimated
-            let zoneChip = running && zone != nil && !estimated && !lostChip
-            let gpsChip = running && !demo && !estimated && !lostChip && zone == nil && showGps
+            let zoneChip = running && zone != nil && !patrolChip && !estimated && !lostChip
+            let gpsChip = running && !demo && !estimated && !lostChip && zone == nil && !patrolChip && showGps
             let dataChip = data.loading || data.error != nil
             HStack(spacing: 6) {
                 if demoChip {
@@ -1294,6 +1301,9 @@ extension DriveScreen {
                 }
                 if lostChip, let outage {
                     Chip(text: outage.label, dot: Ink.orange).transition(Moves.chip)
+                }
+                if patrolChip {
+                    Chip(text: "Voiture radar possible", dot: Ink.orange).transition(Moves.chip)
                 }
                 if zoneChip {
                     let km = max(1, Int(((zone?.remainingM ?? 0) / 1_000).rounded()))
@@ -1309,7 +1319,7 @@ extension DriveScreen {
                 }
             }
             .frame(height: 32)
-            .animation(Moves.spring(0.6, 1_500), value: [demoChip, tunnelChip, lostChip, zoneChip, gpsChip, dataChip])
+            .animation(Moves.spring(0.6, 1_500), value: [demoChip, tunnelChip, lostChip, patrolChip, zoneChip, gpsChip, dataChip])
             .task(id: [gpsGood, running]) {
                 if gpsGood {
                     if await DriveScreen.pause(3_000) { showGps = false }
@@ -1454,8 +1464,8 @@ extension DriveScreen {
             .animation(Moves.spring(0.85, 200), value: compact)
             .glass(shape, color: running ? Glass : Color.white)
             .animation(Moves.spring(1, 1_500), value: running)
-            // Only the touch: the flight and the way back are the sound. Without the take-off, Start has its own.
-            .tap(shape: shape, sound: !running && !SettingsStore.shared.flight ? .on : .silent, lift: 1.04, glow: running ? PressLight : PressShade) {
+            // Only the touch: the flight and the way back are the sound. Without them, Start and Stop have their own.
+            .tap(shape: shape, sound: SettingsStore.shared.flight ? .silent : running ? .off : .on, lift: 1.04, glow: running ? PressLight : PressShade) {
                 if running { DriveEngine.shared.stopByHand() } else { DriveEngine.shared.start() }
             }
             // At home, the button sends out a soft ring of light now and then: the one thing to touch.

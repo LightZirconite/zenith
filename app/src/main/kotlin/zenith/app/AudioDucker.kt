@@ -12,8 +12,9 @@ import android.os.SystemClock
 /**
  * Makes room for Zenith's sounds, like a navigation app. The music ducks under the beeps and the
  * voice: Android slides it down and back up smoothly, a little after the last sound so close alerts
- * do not make it pump. A voice may pause it instead (setting): the music slides down first, then
- * stops, and plays on ducked if beeps go on once the voice is done; beeps alone never pause it.
+ * do not make it pump. The voice and the danger beeps pause it instead (setting, on by default:
+ * ducked music under the beeps is neither heard nor quiet): it slides down first, then stops, and
+ * plays on ducked if other beeps go on after them; a single chime never pauses it.
  * One focus owner for the tones and the voice, so one never releases the other's. Spotify playing
  * on another device (car, speaker), out of the focus's reach, is lowered and put back at the same
  * moments through the driver's account ([SpotifyPlayer.duckRemote]).
@@ -75,10 +76,15 @@ class AudioDucker(context: Context) {
         }
     }
 
-    /** Ducks for a sound of [durationMs] starting now, the music back [holdMs] after it. */
-    fun duckFor(durationMs: Long, holdMs: Long = HOLD_MS) {
-        acquire()
-        handler.postDelayed({ release(holdMs = holdMs) }, durationMs)
+    /**
+     * Ducks for a sound of [durationMs] starting now, the music back [holdMs] after it. [pause]: a
+     * sound that repeats (danger beeps): the music stops and stays stopped until [holdMs] after the
+     * last of them.
+     */
+    fun duckFor(durationMs: Long, holdMs: Long = HOLD_MS, pause: Boolean = false) {
+        acquire(pause)
+        if (pause) handler.postDelayed({ release(pause = true, holdMs = 0) }, durationMs + holdMs)
+        else handler.postDelayed({ release(holdMs = holdMs) }, durationMs)
     }
 
     /**

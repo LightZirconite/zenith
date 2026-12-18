@@ -109,7 +109,7 @@ struct LimitAheadInfo: Equatable {
 /** One alert event of a fix. */
 struct DriveEvent: Equatable {
     enum Kind: String {
-        case approach, brake, passed, sectionStarted, sectionEnded, overspeed, limitChanged, zoneEntered, zoneLeft, hazard
+        case approach, brake, passed, sectionStarted, sectionEnded, overspeed, limitChanged, zoneEntered, zoneLeft, hazard, patrolEntered
     }
 
     let kind: Kind
@@ -163,6 +163,8 @@ struct Snapshot: Equatable {
     var rainLowered = false
     /** Next danger of the road ahead once announced (core HazardAhead): "Passage à niveau"… */
     var hazard: HazardInfo? = nil
+    /** On a stretch the private radar cars keep driving at this time of the week (core PatrolWatch). */
+    var patrol = false
 }
 
 /** A danger of the road ahead: what it is ([label]) and how far by the road. */
@@ -295,7 +297,8 @@ extension Snapshot {
             estimated: s.estimated,
             zone: s.drivenZone.map(ZoneInfo.init),
             rainLowered: s.rainLowered,
-            hazard: s.hazardLabel.map { HazardInfo(label: $0, distanceM: s.hazardM) }
+            hazard: s.hazardLabel.map { HazardInfo(label: $0, distanceM: s.hazardM) },
+            patrol: s.patrol
         )
     }
 }

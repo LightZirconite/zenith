@@ -179,7 +179,9 @@ final class LiveActivityManager {
             radarDistance: distance.map(short),
             radarProgress: progress,
             section: s?.section.map { "Tronçon : moyenne \(Int($0.averageKmh)), limite \($0.limitKmh) · encore \(km($0.remainingM)) km" },
-            zone: s?.zone.map { "Itinéraire de contrôle · \(max(1, Int(($0.remainingM ?? $0.lengthM) / 1_000))) km" },
+            // One line for "a radar may be around": the radar cars' road first, as on the drive screen.
+            zone: s?.patrol == true ? "Voiture radar possible"
+                : s?.zone.map { "Itinéraire de contrôle · \(max(1, Int(($0.remainingM ?? $0.lengthM) / 1_000))) km" },
             road: outage?.label ?? s?.roadName,
             tunnel: outage == nil && s?.estimated == true
         )

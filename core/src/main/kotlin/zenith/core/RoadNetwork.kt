@@ -37,6 +37,8 @@ data class RoadSegment(
     val name: String? = null,
     /** Dangers on this piece of road (level crossing, dangerous bend…), from the tile's "hazards". */
     val hazards: List<RoadHazard> = emptyList(),
+    /** When the private radar cars usually drive this piece of road ([PatrolSlots]); 0: never seen there. */
+    val patrolSlots: Int = 0,
 ) {
     init {
         require(points.size >= 2) { "segment $id needs at least 2 points" }

@@ -41,12 +41,13 @@ class TonePlayer(private val ducker: AudioDucker) {
     /** Same tones after a short silence, for a Bluetooth output that swallows its first samples. */
     private val bluetoothTracks = lazy { Tone.entries.associateWith { build(it, AudioDucker.BLUETOOTH_LEAD_MS) } }
 
-    fun play(tone: Tone) {
+    /** [pauseMusic]: the danger beeps stop the music instead of lowering it (setting). */
+    fun play(tone: Tone, pauseMusic: Boolean = false) {
         val bluetooth = ducker.bluetooth()
         val track = (if (bluetooth) bluetoothTracks.value else tracks).getValue(tone)
         val length = durationMs(tone, bluetooth).toLong()
-        // Danger beeps come up to 2 s apart: the music stays down between them instead of pumping.
-        if (tone == Tone.DANGER) ducker.duckFor(length, holdMs = DANGER_HOLD_MS) else ducker.duckFor(length)
+        // Danger beeps come up to 2 s apart: the music stays down (or stopped) between them instead of pumping.
+        if (tone == Tone.DANGER) ducker.duckFor(length, holdMs = DANGER_HOLD_MS, pause = pauseMusic) else ducker.duckFor(length)
         runCatching {
             track.stop()
             track.reloadStaticData()
