@@ -324,7 +324,7 @@ final class WarpSound {
 
     /** Engines spooling up: a sweep from deep to mid, air rushing in, rising then letting go. */
     private static func engageWave() -> [Float] {
-        let length = 2.2
+        let length = Double(ENGAGE_MS) / 1_000
         var phase = 0.0
         return pcm(length) { t, noise in
             let k = t / length

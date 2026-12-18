@@ -44,6 +44,7 @@ import zenith.core.Daylight
 import zenith.core.TileCache
 import zenith.core.TripStats
 import zenith.core.VehicleExit
+import zenith.core.ReleaseNotes
 
 /**
  * Entry points for the Swift app. A Kotlin exception reaching Swift aborts the app, so every call
@@ -348,6 +349,11 @@ object Bridge {
 
     fun tripShownMs(): Long = TripStats.SHOWN_MS
 
+    /** What a version brings, from its release text ("what's new" window); empty if it says nothing. */
+    fun releaseNotes(text: String): List<CoreNoteSection> = runCatching {
+        ReleaseNotes.parse(text).map { CoreNoteSection(it.title, it.items) }
+    }.getOrDefault(emptyList())
+
     fun autoStartAllowed(sinceMs: Long, nowMs: Long): Boolean = AutoStartPause.allows(sinceMs, nowMs)
 
     fun autoStartPausesOnStop(startedByItself: Boolean): Boolean = AutoStartPause.pausesOnStop(startedByItself)
@@ -377,6 +383,12 @@ object Bridge {
     /** Volume to put back, -1 for none; [now] -1 unknown. */
     fun spotifyRestoreVolume(before: Int, duckedTo: Int, now: Int): Int =
         SpotifyDuck.restoreVolume(before, duckedTo, now.takeIf { it >= 0 }) ?: -1
+
+    /** The volumes to send one after the other to bring a lowered device back up ([SpotifyDuck.rampUp]). */
+    fun spotifyRampUp(from: Int, to: Int): List<Int> = SpotifyDuck.rampUp(from, to)
+
+    /** Pause between two steps of that way back up (ms). */
+    fun spotifyRampStepMs(): Long = SpotifyDuck.RAMP_STEP_MS
 
     /** Canvas services to ask in order for a Spotify track. */
     fun canvasUrls(trackId: String): List<String> = CanvasService.entries.map { it.url(trackId) }

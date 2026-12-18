@@ -197,7 +197,8 @@ struct SettingsView: View {
             SettingsToggleRow(
                 icon: .flight,
                 title: "Animations de départ et d'arrivée",
-                text: settings.flight ? "Étoiles, Terre et satellites quand tu touches « Démarrer », retour dans les étoiles à l'arrêt"
+                text: settings.flight
+                    ? "Le saut dans les étoiles quand tu touches « Démarrer », et le retour vers l'accueil quand tu t'arrêtes"
                     : "Désactivé : la carte s'ouvre dès que le GPS te trouve, et l'accueil revient tout de suite à l'arrêt",
                 on: settings.flight
             ) { settings.flight = $0 }
@@ -334,6 +335,8 @@ struct SettingsView: View {
             SettingsInfoRow(icon: .updates, title: "Mises à jour", text: updateText, done: updater.state == .upToDate)
             SettingsSeparator()
             SettingsActionRow(label: "Rechercher maintenant") { updater.check() }
+            SettingsSeparator()
+            SettingsActionRow(label: "Nouveautés de la version \(updater.currentVersion)", sound: .open) { WhatsNew.shared.open() }
             if updateAvailable {
                 SettingsSeparator()
                 SettingsActionRow(label: "Installer avec SideStore", sound: .open) { updater.install() }

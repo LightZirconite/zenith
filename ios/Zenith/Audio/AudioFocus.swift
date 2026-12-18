@@ -32,19 +32,25 @@ final class AudioFocus {
     private let players = NSHashTable<AVAudioPlayer>.weakObjects()
     private let playersLock = NSLock()
 
-    static let holdMs = 1_500
+    static let holdMs = 900
     /** iOS's own duck ramp: the pause waits for the bottom of it. */
     static let fadeMs = 650
     /** Silence played before a sound on Bluetooth or CarPlay, which swallow the first samples. */
     static let bluetoothLeadMs = 300
 
-    /** [pause]: the music must stop rather than duck (spoken alerts, setting; the take-off). */
+    /** [pause]: the music must stop rather than duck (spoken alerts, when the driver asked for it). */
     func acquire(pause: Bool = false) {
         holders += 1
         cancel(&abandon)
-        if held == .none { activate(.duck) }
-        if !remoteDucked {
-            // Spotify playing on the car or a speaker: lowered there too.
+        if held == .none {
+            activate(.duck)
+        } else if holders == 1 && held == .duck {
+            // Still handing the session back (the duck already lifted): down again.
+            activate(.duck)
+        }
+        // Spotify playing on the car or a speaker: lowered there too (it goes back up as soon as the
+        // duck lifts, before the session is handed back).
+        if holders == 1 {
             remoteDucked = true
             SpotifyRemoteDuck.duck()
         }
@@ -160,7 +166,9 @@ final class AudioFocus {
             switch wanted {
             case .duck:
                 // Mode .default, not .voicePrompt: the volume buttons stay on the media volume during an alert.
-                try session.setCategory(.playback, mode: .default, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+                // Only ducked: interruptSpokenAudio paused podcasts and videos, which never came back
+                // when the session could not be handed over (a Canvas video or the small window playing).
+                try session.setCategory(.playback, mode: .default, options: [.duckOthers])
                 duckedAt = Date()
             case .pause:
                 // Not mixable: the other app is interrupted (and resumes when this session ends).
@@ -196,11 +204,11 @@ final class AudioFocus {
 
     private func releaseNow(tries: Int) {
         guard holders == 0 else { return }
-        guard held != .none else {
-            // The session was taken meanwhile (a call, Siri) or never given: Spotify on the car comes back all the same.
-            restoreRemote()
-            return
-        }
+        // Spotify on the car or a speaker goes back up now, never kept waiting for the hand-over below
+        // (which can take seconds while a sound or a video still plays), and whatever became of the
+        // session (a call or Siri may have taken it meanwhile).
+        restoreRemote()
+        guard held != .none else { return }
         // Stop ducking at once (the music rises while our last sounds ring out)…
         if held == .duck { try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers]) }
         // …and hand the session back once none of them sounds: on iOS that would cut them dead.
@@ -211,14 +219,12 @@ final class AudioFocus {
         do {
             try session.setActive(false, options: .notifyOthersOnDeactivation)
             held = .none
-            restoreRemote()
         } catch {
             // Something else still holds the output (a video): tried again in a moment.
             if tries < 130 {
                 abandon = schedule(after: 0.4) { [weak self] in self?.releaseNow(tries: tries + 1) }
             } else {
                 held = .none
-                restoreRemote()
             }
         }
     }

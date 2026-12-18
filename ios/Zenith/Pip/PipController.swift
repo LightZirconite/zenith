@@ -118,6 +118,7 @@ final class PipController: NSObject {
         let controller = AVPictureInPictureController(contentSource: source)
         controller.delegate = self
         controller.requiresLinearPlayback = true
+        PipController.hideVideoControls(controller)
         controller.canStartPictureInPictureAutomaticallyFromInline = SettingsStore.shared.autoPip
         pip = controller
         let center = NotificationCenter.default
@@ -133,6 +134,18 @@ final class PipController: NSObject {
             },
         ]
         schedule(after: 0)
+    }
+
+    /**
+     * The window is Zenith, not a video: no play / pause, no progress bar, no skip buttons; only
+     * iOS's close and back-to-Zenith remain. There is no public way: `controlsStyle` (1) is AVKit's
+     * own undocumented key, used by many apps (Zenith is installed through SideStore, no review).
+     * Set only if the controller still answers to it, so a future iOS without it changes nothing
+     * instead of crashing (an unknown key would raise).
+     */
+    private static func hideVideoControls(_ controller: AVPictureInPictureController) {
+        guard controller.responds(to: NSSelectorFromString("setControlsStyle:")) else { return }
+        controller.setValue(1, forKey: "controlsStyle")
     }
 
     private func leaving() {

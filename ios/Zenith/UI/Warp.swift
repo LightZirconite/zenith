@@ -19,20 +19,29 @@ let GLOBE_SHARE: CGFloat = 0.15
 let HOLD_MS = 250
 
 /** The dive, from the first frame of the rush to the last star; the flash comes at [LANDING] of it. */
-let DIVE_MS = 1_300
+let DIVE_MS = 950
 let LANDING: Double = 0.66
 
 /** From the start of the arrival (position locked) to the flash: the boom, the map, the music back. */
 let JUMP_IMPACT_MS = HOLD_MS + Int(Double(DIVE_MS) * LANDING)
 
+/** The scene opening like a portal from the tunnel's heart, after the flash. */
+let PORTAL_MS = 500
+
+/** The tube of stars forming around the viewer at Start, in seconds. */
+private let TUNNEL_SECONDS = 1.2
+
+/** The engines at Start, before the hum of the search takes over. */
+let ENGAGE_MS = 1_500
+
 /** The way back: the scene steps back and fades into the stars over [CLOSE_MS]... */
-let CLOSE_MS = 500
+let CLOSE_MS = 400
 
 /** ...the Earth, behind it, drifts away to its size in the tunnel... */
-let RECEDE_MS = 1_300
+let RECEDE_MS = 800
 
-/** ...then fades into the calm sky of home. */
-let HOMECOMING_MS = 2_000
+/** ...then fades into the calm sky of home, home already landing over it. */
+let HOMECOMING_MS = 1_300
 
 /**
  * Space behind the start of a drive, drawn frame by frame. At home, a calm sky drifts by. Once
@@ -87,7 +96,7 @@ private final class FlightScene: ObservableObject {
     private var started = false
     private var lock = FlightTween(0, seconds: 0.9)
     /** The tube forms around the viewer at Start. */
-    private var tunnel = FlightTween(0, seconds: 1.8)
+    private var tunnel = FlightTween(0, seconds: TUNNEL_SECONDS)
     private var orbit = FlightTween(0, seconds: 0.9)
     private var lockNow = 0.0
     private var tunnelNow = 0.0
@@ -117,7 +126,7 @@ private final class FlightScene: ObservableObject {
             started = true
             epoch = now
             lock = FlightTween(lockGoal, seconds: 0.9)
-            tunnel = FlightTween(tunnelGoal, seconds: 1.8)
+            tunnel = FlightTween(tunnelGoal, seconds: TUNNEL_SECONDS)
             orbit = FlightTween(orbitGoal, seconds: 0.9)
             home = view.home
             if let h = view.home { globe.aimAt(lat: h.lat, lon: h.lon) }
@@ -185,7 +194,7 @@ private final class FlightScene: ObservableObject {
         }
         let searched = searchingSince.map { now - $0 } ?? 0
         // Progressive: from a cruise to a race over the first seconds, a little more per satellite.
-        let race = 0.9 * min(searched / 8, 1) + 0.06 * Double(min(view.gps.used, 8))
+        let race = 0.9 * min(searched / 5, 1) + 0.06 * Double(min(view.gps.used, 8))
         let cruise = 0.035 + tunnelNow * (0.45 + race)
         let dive = FlightJump(ms: arriveMs).dive
         // The rush, from the very start of the dive.
@@ -324,7 +333,7 @@ private struct FlightBack {
         let vanish = on ? min(max((ms - Double(RECEDE_MS)) / Double(HOMECOMING_MS - RECEDE_MS), 0), 1) : 0
         let near = (1 - recede) * (1 - recede)
         // The take-off backwards: the stars stream back toward the heart, fast at first, then rest.
-        speed = on ? -9 * pow(1 - recede, 1.6) * FlightBack.smooth(ms / 250) : 0
+        speed = on ? -9 * pow(1 - recede, 1.6) * FlightBack.smooth(ms / 180) : 0
         tube = on ? 0.75 * (1 - FlightBack.smooth(vanish)) : 0
         glow = on ? 0.35 * near * FlightBack.smooth(ms / Double(CLOSE_MS)) : 0
         drift = on ? FlightBack.smooth(recede * 1.1) : 0

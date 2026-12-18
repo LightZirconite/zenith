@@ -2,7 +2,7 @@
 """Writes the SideStore (AltStore format) source of the iOS app, the new build first.
 
     sidestore_source.py previous.json out.json --version 0.1.N --build N --url IPA_URL --size BYTES \
-        --notes "commit message" --repo Owner/zenith
+        --notes "what is new" --commit SHA --repo Owner/zenith
 
 SideStore compares "version" (x.y.z) to the installed one and offers the update; the app compares
 "buildVersion". The 5 latest builds are listed (older IPAs are removed from the release by the CI).
@@ -26,6 +26,7 @@ def main() -> int:
     p.add_argument("--url", required=True)
     p.add_argument("--size", required=True, type=int)
     p.add_argument("--notes", default="")
+    p.add_argument("--commit", default="")
     p.add_argument("--repo", required=True)
     a = p.parse_args()
 
@@ -47,6 +48,9 @@ def main() -> int:
         "size": a.size,
         "minOSVersion": "26.0",
     }
+    # The commit of this build: the next one lists what changed since (release_notes.py).
+    if a.commit:
+        new["commit"] = a.commit
     versions = [new] + [v for v in versions if v.get("buildVersion") != a.build][: KEEP - 1]
 
     source = {

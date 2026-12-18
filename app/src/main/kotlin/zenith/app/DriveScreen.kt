@@ -151,7 +151,7 @@ private fun Modifier.portalReveal(progress: Float): Modifier {
 private enum class HomeView { IDLE, FLIGHT, DRIVE }
 
 /** The flight lasts at least this long, even when the position comes at once (demo, warm GPS). */
-private const val MIN_FLIGHT_MS = 3_500L
+private const val MIN_FLIGHT_MS = 2_000L
 
 /** The music steps aside for the flight, but not longer than this if the GPS takes its time. */
 private const val MUSIC_AWAY_MAX_MS = 12_000L
@@ -166,9 +166,9 @@ private const val ROADS_WAIT_MS = 20_000L
 private val BottomIn = fadeIn(tween(500, delayMillis = 400)) +
     slideInVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow)) { it }
 
-/** After a drive, once the Earth has drifted away into the stars. */
-private val BottomInLate = fadeIn(tween(500, delayMillis = 1_100)) +
-    slideInVertically(tween(700, delayMillis = 1_000, easing = EaseOutBack)) { it }
+/** After a drive, as the Earth dwindles into the stars. */
+private val BottomInLate = fadeIn(tween(400, delayMillis = 650)) +
+    slideInVertically(tween(600, delayMillis = 550, easing = EaseOutBack)) { it }
 private val BottomOut = fadeOut(tween(200)) + slideOutVertically(tween(300)) { it / 2 }
 
 /** The drive's cards step back and fade with the scene. */
@@ -352,7 +352,7 @@ fun DriveScreen(
                 if (before == FlightPhase.IDLE) {
                     sound.musicAway()
                     sound.engage()
-                    delay(1_400)
+                    delay(ENGAGE_MS - 600L)
                 }
                 sound.startHum()
             }
@@ -428,7 +428,7 @@ fun DriveScreen(
         when {
             showMap -> {
                 sceneUp = true
-                portal.animateTo(1f, tween(650, easing = FastOutSlowInEasing))
+                portal.animateTo(1f, tween(PORTAL_MS, easing = FastOutSlowInEasing))
             }
             running -> {
                 sceneUp = true
@@ -479,8 +479,8 @@ fun DriveScreen(
     Box(Modifier.fillMaxSize().background(Bg)) {
         AnimatedVisibility(
             visible = !flightOver,
-            // The way back starts under the fading scene at once.
-            enter = if (comingHome) EnterTransition.None else fadeIn(tween(800)),
+            // The way back starts under the fading scene at once; without the animations, home's sky simply fades in.
+            enter = if (comingHome) EnterTransition.None else fadeIn(tween(if (flightWanted) 600 else 400)),
             exit = fadeOut(tween(200)),
         ) {
             Starfield(
@@ -588,8 +588,8 @@ fun DriveScreen(
         // then they rush past the viewer as the jump begins.
         AnimatedVisibility(
             visible = phase == FlightPhase.SEARCH || (phase == FlightPhase.ARRIVE && !diving && !landed),
-            enter = fadeIn(tween(700, delayMillis = 900)) +
-                slideInVertically(tween(900, delayMillis = 900, easing = FastOutSlowInEasing)) { it / 4 },
+            enter = fadeIn(tween(600, delayMillis = 550)) +
+                slideInVertically(tween(800, delayMillis = 550, easing = FastOutSlowInEasing)) { it / 4 },
             exit = fadeOut(tween(300)) + scaleOut(tween(400), targetScale = 1.8f),
         ) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -629,9 +629,13 @@ fun DriveScreen(
                         // the distance as the Earth drifts away.
                         // The take-off backwards: home comes back from the viewer's side, the way it
                         // left, and lands with a little give.
-                        initialState == HomeView.DRIVE && targetState == HomeView.IDLE ->
-                            (fadeIn(tween(350, delayMillis = 950)) + scaleIn(tween(950, delayMillis = 900, easing = EaseOutBack), initialScale = 2.4f))
+                        initialState == HomeView.DRIVE && targetState == HomeView.IDLE && comingHome ->
+                            (fadeIn(tween(300, delayMillis = 450)) + scaleIn(tween(750, delayMillis = 400, easing = EaseOutBack), initialScale = 2.4f))
                                 .togetherWith(fadeOut(tween(250)) + scaleOut(tween(400), targetScale = 0.85f))
+                        // Without the animations: home is simply back, at once.
+                        targetState == HomeView.IDLE && !flightWanted ->
+                            (fadeIn(tween(300, delayMillis = 100)) + scaleIn(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.92f))
+                                .togetherWith(fadeOut(tween(200)) + scaleOut(tween(250), targetScale = 0.95f))
                         // A flight cut short: home comes out of the distance as the stars slow down.
                         targetState == HomeView.IDLE ->
                             (fadeIn(tween(700, delayMillis = 350)) + scaleIn(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessVeryLow), initialScale = 0.55f))
@@ -1030,7 +1034,7 @@ private fun TripCard(summary: TripSummary?, comingHome: Boolean) {
     }
     AnimatedVisibility(
         visible = summary != null,
-        enter = fadeIn(tween(500, delayMillis = if (comingHome) 1_300 else 300)) +
+        enter = fadeIn(tween(500, delayMillis = if (comingHome) 800 else 300)) +
             scaleIn(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow), initialScale = 0.9f),
         exit = fadeOut(tween(300)) + scaleOut(tween(300), targetScale = 0.95f),
     ) {

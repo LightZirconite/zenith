@@ -53,4 +53,18 @@ class SpotifyDuckTest {
         assertNull(SpotifyDuck.restoreVolume(before = 80, duckedTo = 20, now = 45))
         assertNull(SpotifyDuck.restoreVolume(before = 6, duckedTo = 6, now = 6))
     }
+
+    @Test
+    fun `the way back up is a short fade ending on the volume`() {
+        assertEquals(listOf(33, 44, 51, 54), SpotifyDuck.rampUp(15, 54))
+        assertEquals(listOf(11), SpotifyDuck.rampUp(10, 11))
+        assertEquals(emptyList(), SpotifyDuck.rampUp(40, 40))
+        assertEquals(emptyList(), SpotifyDuck.rampUp(40, 20))
+        for (from in 0..100) for (to in from..100) {
+            val ramp = SpotifyDuck.rampUp(from, to)
+            if (to > from) assertEquals(to, ramp.last())
+            assertEquals(ramp.sorted().distinct(), ramp)
+            assertTrue(ramp.size <= 4)
+        }
+    }
 }

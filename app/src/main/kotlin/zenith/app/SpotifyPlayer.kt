@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -21,6 +22,7 @@ import zenith.core.SpotifyDuck
 import zenith.core.SpotifyTrack
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * What the driver's Spotify plays, read from the Web API while a drive runs, for a driver without
@@ -81,6 +83,9 @@ object SpotifyPlayer {
     private var ducked: Ducked? = null
     /** Lowering and putting back run in the order asked, never crossing. */
     private val duckOrder = Mutex()
+
+    /** Counts the ducks asked: a way back up stops as soon as a newer one comes. */
+    private val duckTurn = AtomicInteger()
 
     /** Follows the player until [stop]; idempotent, nothing without a client id. */
     fun start() {
@@ -153,12 +158,20 @@ object SpotifyPlayer {
 
     /**
      * Zenith's sounds start ([AudioDucker] takes the focus): Spotify playing on another device is
-     * lowered too. Any thread, never waits: the sound plays at once, the volume follows.
+     * lowered too. Any thread, never waits: the sound plays at once, the volume follows. A way back
+     * up still under way stops at its next step and the device goes down again.
      */
     fun duckRemote() {
+        duckTurn.incrementAndGet()
         scope.launch {
             duckOrder.withLock {
-                if (ducked != null || !SpotifyAuth.state.value.connected) return@withLock
+                if (!SpotifyAuth.state.value.connected) return@withLock
+                ducked?.let { d ->
+                    // Already lowered, or its way back up was cut short: down to the same level again.
+                    val to = SpotifyDuck.duckedVolume(d.before)
+                    if (d.duckedTo != to && setVolume(d.deviceId, to)) ducked = d.copy(duckedTo = to)
+                    return@withLock
+                }
                 val device = activeDevice() ?: return@withLock
                 if (!SpotifyDuck.shouldDuck(device.type, device.supportsVolume, device.playing, SpotifyAuth.state.value.premium)) return@withLock
                 val before = device.volume ?: return@withLock
@@ -169,15 +182,33 @@ object SpotifyPlayer {
         }
     }
 
-    /** Zenith's sounds are over (the focus is given back): the lowered device goes back, unless the driver changed it. */
+    /**
+     * Zenith's sounds are over (the focus is given back): the lowered device goes back up in a short
+     * fade ([SpotifyDuck.rampUp]), unless the driver changed its volume meanwhile.
+     */
     fun restoreRemote() {
+        val turn = duckTurn.get()
         scope.launch {
             duckOrder.withLock {
                 val d = ducked ?: return@withLock
-                ducked = null
                 val now = activeDevice()?.takeIf { it.id == d.deviceId }?.volume
-                val back = SpotifyDuck.restoreVolume(d.before, d.duckedTo, now) ?: return@withLock
-                setVolume(d.deviceId, back)
+                val back = SpotifyDuck.restoreVolume(d.before, d.duckedTo, now)
+                if (back == null) {
+                    ducked = null
+                    return@withLock
+                }
+                var sent = d.duckedTo
+                for (volume in SpotifyDuck.rampUp(d.duckedTo, back)) {
+                    if (duckTurn.get() != turn) {
+                        // Zenith speaks again: the next duck takes it down from here.
+                        ducked = d.copy(duckedTo = sent)
+                        return@withLock
+                    }
+                    if (!setVolume(d.deviceId, volume)) break
+                    sent = volume
+                    delay(SpotifyDuck.RAMP_STEP_MS)
+                }
+                ducked = null
             }
         }
     }

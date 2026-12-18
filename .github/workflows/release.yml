@@ -37,6 +37,9 @@ jobs:
           echo "::error::release ne publie que depuis main (lancée sur $GITHUB_REF_NAME) : rien n'est publié. Pour compiler une branche : build-apk."
           exit 1
       - uses: actions/checkout@v7
+        with:
+          # The whole history and the tags: the release text lists the commits since the last version.
+          fetch-depth: 0
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -76,8 +79,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="0.1.${ZENITH_BUILD_NUMBER}"
+          # What is new since the last version, in plain words: shown by the app after the update.
+          previous=$(git describe --tags --abbrev=0 --match 'v0.1.*' HEAD 2>/dev/null || true)
+          python3 scripts/release_notes.py "$previous" > notes.md
+          cat notes.md
           gh release create "v$version" zenith.apk \
             --title "Zenith $version" \
-            --notes "$(git log -1 --pretty=%B)" \
+            --notes-file notes.md \
             --target "$GITHUB_SHA" \
             --latest
