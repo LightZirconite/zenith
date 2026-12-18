@@ -5,7 +5,8 @@
 - Sécurité routière map (radars.securite-routiere.gouv.fr, the official map's own feed): radars newer
   than the data.gouv list, section lengths, and the "itinéraires de contrôle" where a movable radar
   rotates between cabins (published as zones).
-- OSM speed cameras and enforcement relations (ODbL): measured direction, sections, extra radars.
+- OSM speed cameras and enforcement relations (ODbL): direction, sections, extra radars; and the
+  towns of France, to read the official "from A to B" of each radar (see directions()).
 - Our Lufop database (pipeline/harvest_lufop.py): mobile / roadwork radars and ones missing above.
 
 Usage:
@@ -18,6 +19,12 @@ With --france (the road tiles of the data release, from the France extract), rad
 and its border (a radar in a French road tile or the next one) and the rest of the harvest (Lufop
 abroad, for holidays) goes to radars_abroad.json, which the apps fetch only when driving abroad; the
 check then compares the French part only.
+
+Which way a radar measures: "dir" is the traffic's heading when it is sure (an OSM enforcement
+relation, or a camera's look confirmed or turned round by the official "from A to B"), "toward" the
+rough heading of that official text alone, "axis" the line an OSM camera looks along when nothing
+says which way the traffic goes (OSM maps where the camera looks: a camera that flashes faces looks
+against the traffic).
 
 official.json caches the last good copy of both official sources: when one is down, the merge uses
 its cached copy instead of losing it (the file is rewritten with whatever was fetched fresh). A source
@@ -32,6 +39,7 @@ import math
 import os
 import sys
 import time
+import unicodedata
 import urllib.request
 import re
 from collections import Counter
@@ -53,6 +61,10 @@ SR_TYPES = {
 SR_PAUSE_S = 0.3  # between two detail requests: stay gentle (all discriminants once a month)
 SR_DETAIL_MAX_AGE_S = 30 * 86400
 SR_DETAIL_FAILURES = 5  # failed detail requests in a row: the map is down, the cache serves the rest
+# Every other radar's detail holds its "from A to B": read little by little (a few minutes a pass,
+# the whole map in two days), then again twice a year (a direction does not change).
+SR_TEXT_PER_RUN = 300
+SR_TEXT_MAX_AGE_S = 180 * 86400
 # A fresh official list smaller than this share of its last good copy is a broken answer (format
 # change, wrong file), not news: the cached copy is kept.
 MIN_FRESH = 0.8
@@ -62,6 +74,26 @@ MERGE_M = 80
 TWIN_M = 150
 # A speed camera this close to a section camera is the section camera itself (OSM tags both).
 SECTION_CAMERA_M = 30
+# Cameras of two kinds (speed against red light or level crossing) on the same spot are one cabin,
+# whatever official radar of their own kind stands further.
+SPOT_M = 30
+NON_SPEED = ("RED_LIGHT", "LEVEL_CROSSING")
+# What a radar measures, from the start of a rule's name in its official detail, when it measures
+# no speed.
+CROSSING_RULES = (("Franchissement de feu", "RED_LIGHT"), ("Franchissement de voie", "LEVEL_CROSSING"))
+# The official "from A to B" against a camera's direction: within the first, the same way; beyond
+# the second, the camera looks at the faces (turned round); between, it looks across the road and
+# says nothing of the traffic.
+SAME_WAY_DEG = 60
+OTHER_WAY_DEG = 120
+# A town this close gives no heading (the radar may be past its centre); a village this far, or a
+# town further than France is long, is a namesake.
+PLACE_MIN_M = 2_000
+VILLAGE_MAX_M = 100_000
+PLACE_MAX_M = 900_000
+PLACE_RANKS = {"city": 0, "town": 1, "village": 2}
+CARDINALS = {"NORD": 0, "NORD EST": 45, "EST": 90, "SUD EST": 135, "SUD": 180, "SUD OUEST": 225, "OUEST": 270, "NORD OUEST": 315}
+COMPASS = ("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW")
 # FIXED and DISCRIMINANT name the same cabins differently across sources.
 FAMILY = {"DISCRIMINANT": "FIXED"}
 ROAD_CHORD_MAX_DEG = 75  # a section's road at a camera, against the straight line between its cameras
@@ -112,6 +144,86 @@ def limit_kmh(value):
     return v if v is not None and 5 <= v <= 130 else None
 
 
+def angle_diff(a, b):
+    return abs((a - b + 180) % 360 - 180)
+
+
+def place_key(text):
+    """A place name as the map's texts and OSM can be compared: capitals without accents nor
+    punctuation, "ST" spelled out, "ROCHE SUR YON (LA)" put back in order."""
+    s = str(text).upper().replace("Œ", "OE").replace("Æ", "AE")
+    s = "".join(c for c in unicodedata.normalize("NFD", s) if not unicodedata.combining(c))
+    m = re.fullmatch(r"(.*?)\s*\((LA|LE|LES|L)\)\s*", s)
+    if m:
+        s = f"{m.group(2)} {m.group(1)}"
+    s = re.sub(r"[^A-Z0-9]+", " ", re.sub(r"\(.*?\)", " ", s))
+    s = re.sub(r"\bST\b", "SAINT", re.sub(r"\bSTE\b", "SAINTE", s))
+    return " ".join(s.split())
+
+
+def place_index(places):
+    """The towns of the OSM step ([name, lat, lon, rank] rows) by place_key."""
+    index = {}
+    for name, lat, lon, rank in places or ():
+        index.setdefault(place_key(name), []).append(((lat, lon), rank))
+    return index
+
+
+def locate(text, pos, index):
+    """One end of a "from A to B": ("heading", degrees) for a compass point, ("place", position,
+    meters away) for the nearest town of that name, None for the rest (a street, "centre ville")."""
+    key = re.sub(r"^(LE|LA|L) (?=(NORD|SUD|EST|OUEST)\b)", "", place_key(text))
+    if key in CARDINALS:
+        return ("heading", CARDINALS[key])
+    found = [(d, p) for p, rank in index.get(key, ())
+             if (d := distance(pos, p)) <= (VILLAGE_MAX_M if rank >= 2 else PLACE_MAX_M)]
+    if not found:
+        return None
+    d, p = min(found)
+    return ("place", p, d)
+
+
+def text_heading(text, pos, index):
+    """Rough heading of the traffic a radar at pos measures, from the official map's "A vers B", or
+    None: towards B, or away from A, whichever town is far enough to tell (their mean when both are;
+    the line from A to B when the radar stands in both). Measured against 255 OSM cameras: within
+    30° of the camera's line three times in four, within 60° nineteen times in twenty."""
+    parts = re.split(r"\s+vers\s+", " " + (text or "").strip(), flags=re.I)
+    if len(parts) != 2:
+        return None
+    origin = re.split(r"\s+sens\s+", parts[0], flags=re.I)[-1]  # "RD8N sens Aubagne vers Toulon"
+    a, b = locate(origin, pos, index), locate(parts[1], pos, index)
+    if b and b[0] == "heading":
+        return float(b[1])
+    if a and a[0] == "heading":
+        return float((a[1] + 180) % 360)
+    onward = bearing(pos, b[1]) if b and b[2] >= PLACE_MIN_M else None
+    so_far = bearing(a[1], pos) if a and a[2] >= PLACE_MIN_M else None
+    if onward is None and so_far is None:
+        return bearing(a[1], b[1]) if a and b and distance(a[1], b[1]) >= PLACE_MIN_M / 2 else None
+    if onward is None or so_far is None:
+        return so_far if onward is None else onward
+    if angle_diff(onward, so_far) > 90:
+        # The radar is not between the two (a ring road, a town passed by): only a town much
+        # further than the other still tells the way.
+        return so_far if a[2] >= 3 * b[2] else onward if b[2] >= 3 * a[2] else None
+    x = math.cos(math.radians(onward)) + math.cos(math.radians(so_far))
+    y = math.sin(math.radians(onward)) + math.sin(math.radians(so_far))
+    return round(math.degrees(math.atan2(y, x)) % 360, 1)
+
+
+def osm_direction(value):
+    """An OSM direction=* in degrees: a number or a compass point ("NE"); None for anything else."""
+    v = str(value or "").strip().upper()
+    if v in COMPASS:
+        return COMPASS.index(v) * 22.5
+    try:
+        d = float(v)
+    except ValueError:
+        return None
+    return round(d % 360, 1) if 0 <= d <= 360 else None
+
+
 def official():
     meta = json.loads(fetch(OFFICIAL_DATASET))
     csvs = [r for r in meta["resources"] if r["format"].lower() == "csv"]
@@ -132,22 +244,29 @@ def official():
 
 
 def sr_detail(rid):
-    """Limit (light vehicles) and section length of one radar of the Sécurité routière map."""
+    """Limit (light vehicles), section length, direction ("LILLE vers PARIS") of one radar of the
+    Sécurité routière map; and its kind when it measures a crossing (red light, level crossing)
+    and no speed."""
     d = json.loads(fetch(SR_DETAIL.format(rid), timeout=60))
-    limit = next((limit_kmh(m.group(1)) for r in d.get("rulesmesured") or []
-                  if (m := re.fullmatch(r"Vitesse VL (\d+)", (r.get("name") or "").strip()))), None)
+    rules = [(r.get("name") or "").strip() for r in d.get("rulesmesured") or []]
+    limit = next((limit_kmh(m.group(1)) for n in rules if (m := re.fullmatch(r"Vitesse VL (\d+)", n))), None)
+    kind = None if any(n.startswith("Vitesse") for n in rules) else next(
+        (k for n in rules for start, k in CROSSING_RULES if n.startswith(start)), None)
     try:
         length = round(float(str(d.get("radartronconkm") or "").replace(",", ".")) * 1000)
     except ValueError:
         length = None
-    return {"limit": limit, "len": length or None}
+    return {"limit": limit, "len": length or None, "kind": kind,
+            "dirtext": " ".join(str(d.get("radardirection") or "").split())}
 
 
 def securite_routiere(known_ids, discriminant_ids, details):
-    """Radars and control itineraries of the official map. Details (one request each) only for the
+    """Radars and control itineraries of the official map. Details (one request each) first for the
     sections, whose length the list lacks, for the discriminants, whose car limit only the map gives
     ([discriminant_ids]: the data.gouv ones), and for radars the data.gouv list does not have yet;
-    [details] caches them by id (refreshed after SR_DETAIL_MAX_AGE_S) and is updated in place."""
+    then, SR_TEXT_PER_RUN a pass, for every other radar: its "from A to B", the only word on which
+    way it measures. [details] caches them by id (refreshed after SR_DETAIL_MAX_AGE_S, the others
+    after SR_TEXT_MAX_AGE_S) and is updated in place."""
     radars, zones = [], []
     for e in json.loads(fetch(SR_LIST, timeout=120)):
         try:
@@ -163,28 +282,34 @@ def securite_routiere(known_ids, discriminant_ids, details):
         if kind is None:
             continue
         radars.append({"id": f"fr-{e['id']}", "pos": pos, "type": kind, "limit": None, "src": ["sr"]})
-    read = failures = 0
+    read = failures = texts = 0
     now = int(time.time())
     for r in radars:
-        # Without the data.gouv list at all, no detail for the plain radars: thousands of requests otherwise.
-        if (r["type"] not in ("SECTION_END", "DISCRIMINANT") and r["id"] not in discriminant_ids
-                and (not known_ids or r["id"] in known_ids)):
-            continue
+        # Without the data.gouv list at all, every radar would look new: they wait their turn below.
+        first = (r["type"] in ("SECTION_END", "DISCRIMINANT") or r["id"] in discriminant_ids
+                 or bool(known_ids) and r["id"] not in known_ids)
         cached = details.get(r["id"])
-        if (cached is None or now - cached["at"] > SR_DETAIL_MAX_AGE_S) and failures < SR_DETAIL_FAILURES:
+        due = cached is None or now - cached["at"] > (SR_DETAIL_MAX_AGE_S if first else SR_TEXT_MAX_AGE_S)
+        # A detail read before its direction was kept is read again, on the same slow budget.
+        slow = not first or not due
+        if (due or "dirtext" not in cached) and (not slow or texts < SR_TEXT_PER_RUN) and failures < SR_DETAIL_FAILURES:
             try:
                 cached = details[r["id"]] = {**sr_detail(r["id"][3:]), "at": now}
                 read += 1
+                texts += slow
                 failures = 0
             except Exception as e:  # noqa: BLE001 - one detail missing keeps the radar, without it
                 print(f"détail {r['id']} indisponible : {e}")
                 failures += 1
             time.sleep(SR_PAUSE_S)
         if cached:
-            r.update({k: v for k, v in cached.items() if k != "at"})
+            r.update({k: v for k, v in cached.items() if k not in ("at", "kind") and v not in (None, "")})
+            r["type"] = cached.get("kind") or r["type"]
     if failures >= SR_DETAIL_FAILURES:
         print(f"::warning::détails de la carte Sécurité routière indisponibles ({failures} échecs de suite) : copies en cache gardées")
-    print(f"Sécurité routière : {len(radars)} radars, {len(zones)} itinéraires, {read} détails lus ({len(details)} en cache)")
+    known = sum(1 for r in radars if "dirtext" in details.get(r["id"], {}))
+    print(f"Sécurité routière : {len(radars)} radars, {len(zones)} itinéraires, {read} détails lus ({len(details)} en cache, "
+          f"sens officiel connu ou cherché pour {known})")
     return radars, zones
 
 
@@ -271,39 +396,59 @@ def lufop_time(value):
 
 
 def osm_elements(pbf):
-    """Enforcement relations, speed cameras and member node locations from an OSM extract."""
+    """Enforcement relations, speed cameras and member node locations from an OSM extract; and its
+    towns ([name, lat, lon, rank] rows, rank as in PLACE_RANKS): the place nodes, plus each commune
+    under its own name at its centre (a merged commune's name stands on no place node)."""
     import osmium  # only needed for this weekly step
 
     class Relations(osmium.SimpleHandler):
-        """Pass 1: enforcement relations and the node ids they reference."""
+        """Pass 1: enforcement relations and the node ids they reference; communes and their centre."""
 
         def __init__(self):
             super().__init__()
             self.relations = []
             self.refs = set()
             self.section_ends = set()  # from / to nodes of the average speed sections
+            self.communes = []  # (name, centre node id)
+            self.centres = set()
 
         def relation(self, r):
-            if r.tags.get("type") != "enforcement":
+            tags = r.tags
+            if tags.get("boundary") == "administrative" and tags.get("admin_level") == "8" and "name" in tags:
+                centres = sorted((m.role != "admin_centre", m.ref) for m in r.members if m.type == "n" and m.role in ("admin_centre", "label"))
+                if centres:
+                    self.communes.append((tags["name"], centres[0][1]))
+                    self.centres.add(centres[0][1])
+                return
+            if tags.get("type") != "enforcement":
                 return
             members = [{"type": {"n": "node", "w": "way", "r": "relation"}[m.type], "ref": m.ref, "role": m.role} for m in r.members]
-            self.relations.append({"type": "relation", "id": r.id, "tags": dict((t.k, t.v) for t in r.tags), "members": members})
+            self.relations.append({"type": "relation", "id": r.id, "tags": dict((t.k, t.v) for t in tags), "members": members})
             self.refs.update(m["ref"] for m in members if m["type"] == "node")
-            if r.tags.get("enforcement") == "average_speed":
+            if "average_speed" in enforcement_kinds(tags.get("enforcement")):
                 self.section_ends.update(m["ref"] for m in members if m["type"] == "node" and m["role"] in ("from", "to"))
 
-
     class Nodes(osmium.SimpleHandler):
-        """Pass 2: speed camera nodes and the locations of relation members."""
+        """Pass 2: speed camera nodes, the locations of relation members, the towns."""
 
-        def __init__(self, refs):
+        def __init__(self, refs, centres):
             super().__init__()
             self.refs = refs
+            self.centres = centres
             self.nodes = []
             self.relative = set()  # cameras tagged direction=forward/backward
+            self.places = []
+            self.located = {}  # commune centre → (lat, lon, rank)
 
         def node(self, n):
             tags = n.tags
+            if not len(tags) and n.id not in self.refs and n.id not in self.centres:
+                return
+            rank = PLACE_RANKS.get(tags.get("place"))
+            if rank is not None and "name" in tags:
+                self.places.append([tags["name"], round(n.location.lat, 5), round(n.location.lon, 5), rank])
+            if n.id in self.centres:
+                self.located[n.id] = (round(n.location.lat, 5), round(n.location.lon, 5), PLACE_RANKS["village"] if rank is None else rank)
             if tags.get("highway") == "speed_camera" or n.id in self.refs:
                 self.nodes.append({"type": "node", "id": n.id, "lat": n.location.lat, "lon": n.location.lon,
                                    "tags": dict((t.k, t.v) for t in tags)})
@@ -332,7 +477,7 @@ def osm_elements(pbf):
 
     rel = Relations()
     rel.apply_file(pbf)
-    nodes = Nodes(rel.refs)
+    nodes = Nodes(rel.refs, rel.centres)
     nodes.apply_file(pbf)
     ways = WayBearings(nodes.relative | rel.section_ends)
     if ways.wanted:
@@ -343,11 +488,18 @@ def osm_elements(pbf):
             e["way_bearing"] = found[0]
         if found and e["id"] in rel.section_ends:
             e["way_bearings"] = found
-    return nodes.nodes + rel.relations
+    # One row per name and spot (a commune and its own place node say the same), the larger rank kept.
+    places = {}
+    for name, lat, lon, rank in nodes.places + [[name, *nodes.located[ref]] for name, ref in rel.communes if ref in nodes.located]:
+        spot = (place_key(name), round(lat, 2), round(lon, 2))
+        if spot not in places or rank < places[spot][3]:
+            places[spot] = [name, lat, lon, rank]
+    return nodes.nodes + rel.relations, list(places.values())
 
 
-def angle_diff(a, b):
-    return abs((a - b + 180) % 360 - 180)
+def enforcement_kinds(value):
+    """What an enforcement relation checks: "maxspeed;traffic_signals" is both."""
+    return {k.strip() for k in str(value or "").split(";")}
 
 
 def road_direction(node, chord):
@@ -361,17 +513,23 @@ def road_direction(node, chord):
 
 
 def osm_items(elements):
+    """Cameras ({id, pos, limit, dir, type}) and average speed sections of the OSM elements. A
+    camera's own direction=* is where it looks, not where the traffic goes (OSM wiki): only a
+    relation's from → device says the traffic's heading, flagged "sure". A device its relations
+    reach from opposite sides measures both ways: no direction."""
     nodes = {e["id"]: e for e in elements if e["type"] == "node"}
     items = {}
     for e in elements:
         if e["type"] == "node" and e.get("tags", {}).get("highway") == "speed_camera":
             t = e["tags"]
-            d = speed(t.get("direction")) if str(t.get("direction", "")).replace(".", "").isdigit() else None
+            d = osm_direction(t.get("direction"))
             # forward / backward: relative to the way the camera stands on.
             if d is None and "way_bearing" in e and t.get("direction") in ("forward", "backward"):
                 d = round((e["way_bearing"] + (180 if t["direction"] == "backward" else 0)) % 360, 1)
-            items[e["id"]] = {"pos": (e["lat"], e["lon"]), "limit": limit_kmh(t.get("maxspeed")), "dir": d, "type": "FIXED"}
+            items[e["id"]] = {"id": e["id"], "pos": (e["lat"], e["lon"]), "limit": limit_kmh(t.get("maxspeed")), "dir": d, "type": "FIXED"}
     sections = []
+    seen = {}  # device → the headings its relations give
+    measured = set()  # devices a relation says measure speed
     for r in (e for e in elements if e["type"] == "relation"):
         t = r.get("tags", {})
         members = {}
@@ -379,23 +537,28 @@ def osm_items(elements):
             if m["type"] == "node" and m["ref"] in nodes:
                 members.setdefault(m["role"], nodes[m["ref"]])
         roles = {role: (n["lat"], n["lon"]) for role, n in members.items()}
-        device_ref = next((m["ref"] for m in r["members"] if m["role"] == "device" and m["type"] == "node"), None)
-        kind = t.get("enforcement")
-        if kind == "average_speed" and "from" in roles and "to" in roles:
+        kinds = enforcement_kinds(t.get("enforcement"))
+        if "average_speed" in kinds and "from" in roles and "to" in roles:
             chord = bearing(roles["from"], roles["to"])
-            sections.append({"from": roles["from"], "to": roles["to"], "limit": limit_kmh(t.get("maxspeed")),
+            sections.append({"id": r["id"], "from": roles["from"], "to": roles["to"], "limit": limit_kmh(t.get("maxspeed")),
                              "from_dir": road_direction(members["from"], chord), "to_dir": road_direction(members["to"], chord)})
             continue
-        device = roles.get("device")
-        if device is None:
+        # Height, weight, distance, toll, phone, seat belt or checkpoint devices are no radars.
+        if not kinds & {"maxspeed", "traffic_signals"} or "device" not in roles:
             continue
+        device, device_ref = roles["device"], members["device"]["id"]
         direction = bearing(roles["from"], device) if "from" in roles and distance(roles["from"], device) > 5 else (
             bearing(device, roles["to"]) if "to" in roles and distance(device, roles["to"]) > 5 else None)
-        item = items.setdefault(device_ref, {"pos": device, "limit": None, "dir": None, "type": "FIXED"})
-        item["dir"] = direction if direction is not None else item["dir"]
+        item = items.setdefault(device_ref, {"id": device_ref, "pos": device, "limit": None, "dir": None, "type": "FIXED"})
+        if direction is not None:
+            seen.setdefault(device_ref, []).append(direction)
         item["limit"] = limit_kmh(t.get("maxspeed")) or item["limit"]
-        if kind == "traffic_signals":
-            item["type"] = "RED_LIGHT"
+        if "maxspeed" in kinds:
+            measured.add(device_ref)
+        item["type"] = "FIXED" if device_ref in measured else "RED_LIGHT"
+    for ref, headings in seen.items():
+        one_way = all(angle_diff(h, headings[0]) <= 90 for h in headings)
+        items[ref].update({"dir": headings[0], "sure": True} if one_way else {"dir": None})
     return list(items.values()), sections
 
 
@@ -443,20 +606,32 @@ def lufop_items(path):
 
 def merge_official(gouv, sr):
     """data.gouv list + Sécurité routière map. Same id (or same type within MERGE_M) = same radar;
-    the map adds its newer radars and the section lengths ("end_len", used only without a start).
+    the map adds its newer radars, the section lengths ("end_len", used only without a start) and
+    each radar's "from A to B" ("dirtext").
     The list gives a discriminant radar its heavy-vehicle limit (fr-12016: 80 where the map says
     "Vitesse VL 110"): dropped for the map's car limit. Without it the radar keeps no limit (OSM may
     give one: its camera limit is the cars'; else the app takes the road's), never a too low one that
-    says "Ralentis" for nothing."""
+    says "Ralentis" for nothing.
+    Both file the compact urban radars under one type, speed and red light alike: the one numbered
+    like the crossing radars (FE…) and given no speed watches a red light (each of the 20 the map
+    details, 12/2026: "Vitesse VL 50" under a plain number, "Franchissement de feux" under FE…;
+    113 of them were announced as speed cameras)."""
     for g in gouv:
         if g["type"] == "DISCRIMINANT":
             g["limit"] = None
+    for r in gouv + sr:
+        if r["type"] == "FIXED" and r["id"].startswith("fr-FE") and not r.get("limit"):
+            r["type"] = "RED_LIGHT"
     by_id = {r["id"]: r for r in gouv}
+    on_map = {r["id"] for r in sr}
     out = list(gouv)
     for r in sr:
-        # Same type nearby, or a FIXED / DISCRIMINANT pair standing on the same spot (the list's type wins).
+        # Same type nearby, or a FIXED / DISCRIMINANT pair standing on the same spot (the list's type
+        # wins): the same radar under a new id. Never a radar the map itself shows under its own id
+        # (fr-FE121009 was lost in fr-FE121008, 47 m away: two red-light cameras of one crossroads).
         g = by_id.get(r["id"]) or min(
-            (o for o in gouv if distance(o["pos"], r["pos"]) <= (MERGE_M if o["type"] == r["type"] else SECTION_CAMERA_M)
+            (o for o in gouv if o["id"] not in on_map
+             and distance(o["pos"], r["pos"]) <= (MERGE_M if o["type"] == r["type"] else SECTION_CAMERA_M)
              and family(o["type"]) == family(r["type"])),
             key=lambda o: distance(o["pos"], r["pos"]), default=None)
         if g is None:
@@ -465,16 +640,43 @@ def merge_official(gouv, sr):
         else:
             g["src"].append("sr")
             g["limit"] = g["limit"] or r.get("limit")
+            if r.get("dirtext"):
+                g["dirtext"] = r["dirtext"]
         if g["type"] == "SECTION_END" and r.get("len"):
             g["end_len"] = r["len"]
     return out
 
 
-def merge(official_radars, osm, sections, lufop=()):
+def same_device(radar, kind, d):
+    """An OSM or Lufop camera of [kind], d meters from [radar], is most likely that radar: within
+    MERGE_M for the same kind of camera (speed; red light or level crossing; a section's camera, which
+    OSM also tags as a plain one), on the very spot for another kind."""
+    mine = radar["type"]
+    alike = (family(mine) == family(kind) or mine in NON_SPEED and kind in NON_SPEED
+             or mine in ("SECTION_START", "SECTION_END") and kind == "FIXED")
+    return d <= (MERGE_M if alike else SPOT_M)
+
+
+def device_of(near, kind):
+    """The radar a camera of [kind] is, among [near] ((distance, index, radar) within MERGE_M): the
+    nearest one it most likely is (same_device), else the nearest one. A camera of another kind
+    30 to 80 m from a lone official radar is that radar under a wrong tag (OSM maps red-light and
+    level-crossing cameras as plain speed cameras), not a speed camera the official list forgot:
+    kept apart, it was announced twice."""
+    near = sorted(near, key=lambda t: t[:2])
+    return next((r for d, _, r in near if same_device(r, kind, d)), near[0][2] if near else None)
+
+
+def merge(official_radars, osm, sections, lufop=(), places=None):
+    """[places]: place_index of the OSM step's towns, None with an osm_radars.json from before it
+    (directions then stay as OSM gives them, see directions())."""
     cell = lambda p: (round(p[0] * 100), round(p[1] * 100))  # ~1 km buckets
     grid = {}
     for o in official_radars:
         grid.setdefault(cell(o["pos"]), []).append(o)
+        said = text_heading(o["dirtext"], o["pos"], places) if places and o.get("dirtext") else None
+        if said is not None:
+            o["said"] = said
 
     def nearby(p, radius):
         c = cell(p)
@@ -484,6 +686,10 @@ def merge(official_radars, osm, sections, lufop=()):
                     if distance(o["pos"], p) <= radius:
                         yield o
 
+    def official_for(item):
+        return device_of(((distance(o["pos"], item["pos"]), k, o) for k, o in enumerate(nearby(item["pos"], MERGE_M))),
+                         item["type"])
+
     # Radars only OSM or Lufop know, bucketed like the official ones; the list index breaks
     # distance ties the way a scan of the list in order would.
     extra, extra_grid = [], {}
@@ -492,50 +698,51 @@ def merge(official_radars, osm, sections, lufop=()):
         extra_grid.setdefault(cell(e["pos"]), []).append((len(extra), e))
         extra.append(e)
 
-    def nearest_extra(p):
-        c = cell(p)
-        near = ((distance(e["pos"], p), k, e) for di in (-1, 0, 1) for dj in (-1, 0, 1)
+    def nearest_extra(item):
+        c = cell(item["pos"])
+        near = ((distance(e["pos"], item["pos"]), k, e) for di in (-1, 0, 1) for dj in (-1, 0, 1)
                 for k, e in extra_grid.get((c[0] + di, c[1] + dj), []))
-        return min(((d, k, e) for d, k, e in near if d <= MERGE_M), key=lambda t: t[:2], default=(None, None, None))[2]
+        return device_of(((d, k, e) for d, k, e in near if d <= MERGE_M), item["type"])
 
     for k, item in enumerate(osm):
-        match = min(nearby(item["pos"], MERGE_M), key=lambda o: distance(o["pos"], item["pos"]), default=None)
+        match = official_for(item)
         if match:
-            match.setdefault("dir", item["dir"])
-            if match.get("dir") is None:
-                match["dir"] = item["dir"]
+            # Several cameras around one official radar: the nearest one's direction.
+            d = distance(match["pos"], item["pos"])
+            if item["dir"] is not None and d < match.get("dir_m", math.inf):
+                match.update(dir=item["dir"], dir_m=d, dir_sure=bool(item.get("sure")))
             match["limit"] = match["limit"] or item["limit"]
             match["src"].append("osm")
         else:
-            add_extra({"id": f"osm-{k}", "pos": item["pos"], "type": item["type"], "limit": item["limit"], "dir": item["dir"], "src": ["osm"]})
+            add_extra({"id": f"osm-n{item['id']}" if "id" in item else f"osm-{k}", "pos": item["pos"], "type": item["type"],
+                       "limit": item["limit"], "dir": item["dir"], "dir_sure": bool(item.get("sure")), "src": ["osm"]})
 
     # Lufop last: fills limits, confirms, and adds what the others miss (mobile, roadwork…).
-    # Its undocumented "azimut" is compared with known directions (report only, not used yet).
+    # Its undocumented "azimut" is compared with the official headings (report only, not used yet).
     azimut_diffs = []
     by_flash = {}
     for item in lufop:
-        match = min(nearby(item["pos"], MERGE_M), key=lambda o: distance(o["pos"], item["pos"]), default=None)
+        match = official_for(item)
         if match is None:
-            match = nearest_extra(item["pos"])
+            match = nearest_extra(item)
         if match:
             match["limit"] = match["limit"] or item["limit"]
             match["src"].append("lufop")
-            if match.get("dir") is not None and item.get("azimut") is not None:
-                diff = abs((item["azimut"] - match["dir"] + 180) % 360 - 180)
+            if match.get("said") is not None and item.get("azimut") is not None:
+                diff = angle_diff(item["azimut"], match["said"])
                 azimut_diffs.append(diff)
                 by_flash.setdefault(item["flash"], []).append(diff)
         else:
             add_extra({k: v for k, v in item.items() if k not in ("azimut", "flash")} | {"src": ["lufop"]})
     if azimut_diffs:
-        same = sum(1 for d in azimut_diffs if d <= 30) / len(azimut_diffs)
-        opposite = sum(1 for d in azimut_diffs if d >= 150) / len(azimut_diffs)
-        summary([f"### Azimut Lufop contre sens connus : {len(azimut_diffs)} radars comparés, "
-                 f"{same:.0%} dans le même sens (±30°), {opposite:.0%} à l'opposé. Seuil pour s'en servir : 95 %.",
+        share = lambda ds, test: f"{sum(1 for d in ds if test(d)) / len(ds):.0%}"
+        same, opposite = lambda d: d <= SAME_WAY_DEG, lambda d: d >= OTHER_WAY_DEG
+        summary([f"### Azimut Lufop contre le sens officiel (« de A vers B ») : {len(azimut_diffs)} radars comparés, "
+                 f"{share(azimut_diffs, same)} dans le sens des voitures (±{SAME_WAY_DEG}°), {share(azimut_diffs, opposite)} à l'opposé. "
+                 "Seuil pour s'en servir : 95 % d'un côté.",
                  "", "Par valeur de « flash » (si l'une donne le sens à coup sûr, elle tranche) :",
-                 "| flash | radars | même sens | opposé |", "|---|---|---|---|"]
-                + [f"| {f} | {len(d)} | {sum(1 for x in d if x <= 30) / len(d):.0%} | {sum(1 for x in d if x >= 150) / len(d):.0%} |"
-                   for f, d in sorted(by_flash.items(), key=lambda kv: -len(kv[1]))])
-
+                 "| flash | radars | sens des voitures | opposé |", "|---|---|---|---|"]
+                + [f"| {f} | {len(d)} | {share(d, same)} | {share(d, opposite)} |" for f, d in sorted(by_flash.items(), key=lambda kv: -len(kv[1]))])
     radars = official_radars + extra
     for k, s in enumerate(sections):
         chord = round(distance(s["from"], s["to"]))
@@ -547,22 +754,76 @@ def merge(official_radars, osm, sections, lufop=()):
         d = bearing(s["from"], s["to"])
         d_from = d if s.get("from_dir") is None else s["from_dir"]
         d_to = d if s.get("to_dir") is None else s["to_dir"]
-        ends = [e for e in nearby(s["to"], 300) if e["type"] == "SECTION_END"]
+        # Not an official end the map sends the other way: the section of the opposite carriageway.
+        ends = [e for e in nearby(s["to"], 300) if e["type"] == "SECTION_END"
+                and (e.get("said") is None or angle_diff(e["said"], d_to) < OTHER_WAY_DEG)]
         limit = s["limit"] or next((e["limit"] for e in ends if e["limit"]), None)
         # The official map's road length beats the straight line, always shorter than the road.
         length = max([chord] + [e["end_len"] for e in ends if e.get("end_len") and e["end_len"] <= chord * SECTION_LEN_MAX_RATIO])
         for e in ends:
-            e["dir"] = e.get("dir") or d_to
-            e["has_start"] = True
-        radars.append({"id": f"sec-{k}", "pos": s["from"], "type": "SECTION_START", "limit": limit, "dir": d_from, "len": length, "src": ["osm"]})
+            # The section's own direction, never the one of a camera standing nearby (the facing
+            # camera's sent fr-20099 the other way: the average stopped 45 m after its start).
+            e.update(dir=d_to, dir_sure=True, has_start=True)
+        name = f"sec-r{s['id']}" if "id" in s else f"sec-{k}"
+        radars.append({"id": name, "pos": s["from"], "type": "SECTION_START", "limit": limit, "dir": d_from, "dir_sure": True,
+                       "len": length, "src": ["osm"]})
         if not ends:
-            radars.append({"id": f"sec-{k}-end", "pos": s["to"], "type": "SECTION_END", "limit": limit, "dir": d_to, "src": ["osm"]})
+            radars.append({"id": f"{name}-end", "pos": s["to"], "type": "SECTION_END", "limit": limit, "dir": d_to, "dir_sure": True,
+                           "src": ["osm"]})
     # A section end without a known start carries the section length: the app places the start on
     # the road behind it (and can pick up a section already under way).
     for r in radars:
         if r["type"] == "SECTION_END" and r.get("end_len") and not r.get("has_start"):
             r["len"] = r["end_len"]
-    return absorb_twins(radars)
+    radars = absorb_twins(radars)
+    return directions(radars) if places else radars
+
+
+def directions(radars):
+    """Settles which way each radar measures, in place. An OSM camera's direction is where it looks:
+    along the traffic when it flashes backs, against it when it flashes faces (a third of the
+    official radars, measured). The official "from A to B" ("said", rough) tells which:
+    - within SAME_WAY_DEG of it, the camera's direction is the traffic's ("dir");
+    - beyond OTHER_WAY_DEG, it is turned round;
+    - between, the camera looks across the road and only the text stays ("toward");
+    - no camera direction: the text alone ("toward");
+    - no text: a relation's direction is the traffic's already; a camera's look is kept as a line
+      without a way ("axis": both ways of the roads along it are alerted, never a crossing road).
+    A relation the text contradicts keeps no direction at all (both ways alerted)."""
+    tally = Counter()
+    for r in radars:
+        d, said, sure = r.get("dir"), r.get("said"), r.get("dir_sure")
+        if d is None:
+            if said is not None:
+                r["toward"] = said
+                tally["sens du texte officiel seul"] += 1
+            continue
+        if said is None:
+            if sure:
+                tally["sens d'une relation ou d'un tronçon OSM"] += 1
+            else:
+                r["dir"], r["axis"] = None, round(d % 180, 1)
+                tally["sens inconnu : axe de la caméra seul"] += 1
+            continue
+        diff = angle_diff(d, said)
+        if sure:
+            if diff >= OTHER_WAY_DEG:
+                r["dir"] = None
+                tally["relation OSM contredite par le texte officiel : aucun sens"] += 1
+            else:
+                tally["sens d'une relation ou d'un tronçon OSM"] += 1
+        elif diff <= SAME_WAY_DEG:
+            tally["caméra confirmée par le texte officiel"] += 1
+        elif diff >= OTHER_WAY_DEG:
+            r["dir"] = round((d + 180) % 360, 1)
+            tally["caméra de face, retournée par le texte officiel"] += 1
+        else:
+            r["dir"], r["toward"] = None, said
+            tally["caméra en travers : texte officiel seul"] += 1
+    unread = sum(1 for r in radars if r.get("dirtext") and r.get("said") is None)
+    summary(["### Sens des radars", "| | radars |", "|---|---|"] + [f"| {k} | {v} |" for k, v in tally.most_common()]
+            + [f"| texte officiel non compris (rue, lieu-dit, pays) | {unread} |"])
+    return radars
 
 
 def family(kind):
@@ -604,8 +865,8 @@ def absorb_twins(radars):
         twin["src"] = twin["src"] + [s for s in r["src"] if s not in twin["src"]]
         if twin["type"] not in ("SECTION_START", "SECTION_END"):
             twin["limit"] = twin.get("limit") or r.get("limit")
-        if twin.get("dir") is None:
-            twin["dir"] = r.get("dir")
+        if twin.get("dir") is None and r.get("dir") is not None:
+            twin.update(dir=r["dir"], dir_sure=bool(r.get("dir_sure")))
     summary([f"Doublons entre sources fondus : {absorbed}"])
     return kept
 
@@ -650,7 +911,8 @@ def write_pack(radars, zones, gouv_url, out):
         "radars": [
             {k: v for k, v in {
                 "id": r["id"], "lat": round(r["pos"][0], 6), "lon": round(r["pos"][1], 6), "type": r["type"],
-                "limit": r.get("limit"), "dir": r.get("dir"), "len": r.get("len"), "at": r.get("at"),
+                "limit": r.get("limit"), "dir": r.get("dir"), "toward": r.get("toward"), "axis": r.get("axis"),
+                "len": r.get("len"), "at": r.get("at"),
                 "src": "+".join(sorted(set(r["src"]))),
             }.items() if v is not None}
             for r in radars
@@ -665,7 +927,7 @@ def write_pack(radars, zones, gouv_url, out):
         json.dump(doc, f, separators=(",", ":"))
     by_src = Counter(r["src"] for r in doc["radars"])
     by_type = Counter(r["type"] for r in doc["radars"])
-    with_dir = sum(1 for r in doc["radars"] if "dir" in r)
+    with_dir = sum(1 for r in doc["radars"] if "dir" in r or "toward" in r)
     zone_km = sum(sum(distance(a, b) for a, b in zip(z["pts"], z["pts"][1:])) for z in zones) / 1000
     summary(
         [f"### {os.path.basename(out)} : {len(doc['radars'])} radars, {with_dir} avec sens, "
@@ -739,16 +1001,21 @@ def main():
     sys.argv = [sys.argv[0]] + args
     mode = sys.argv[1]
     if mode == "osm":
-        items, sections = osm_items(osm_elements(sys.argv[2]))
+        elements, places = osm_elements(sys.argv[2])
+        items, sections = osm_items(elements)
         with open(sys.argv[3], "w", encoding="utf-8") as f:
-            json.dump({"items": items, "sections": sections}, f, separators=(",", ":"))
-        print(f"OSM : {len(items)} radars, {len(sections)} tronçons")
+            json.dump({"items": items, "sections": sections, "places": places}, f, separators=(",", ":"), ensure_ascii=False)
+        print(f"OSM : {len(items)} radars ({sum(1 for i in items if i.get('sure'))} avec le sens des voitures, "
+              f"{sum(1 for i in items if i['dir'] is not None and not i.get('sure'))} avec le regard de la caméra), "
+              f"{len(sections)} tronçons, {len(places)} villes et villages")
     elif mode == "merge":
         osm = json.load(open(sys.argv[2]))
         items = [{**i, "pos": tuple(i["pos"]), "limit": limit_kmh(i["limit"])} for i in osm["items"]]
         sections = [{**x, "from": tuple(x["from"]), "to": tuple(x["to"])} for x in osm["sections"]]
         gouv, gouv_url, sr, zones = official_sources(sys.argv[5] if len(sys.argv) > 5 else None)
-        radars = merge(merge_official(gouv, sr), items, sections, lufop_items(sys.argv[3]))
+        if "places" not in osm:
+            print("::warning::osm_radars.json d'avant le répertoire des villes : sens des radars laissés tels quels jusqu'au prochain data.yml")
+        radars = merge(merge_official(gouv, sr), items, sections, lufop_items(sys.argv[3]), place_index(osm.get("places")) or None)
         if tiles and abroad_out:
             home = [r for r in radars if in_france(r["pos"][0], r["pos"][1], tiles)]
             write_pack(home, zones, gouv_url, sys.argv[4])
