@@ -43,4 +43,26 @@ object SpotifyDuck {
         if (duckedTo >= before) return null
         return before.takeIf { now == null || now == duckedTo }
     }
+
+    /** Pause between two steps of the way back up (ms), on top of each request's own time. */
+    const val RAMP_STEP_MS = 120L
+
+    /**
+     * The volumes sent one after the other to bring the device from [from] back to [to]: a few
+     * steps on an easing curve, fast at first and gentle at the end, like a fade, instead of one
+     * jump (the driver heard the music snap back up, seconds late). Ends exactly on [to]; empty
+     * when there is nothing to raise.
+     */
+    fun rampUp(from: Int, to: Int): List<Int> {
+        if (to <= from) return emptyList()
+        val steps = mutableListOf<Int>()
+        for (f in RAMP) {
+            val v = from + ((to - from) * f + 0.5).toInt()
+            if (v > (steps.lastOrNull() ?: from)) steps += v
+        }
+        if (steps.last() != to) steps += to
+        return steps
+    }
+
+    private val RAMP = doubleArrayOf(0.45, 0.75, 0.92, 1.0)
 }

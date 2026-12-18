@@ -12,10 +12,22 @@ enum SpotifyRemoteDuck {
     private static var ducked: (deviceId: String, before: Int32, to: Int32)?
     private static var last: Task<Void, Never>?
 
-    /** Zenith starts speaking (the first sound holds the session). */
+    /** Counts the ducks asked: a way back up stops as soon as a newer one comes. */
+    private static var turn = 0
+
+    /** Zenith starts speaking (the first sound holds the session). A way back up under way stops and goes down again. */
     static func duck() {
+        turn += 1
         chain {
-            guard ducked == nil, let found = await activeDevice(), let id = found.1.id, let volume = found.1.volumePercent else { return }
+            if let d = ducked {
+                // Already lowered, or its way back up was cut short: down to the same level again.
+                let to = Bridge.shared.spotifyDuckedVolume(current: d.before)
+                if d.to != to, let answer = await setVolume(to, d.deviceId), (200..<300).contains(answer.status) {
+                    ducked = (d.deviceId, d.before, to)
+                }
+                return
+            }
+            guard let found = await activeDevice(), let id = found.1.id, let volume = found.1.volumePercent else { return }
             let (player, device) = found
             let premium: Int32 = SpotifyAuth.shared.premium.map { $0 ? 1 : 0 } ?? -1
             guard Bridge.shared.spotifyShouldDuck(
@@ -29,14 +41,33 @@ enum SpotifyRemoteDuck {
         }
     }
 
-    /** Zenith is done (the session handed back): the device back to its volume. */
+    /**
+     * Zenith is done (the music no longer ducked): the device back to its volume in a short fade
+     * (core SpotifyDuck.rampUp), unless the driver changed it meanwhile.
+     */
     static func restore() {
+        let mine = turn
         chain {
             guard let d = ducked else { return }
-            ducked = nil
             let now = await activeDevice().flatMap { $0.1.id == d.deviceId ? $0.1.volumePercent : nil } ?? -1
             let back = Bridge.shared.spotifyRestoreVolume(before: d.before, duckedTo: d.to, now: Int32(now))
-            if back >= 0 { _ = await setVolume(back, d.deviceId) }
+            guard back >= 0 else {
+                ducked = nil
+                return
+            }
+            var sent = d.to
+            for step in Bridge.shared.spotifyRampUp(from: d.to, to: back) {
+                let volume = Int32(step.intValue)
+                if turn != mine {
+                    // Zenith speaks again: the next duck takes it down from here.
+                    ducked = (d.deviceId, d.before, sent)
+                    return
+                }
+                guard let answer = await setVolume(volume, d.deviceId), (200..<300).contains(answer.status) else { break }
+                sent = volume
+                try? await Task.sleep(nanoseconds: UInt64(Bridge.shared.spotifyRampStepMs()) * 1_000_000)
+            }
+            ducked = nil
         }
     }
 

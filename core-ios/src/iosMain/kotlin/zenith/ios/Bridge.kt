@@ -352,6 +352,12 @@ object Bridge {
     fun spotifyRestoreVolume(before: Int, duckedTo: Int, now: Int): Int =
         SpotifyDuck.restoreVolume(before, duckedTo, now.takeIf { it >= 0 }) ?: -1
 
+    /** The volumes to send one after the other to bring a lowered device back up ([SpotifyDuck.rampUp]). */
+    fun spotifyRampUp(from: Int, to: Int): List<Int> = SpotifyDuck.rampUp(from, to)
+
+    /** Pause between two steps of that way back up (ms). */
+    fun spotifyRampStepMs(): Long = SpotifyDuck.RAMP_STEP_MS
+
     /** Canvas services to ask in order for a Spotify track. */
     fun canvasUrls(trackId: String): List<String> = CanvasService.entries.map { it.url(trackId) }
 
