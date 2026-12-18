@@ -159,6 +159,10 @@ fun SettingsScreen(
             ToggleRow("Voitures radar", "Prévenu en arrivant sur une route où les voitures radar privées roulent souvent à cette heure-ci", settings.patrols, icon = Glyphs.car, tint = Color(0xFF64D2FF)) { on ->
                 onChange { it.copy(patrols = on) }
             }
+            Divider()
+            ToggleRow("GPS perdu", "Prévenu quand Zenith ne te trouve plus depuis 15 secondes : il n'annonce plus rien tant que le GPS n'est pas revenu", settings.sayGps, icon = Glyphs.auto, tint = Color(0xFF8E8E93)) { on ->
+                onChange { it.copy(sayGps = on) }
+            }
         }
         Section(
             "Limites de vitesse",

@@ -87,6 +87,8 @@ final class DriveModel {
     private(set) var nearbyZones: [ZoneInfo] = []
     /** Roads within about 600 m of the car, for the small window's own map. */
     private(set) var nearbyRoads: [RoadLine] = []
+    /** Roads around the car that the radar cars keep driving at this hour: drawn orange on the maps. */
+    private(set) var nearbyPatrols: [RoadLine] = []
     /** Speed straight from each fix, before the road horizon: the big number. Nil in the demo. */
     private(set) var liveSpeed: Int?
     /** The position is missing during the drive (nil while fixes come): no speed is shown then. */
@@ -171,6 +173,10 @@ final class DriveModel {
         if zones != nearbyZones { nearbyZones = zones }
     }
 
+    func setPatrols(_ roads: [RoadLine]) {
+        if roads != nearbyPatrols { nearbyPatrols = roads }
+    }
+
     func setRoads(_ roads: [RoadLine]) {
         if roads != nearbyRoads { nearbyRoads = roads }
     }
@@ -191,5 +197,6 @@ final class DriveModel {
         nearbyRadars = []
         nearbyZones = []
         nearbyRoads = []
+        nearbyPatrols = []
     }
 }

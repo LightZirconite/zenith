@@ -33,6 +33,8 @@ data class SettingsState(
     val possibleRadars: Boolean = true,
     /** Roads the private radar cars keep driving at this time of the week: said on entering one. */
     val patrols: Boolean = true,
+    /** "GPS perdu, plus d'alertes" said aloud when the signal stays lost. */
+    val sayGps: Boolean = true,
     /** Beeps getting faster while too fast near a radar. */
     val dangerBeeps: Boolean = true,
     /** The music pauses for the voice and the danger beeps (else it only slides down and back up). */
@@ -99,6 +101,7 @@ object UserSettings {
             hazards = p.getBoolean("say_hazards", true),
             possibleRadars = p.getBoolean("say_possible", true),
             patrols = p.getBoolean("say_patrols", true),
+            sayGps = p.getBoolean("say_gps", true),
             dangerBeeps = p.getBoolean("danger_beeps", true),
             // New key: the music now pauses for the alerts by default, the older choices are not kept.
             pauseMusic = p.getBoolean("alerts_pause", true),
@@ -138,6 +141,7 @@ object UserSettings {
             putBoolean("say_hazards", next.hazards)
             putBoolean("say_possible", next.possibleRadars)
             putBoolean("say_patrols", next.patrols)
+            putBoolean("say_gps", next.sayGps)
             putBoolean("danger_beeps", next.dangerBeeps)
             putBoolean("alerts_pause", next.pauseMusic)
             putBoolean("auto_stop", next.autoStop)

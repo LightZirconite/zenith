@@ -18,6 +18,8 @@ struct PipScreen: View {
     let snapshot: Snapshot?
     let radars: [RadarInfo]
     var zones: [ZoneInfo] = []
+    /** Roads the radar cars keep driving at this hour. */
+    var patrols: [RoadLine] = []
     var media: MediaInfo? = nil
     var canvas: Bool = false
     /** The music's room chosen by a tap on the drive screen, if any. */
@@ -78,7 +80,7 @@ struct PipScreen: View {
             ZStack {
                 Color.black
                 if let snapshot, let pose {
-                    PipMap(snapshot: snapshot, pose: pose, roads: roads, radars: radars, zones: zones, unit: unit)
+                    PipMap(snapshot: snapshot, pose: pose, roads: roads, radars: radars, zones: zones, patrols: patrols, unit: unit)
                 }
                 LinearGradient(
                     stops: [
@@ -526,12 +528,14 @@ private struct PipMap: View {
     let roads: [RoadLine]
     let radars: [RadarInfo]
     let zones: [ZoneInfo]
+    let patrols: [RoadLine]
     let unit: CGFloat
 
     var body: some View {
         Canvas { ctx, size in
             let p = PipProjection(pose: pose, size: size, unit: unit)
             drawRoads(&ctx, p, size)
+            drawPatrols(&ctx, p)
             drawZones(&ctx, p)
             drawAhead(&ctx, p)
             drawRadars(&ctx, p, size)
@@ -563,6 +567,14 @@ private struct PipMap: View {
                 with: .linearGradient(fade, startPoint: CGPoint(x: 0, y: fadeTo), endPoint: CGPoint(x: 0, y: max(fadeFrom, fadeTo + 1))),
                 style: StrokeStyle(lineWidth: unit * kind.width * zoom, lineCap: .round, lineJoin: .round)
             )
+        }
+    }
+
+    /** Roads the radar cars keep driving at this hour: a soft solid orange. */
+    private func drawPatrols(_ ctx: inout GraphicsContext, _ p: PipProjection) {
+        let style = StrokeStyle(lineWidth: unit * 1.9, lineCap: .round, lineJoin: .round)
+        for road in patrols {
+            ctx.stroke(p.path(p.clip(road.points.map(p.local))), with: .color(PipPalette.zone.opacity(0.38)), style: style)
         }
     }
 

@@ -132,4 +132,18 @@ class PatrolsTest {
         assertTrue(snaps.all { it.upcoming == null && it.alerts.isEmpty() })
         assertTrue(snaps.flatMap { it.events }.none { it is AlertEvent.Approach || it is AlertEvent.Brake || it is AlertEvent.Passed })
     }
+
+    @Test
+    fun `the map gets the roads the cars drive now, around the car only`() {
+        val network = RoadNetwork(
+            listOf(
+                road(1, 1, 2, 0.0, 1_000.0, patrol = slots),
+                road(2, 2, 3, 1_000.0, 2_000.0),
+                road(3, 3, 4, 9_000.0, 10_000.0, patrol = slots),
+            ),
+        )
+        assertEquals(listOf(1L), network.patrolled(Sim.ll(0.0, 500.0), 3_000.0, tuesdayAfternoon).map { it.id })
+        // Wednesday, same hour: the cars are not usually there.
+        assertEquals(emptyList(), network.patrolled(Sim.ll(0.0, 500.0), 3_000.0, tuesdayAfternoon + 24 * 3_600_000L))
+    }
 }

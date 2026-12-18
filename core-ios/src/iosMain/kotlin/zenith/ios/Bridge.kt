@@ -15,6 +15,7 @@ import zenith.core.DriverProfile
 import zenith.core.DrivingSession
 import zenith.core.GpsFix
 import zenith.core.GpsLoss
+import zenith.core.GpsLossVoice
 import zenith.core.Glide
 import zenith.core.Gpx
 import zenith.core.HttpAnswer
@@ -138,6 +139,13 @@ object Bridge {
         }
     }.getOrDefault(emptyList())
 
+    /** Roads around the car that the radar cars keep driving at [nowMs] (RoadNetwork.patrolled), for the maps. */
+    fun patrolRoads(network: RoadNetwork?, lat: Double, lon: Double, radiusM: Double, nowMs: Long): List<CoreRoad> = runCatching {
+        network?.patrolled(LatLon(lat, lon), radiusM, nowMs).orEmpty().map { s ->
+            CoreRoad(s.points.flatMap { listOf(it.lat, it.lon) }, s.roadClass)
+        }
+    }.getOrDefault(emptyList())
+
     /** A cached road tile (gzip), read as it inflates; nil when missing or damaged. */
     fun tileFile(path: String): List<RoadSegment>? = runCatching {
         val source = GzipSource(path)
@@ -203,6 +211,17 @@ object Bridge {
 
     /** No fix for [silenceMs] and no estimated position: the screen says "GPS perdu" (see GpsLoss). */
     fun gpsLost(silenceMs: Long, coasting: Boolean): Boolean = GpsLoss.lost(silenceMs, coasting)
+
+    private var gpsVoice = GpsLossVoice()
+
+    /** A new drive: nothing said about the signal yet. */
+    fun gpsVoiceReset() {
+        gpsVoice = GpsLossVoice()
+    }
+
+    /** Asked every second: what to say about a signal that stays lost, or its return; empty for nothing (GpsLossVoice). */
+    fun gpsVoice(lost: Boolean, off: Boolean, nowMs: Long): String =
+        runCatching { gpsVoice.step(lost, off, nowMs)?.text }.getOrNull() ?: ""
 
     /** The drive [p] ended is a false start: it ends whatever the "automatic stop" setting says. */
     fun parkFalseStart(p: ParkDetector): Boolean = p.falseStart

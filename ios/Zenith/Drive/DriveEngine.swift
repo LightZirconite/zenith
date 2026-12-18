@@ -110,6 +110,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         ending = false
         lastSignal = nil
         locationOff = false
+        Bridge.shared.gpsVoiceReset()
         generation += 1
         let gen = generation
         lastPipelineFixMs = 0
@@ -447,6 +448,11 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         } else {
             setOutage(nil)
         }
+        // A loss that lasts is also heard: a phone in a pocket shows nothing (core GpsLossVoice).
+        let say = Bridge.shared.gpsVoice(lost: model.gpsOutage == .lost, off: model.gpsOutage == .off, nowMs: Self.nowMs())
+        guard !say.isEmpty, settings.sayGps, let tones else { return }
+        tones.play(.chime)
+        if settings.voice { speaker?.say(say, delayMs: tones.durationMs(.chime) + 80, pauseMusic: settings.pauseMusic) }
     }
 
     private func setOutage(_ outage: GpsOutage?) {
@@ -572,12 +578,14 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         lastShown = s
         var nearby: ([RadarInfo], [ZoneInfo])?
         var roads: [RoadLine]?
+        var patrols: [RoadLine]?
         let due = lastNearbyMs == 0 || s.timeMs - lastNearbyMs >= 3_000
         if due {
             lastNearbyMs = s.timeMs
             let radars = radarIndex.map { Bridge.shared.nearbyRadars(index: $0, lat: s.position.lat, lon: s.position.lon, radiusM: 3_000).map(RadarInfo.init) } ?? []
             let zones = radarData.map { Bridge.shared.nearbyZones(data: $0, lat: s.position.lat, lon: s.position.lon, marginM: 4_000).map(ZoneInfo.init) } ?? []
             nearby = (radars, zones)
+            patrols = Bridge.shared.patrolRoads(network: roadNetwork(), lat: s.position.lat, lon: s.position.lon, radiusM: 3_000, nowMs: Self.nowMs()).map(RoadLine.init)
         }
         // The roads only feed the small window: not worked out while it cannot show (screen off,
         // window closed), at once when it may again.
@@ -600,6 +608,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             }
             if let n = nearby { self.model.setNearby(radars: n.0, zones: n.1) }
             if let roads { self.model.setRoads(roads) }
+            if let patrols { self.model.setPatrols(patrols) }
             s.events.forEach(self.announce)
             self.danger = s.alerts.first(where: { $0.overLimit }).map { (seenMs: Self.nowMs(), distanceM: $0.distanceM, speedMps: Double(s.speedKmh ?? 0) / 3.6) }
             if self.settings.liveActivity { LiveActivityManager.shared.update(s) }

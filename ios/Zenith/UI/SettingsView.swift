@@ -149,6 +149,13 @@ struct SettingsView: View {
                 text: "Prévenu en arrivant sur une route où les voitures radar privées roulent souvent à cette heure-ci",
                 on: settings.patrols
             ) { settings.patrols = $0 }
+            SettingsSeparator()
+            SettingsToggleRow(
+                icon: .gpsLost,
+                title: "GPS perdu",
+                text: "Prévenu quand Zenith ne te trouve plus depuis 15 secondes : il n'annonce plus rien tant que le GPS n'est pas revenu",
+                on: settings.sayGps
+            ) { settings.sayGps = $0 }
         }
     }
 
@@ -573,6 +580,7 @@ private struct SettingsIcon {
     static let hazards = SettingsIcon(symbol: "exclamationmark.triangle.fill", rgb: 0xFFD60A)
     static let possibleRadars = SettingsIcon(symbol: "camera.fill", rgb: 0xFF9F0A)
     static let patrols = SettingsIcon(symbol: "car.side.fill", rgb: 0x64D2FF)
+    static let gpsLost = SettingsIcon(symbol: "location.slash.fill", rgb: 0x8E8E93)
     static let autoStart = SettingsIcon(symbol: "power", rgb: 0x32D74B)
     static let moving = SettingsIcon(symbol: "car.fill", rgb: 0x34C759)
     static let autoStop = SettingsIcon(symbol: "parkingsign", rgb: 0x8E8E93)

@@ -123,6 +123,13 @@ class RoadNetwork(segments: Collection<RoadSegment>) {
     }
 
     /** Every drivable direction of every segment within [radiusM] of [p]. */
+    /**
+     * The roads within about [radiusM] of [p] that the radar cars keep driving at [epochMs]
+     * ([PatrolSlots]), for the map: the driver sees such a stretch before entering it.
+     */
+    fun patrolled(p: LatLon, radiusM: Double, epochMs: Long): List<RoadSegment> =
+        index.query(BBox.around(p, radiusM)).filter { PatrolSlots.hot(it.patrolSlots, epochMs) }.distinctBy { it.id }
+
     fun candidates(p: LatLon, radiusM: Double): List<RoadCandidate> {
         val frame = LocalFrame(p)
         val out = mutableListOf<RoadCandidate>()

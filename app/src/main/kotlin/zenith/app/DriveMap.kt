@@ -128,6 +128,8 @@ fun DriveMap(
         holder.showRadars(radars, snapshot?.alerts?.map { it.radar.id }?.toSet().orEmpty(), settings.raining, settings.probationary)
     }
     LaunchedEffect(zones) { holder.showZones(zones) }
+    val patrols by DriveState.nearbyPatrols.collectAsState()
+    LaunchedEffect(patrols) { holder.showPatrols(patrols) }
 
     Box(modifier) {
         AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
@@ -152,6 +154,7 @@ private class MapHolder {
     private var style: Style? = null
     private var pendingRadars: String? = null
     private var pendingZones: String? = null
+    private var pendingPatrols: String? = null
     private var lastCamera: CameraPosition? = null
     private var zoom: Double? = null
     private var density = 1f
@@ -316,9 +319,23 @@ private class MapHolder {
         if (source == null) pendingZones = json else runCatching { source.setGeoJson(json) }
     }
 
+    /** Roads the radar cars keep driving at this hour: a soft solid orange under the route. */
+    fun showPatrols(roads: List<List<LatLon>>) {
+        val json = collection(roads.map(::line))
+        val source = style?.getSourceAs<GeoJsonSource>(SRC_PATROLS)
+        if (source == null) pendingPatrols = json else runCatching { source.setGeoJson(json) }
+    }
+
     private fun setUp(s: Style) {
         restyle(s)
         s.addImage(PUCK, puck(density))
+        s.addSource(GeoJsonSource(SRC_PATROLS, pendingPatrols ?: collection(emptyList())))
+        s.addLayer(
+            LineLayer("patrols", SRC_PATROLS).withProperties(
+                PropertyFactory.lineColor(ZONE_COLOR), PropertyFactory.lineWidth(7f), PropertyFactory.lineOpacity(0.38f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+            ),
+        )
         s.addSource(GeoJsonSource(SRC_ZONES, pendingZones ?: collection(emptyList())))
         s.addSource(GeoJsonSource(SRC_AHEAD, line(emptyList())))
         s.addLayer(
@@ -379,6 +396,7 @@ private class MapHolder {
         style = s
         pendingRadars = null
         pendingZones = null
+        pendingPatrols = null
     }
 
     /** Darker, calmer roads and black background, so the map melts into the app. */
@@ -452,6 +470,7 @@ private class MapHolder {
         const val SRC_AHEAD = "ahead"
         const val SRC_RADARS = "radars"
         const val SRC_ZONES = "zones"
+        const val SRC_PATROLS = "patrols"
         const val LOOK_AROUND_MS = 5_000L
         const val GESTURE_MAX_MS = 30_000L
     }

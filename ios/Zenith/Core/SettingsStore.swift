@@ -30,6 +30,8 @@ final class SettingsStore {
     var possibleRadars: Bool { didSet { defaults.set(possibleRadars, forKey: "say_possible") } }
     /** Roads the private radar cars keep driving at this time of the week: said on entering one. */
     var patrols: Bool { didSet { defaults.set(patrols, forKey: "say_patrols") } }
+    /** "GPS perdu, plus d'alertes" said aloud when the signal stays lost. */
+    var sayGps: Bool { didSet { defaults.set(sayGps, forKey: "say_gps") } }
     /** Beeps getting faster while too fast near a radar. */
     var dangerBeeps: Bool { didSet { defaults.set(dangerBeeps, forKey: "danger_beeps") } }
     /** The music pauses for the voice and the danger beeps (else it only slides down and back up). */
@@ -92,6 +94,7 @@ final class SettingsStore {
         hazards = bool("say_hazards", true)
         possibleRadars = bool("say_possible", true)
         patrols = bool("say_patrols", true)
+        sayGps = bool("say_gps", true)
         dangerBeeps = bool("danger_beeps", true)
         // New keys, as on Android: the music now pauses for the alerts and the animations are off
         // by default; the older choices ("voice_pause", "flight") are not kept.

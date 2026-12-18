@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import zenith.core.Cockpit
 import zenith.core.ControlZone
+import zenith.core.LatLon
 import zenith.core.DriveSnapshot
 import zenith.core.AlertEvent
 import zenith.core.Radar
@@ -43,6 +44,7 @@ object DriveState {
     private val _data = MutableStateFlow(DataStatus())
     private val _nearbyRadars = MutableStateFlow<List<Radar>>(emptyList())
     private val _nearbyZones = MutableStateFlow<List<ControlZone>>(emptyList())
+    private val _nearbyPatrols = MutableStateFlow<List<List<LatLon>>>(emptyList())
     private val _demo = MutableStateFlow(false)
     private val _origin = MutableStateFlow(DriveOrigin.HAND)
     private val _musicChoice = MutableStateFlow<Boolean?>(null)
@@ -64,6 +66,9 @@ object DriveState {
 
     /** Control itineraries around the car, for the map. */
     val nearbyZones: StateFlow<List<ControlZone>> = _nearbyZones
+
+    /** Roads around the car that the radar cars keep driving at this hour: drawn orange on the map. */
+    val nearbyPatrols: StateFlow<List<List<LatLon>>> = _nearbyPatrols
 
     /**
      * Speed straight from each GPS fix, as soon as it arrives (before the road horizon runs): what
@@ -131,10 +136,11 @@ object DriveState {
 
     internal fun satellites(used: Int, visible: Int) = _gps.update { it.copy(used = used, visible = visible) }
 
-    internal fun nearby(radars: List<Radar>, zones: List<ControlZone>) {
+    internal fun nearby(radars: List<Radar>, zones: List<ControlZone>, patrols: List<List<LatLon>>) {
         if (!_running.value) return
         _nearbyRadars.value = radars
         _nearbyZones.value = zones
+        if (_nearbyPatrols.value != patrols) _nearbyPatrols.value = patrols
     }
 
     internal fun data(status: DataStatus) {
@@ -151,5 +157,6 @@ object DriveState {
         _origin.value = DriveOrigin.HAND
         _nearbyRadars.value = emptyList()
         _nearbyZones.value = emptyList()
+        _nearbyPatrols.value = emptyList()
     }
 }

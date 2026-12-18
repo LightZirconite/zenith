@@ -240,6 +240,7 @@ final class PipController: NSObject {
             snapshot: model.snapshot,
             radars: model.nearbyRadars,
             zones: model.nearbyZones,
+            patrols: model.nearbyPatrols,
             media: music.media,
             canvas: settings.spotifyCanvas,
             musicChoice: model.musicChoice,

@@ -19,6 +19,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -42,6 +43,8 @@ import zenith.core.DriveVolume
 import zenith.core.DrivingSession
 import zenith.core.GpsFix
 import zenith.core.GpsLoss
+import zenith.core.GpsLossVoice
+import zenith.core.RoadNetwork
 import zenith.core.LatLon
 import zenith.core.ParkDetector
 import zenith.core.RadarIndex
@@ -72,6 +75,9 @@ class DriveService : Service(), LocationListener {
 
     // Live drive only (the demo has no GPS, no downloads and records nothing).
     private var data: DriveData? = null
+
+    /** The road network of this drive (the loaded tiles, or the demo's road). */
+    private var roads: () -> RoadNetwork? = { null }
     private var recorder: TripRecorder? = null
     private var gpsStatus: GpsStatusWatcher? = null
     private var parking: ParkDetector? = null
@@ -87,6 +93,14 @@ class DriveService : Service(), LocationListener {
     /** When the receiver last gave any fix (time since boot, main thread); 0 before the first one. */
     @Volatile
     private var lastSignalMs = 0L
+    private val gpsVoice = GpsLossVoice()
+
+    /**
+     * Keeps the processor awake for the whole drive, screen off: some phones (Samsung, Xiaomi) let a
+     * foreground service doze between two fixes, and an alert then comes late. Released with the
+     * drive; the time limit only covers a service killed without its onDestroy.
+     */
+    private var awake: PowerManager.WakeLock? = null
     /** The location provider in use, and whether it was turned off on the phone. */
     private var provider: String? = null
     @Volatile
@@ -214,8 +228,15 @@ class DriveService : Service(), LocationListener {
 
     /** [resumed]: Android restarted a drive under way (it had killed the app). */
     private fun startLive(resumed: Boolean) {
+        awake = runCatching {
+            getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "zenith:drive").apply {
+                setReferenceCounted(false)
+                acquire(AWAKE_MAX_MS)
+            }
+        }.getOrNull()
         val live = DriveData(this, scope)
         data = live
+        roads = { live.network }
         session = DrivingSession({ live.network }, emptyList())
         recorder = TripRecorder(this)
         // Activity recognition sometimes fires at home: such a drive ends if it never really drives.
@@ -267,13 +288,14 @@ class DriveService : Service(), LocationListener {
                     }
                 }
                 val signal = lastSignalMs
-                showOutage(
-                    when {
-                        locationOff -> GpsOutage.OFF
-                        signal > 0 && GpsLoss.lost(now - signal, coasting) -> GpsOutage.LOST
-                        else -> null
-                    },
-                )
+                val outage = when {
+                    locationOff -> GpsOutage.OFF
+                    signal > 0 && GpsLoss.lost(now - signal, coasting) -> GpsOutage.LOST
+                    else -> null
+                }
+                showOutage(outage)
+                // A loss that lasts is also heard: a phone in a pocket shows nothing ([GpsLossVoice]).
+                gpsVoice.step(lost = outage == GpsOutage.LOST, off = outage == GpsOutage.OFF, nowMs = now)?.let(::sayOutage)
                 if (parking?.onSilence(now) == true) endByItself()
             }
         }
@@ -286,6 +308,14 @@ class DriveService : Service(), LocationListener {
         // The speed shows what it shows before the first fix, not the last one frozen.
         if (outage != null) DriveState.liveSpeed(null)
         repostNotification()
+    }
+
+    /** Chime then "GPS perdu, plus d'alertes" (or its return), if the driver wants to hear it. */
+    private fun sayOutage(say: GpsLossVoice.Say) {
+        val s = UserSettings.state.value
+        if (destroyed || !s.sayGps) return
+        tones.play(Tone.CHIME)
+        if (s.voice) speaker.say(say.text, delayMs = tones.durationMs(Tone.CHIME) + 80, pauseMusic = s.pauseMusic)
     }
 
     /** Rain mode from the weather: checked every 10 minutes at the car's position (rounded to ~10 km), spoken when it changes. */
@@ -374,6 +404,7 @@ class DriveService : Service(), LocationListener {
     private fun startDemo() {
         val scenario = DemoDrive.load()
         SkyWatch.demo(true)
+        roads = { scenario.network }
         session = DrivingSession(scenario.network, scenario.radars, zones = scenario.zones)
         radarIndex = RadarIndex(scenario.radars)
         zoneBoxes = scenario.zones.map { it to BBox.of(it.points) }
@@ -473,7 +504,9 @@ class DriveService : Service(), LocationListener {
             val zones = zoneBoxes.filter { (_, b) ->
                 b.minLat <= around.maxLat && b.maxLat >= around.minLat && b.minLon <= around.maxLon && b.maxLon >= around.minLon
             }.map { it.first }
-            DriveState.nearby(radarIndex.near(snapshot.position, 3_000.0), zones)
+            val patrols = roads()?.patrolled(snapshot.position, PATROLS_AROUND_M, System.currentTimeMillis())
+                ?.map { it.points }.orEmpty()
+            DriveState.nearby(radarIndex.near(snapshot.position, 3_000.0), zones, patrols)
         }
         snapshot.events.forEach(::announce)
         danger = snapshot.alerts.firstOrNull { it.overLimit }
@@ -508,6 +541,8 @@ class DriveService : Service(), LocationListener {
 
     override fun onDestroy() {
         destroyed = true
+        runCatching { awake?.release() }
+        awake = null
         scope.cancel()
         restoreVolume()
         if (started) {
@@ -639,6 +674,12 @@ class DriveService : Service(), LocationListener {
         private const val ACTION_RESHOW = "zenith.app.RESHOW"
         private const val WEATHER_EVERY_MS = 10 * 60_000L
         private const val FALSE_START_MS = 5 * 60_000L
+
+        /** How far around the car the radar cars' roads are drawn on the map. */
+        private const val PATROLS_AROUND_M = 3_000.0
+
+        /** Longer than any drive: the wake lock never outlives a service killed without notice. */
+        private const val AWAKE_MAX_MS = 12 * 3_600_000L
 
         /**
          * Without the location permission (taken back since) the service could only stop, and a

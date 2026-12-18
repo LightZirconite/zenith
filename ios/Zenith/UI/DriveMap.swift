@@ -20,7 +20,7 @@ struct DriveMap: View {
     var body: some View {
         // The signs on the map show the driver's limit: 110 for a 130 radar in the rain, as the alerts say.
         let settings = SettingsStore.shared
-        DriveMapSurface(snapshot: snapshot, radars: radars, zones: zones, carAt: carAt, rules: LimitRules(raining: settings.raining, probationary: settings.probationary))
+        DriveMapSurface(snapshot: snapshot, radars: radars, zones: zones, patrols: DriveModel.shared.nearbyPatrols, carAt: carAt, rules: LimitRules(raining: settings.raining, probationary: settings.probationary))
             .background(Color.black)
     }
 }
@@ -30,6 +30,7 @@ private struct DriveMapSurface: UIViewRepresentable {
     let snapshot: Snapshot?
     let radars: [RadarInfo]
     let zones: [ZoneInfo]
+    let patrols: [RoadLine]
     let carAt: Double
     let rules: LimitRules
 
@@ -44,6 +45,7 @@ private struct DriveMapSurface: UIViewRepresentable {
         if let snapshot { holder.show(snapshot) }
         holder.showRadars(radars, active: Set(snapshot?.alerts.map { $0.radar.id } ?? []), rules: rules)
         holder.showZones(zones)
+        holder.showPatrols(patrols)
     }
 
     static func dismantleUIView(_ uiView: UIView, coordinator: DriveMapHolder) {
@@ -74,6 +76,7 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
     private static let srcAhead = "ahead"
     private static let srcRadars = "radars"
     private static let srcZones = "zones"
+    private static let srcPatrols = "patrols"
     /** The camera comes back this long after a look around. */
     private static let lookAround: TimeInterval = 5
     /** If the end of a gesture is never reported. */
@@ -98,6 +101,7 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
     private var active: Set<String> = []
     private var rules = LimitRules(raining: false, probationary: false)
     private var zones: [ZoneInfo] = []
+    private var patrols: [RoadLine] = []
 
     /** The driver is looking around: the camera stops following until then. */
     private var freeUntil: TimeInterval = 0
@@ -160,6 +164,13 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         active = ids
         self.rules = rules
         (style?.source(withIdentifier: Self.srcRadars) as? MLNShapeSource)?.shape = radarShape()
+    }
+
+    /** Roads the radar cars keep driving at this hour: a soft solid orange under the route. */
+    func showPatrols(_ list: [RoadLine]) {
+        guard list != patrols else { return }
+        patrols = list
+        (style?.source(withIdentifier: Self.srcPatrols) as? MLNShapeSource)?.shape = patrolShape()
     }
 
     func showZones(_ list: [ZoneInfo]) {
@@ -302,6 +313,16 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         restyle(s)
         s.setImage(Self.puckImage(), forName: Self.puck)
 
+        let patrolsSource = MLNShapeSource(identifier: Self.srcPatrols, shape: patrolShape(), options: nil)
+        s.addSource(patrolsSource)
+        let patrolLine = MLNLineStyleLayer(identifier: "patrols", source: patrolsSource)
+        patrolLine.lineColor = NSExpression(forConstantValue: Self.zoneColor)
+        patrolLine.lineWidth = NSExpression(forConstantValue: 7)
+        patrolLine.lineOpacity = NSExpression(forConstantValue: 0.38)
+        patrolLine.lineCap = NSExpression(forConstantValue: "round")
+        patrolLine.lineJoin = NSExpression(forConstantValue: "round")
+        s.addLayer(patrolLine)
+
         let zonesSource = MLNShapeSource(identifier: Self.srcZones, shape: zoneShape(), options: nil)
         let aheadSource = MLNShapeSource(identifier: Self.srcAhead, shape: Self.empty(), options: nil)
         s.addSource(zonesSource)
@@ -422,6 +443,11 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
             ])
         }
         return MLNShapeCollectionFeature(shapes: features)
+    }
+
+    private func patrolShape() -> MLNShape {
+        let lines: [MLNShape & MLNFeature] = patrols.compactMap { Self.line($0.points) }
+        return MLNShapeCollectionFeature(shapes: lines)
     }
 
     private func zoneShape() -> MLNShape {
