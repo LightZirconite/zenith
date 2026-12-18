@@ -1068,7 +1068,7 @@ extension DriveScreen {
                 }
                 // The car where it always was on screen, the map now taller; in landscape a little
                 // low, to see far ahead in the short height.
-                DriveMap(snapshot: snapshot, radars: radars, zones: zones, carAt: landscape ? 0.62 : 0.28 / Double(Fades.mapHeight), lastKnown: model.lastKnown)
+                DriveMap(snapshot: snapshot, radars: radars, zones: zones, carAt: landscape ? 0.62 : 0.28 / Double(Fades.mapHeight), lastKnown: DriveModel.shared.lastKnown)
                     .overlay {
                         LinearGradient(stops: shade, startPoint: .top, endPoint: .bottom)
                             .allowsHitTesting(false)
