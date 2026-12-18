@@ -34,7 +34,7 @@ Zenith ne vient pas de l'App Store : il s'installe avec [SideStore](https://side
 2. Dans SideStore → **Sources** → **+**, ajoute :
    `https://github.com/LightZirconite/zenith/releases/download/ios/sidestore.json`
 3. Ouvre la source et installe **Zenith**. SideStore demande s'il garde l'extension : choisis **Keep**. Elle donne l'Activité en direct (écran verrouillé, Dynamic Island, bouton « Arrêter »), ne prend pas de place d'app active (depuis iOS 13.5, les extensions ne comptent pas dans les 3 apps), seulement un App ID de plus, une seule fois. **Remove** marche aussi (tout sauf l'Activité en direct), si tu es à court d'App ID.
-4. Au premier lancement, accepte les autorisations une par une (position « Toujours », notifications, mouvements, Apple Music).
+4. Au premier lancement, accepte les autorisations une par une (position « Toujours », notifications, mouvements ; Apple Music est seulement conseillé).
 
 **Quota du compte gratuit** : Apple limite un identifiant gratuit à 10 App ID par 7 jours et 3 apps actives (SideStore compris). Zenith prend une place d'app active (extension comprise) et 2 App ID (1 sans l'extension) **une seule fois** : une mise à jour réutilise le même App ID (vérifié dans le code de SideStore), tu peux donc mettre à jour aussi souvent que tu veux.
 
