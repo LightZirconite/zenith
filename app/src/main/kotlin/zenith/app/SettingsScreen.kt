@@ -72,6 +72,8 @@ fun SettingsScreen(
     onMotionPermission: () -> Unit = {},
     update: UpdateState = UpdateState.Idle,
     onCheckUpdate: () -> Unit = {},
+    /** Opens the "what's new" window of this version. */
+    onWhatsNew: () -> Unit = {},
     /** Samsung only: opens its sleeping-apps screen. */
     onSamsungSleep: (() -> Unit)? = null,
 ) {
@@ -276,6 +278,8 @@ fun SettingsScreen(
             )
             Divider()
             ActionRow("Rechercher maintenant", onClick = onCheckUpdate)
+            Divider()
+            ActionRow("Nouveautés de la version $version", sound = UiSound.Kind.OPEN, onClick = onWhatsNew)
             if (onSamsungSleep != null) {
                 Divider()
                 InfoRow("Samsung : jamais en veille", "Sinon Samsung endort Zenith et les alertes peuvent rester muettes", icon = Glyphs.park, tint = Color(0xFF8E8E93))

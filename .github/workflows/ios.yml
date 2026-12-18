@@ -44,6 +44,9 @@ jobs:
       VERSION: 0.1.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The whole history: the SideStore text lists the commits since the last build.
+          fetch-depth: 0
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -127,11 +130,16 @@ jobs:
           ipa="zenith-$BUILD.ipa"
           cp zenith.ipa "$ipa"
           gh release upload ios "$ipa" zenith.ipa --clobber
+          # What is new since the build the source lists first, in plain words: shown by the app after the update.
+          since=$(python3 -c "import json,sys;v=json.load(open('previous.json')).get('apps',[{}])[0].get('versions',[]);print(v[0].get('commit','') if v else '')" 2>/dev/null || true)
+          python3 scripts/release_notes.py "$since" > notes.md
+          cat notes.md
           python3 scripts/sidestore_source.py previous.json sidestore.json \
             --version "$VERSION" --build "$BUILD" \
             --url "https://github.com/$repo/releases/download/ios/$ipa" \
             --size "$(stat -f%z zenith.ipa)" \
-            --notes "$(git log -1 --pretty=%B)" \
+            --notes "$(cat notes.md)" \
+            --commit "$GITHUB_SHA" \
             --repo "$repo"
           gh release upload ios sidestore.json --clobber
           # Only the IPAs the source still lists stay on the release.

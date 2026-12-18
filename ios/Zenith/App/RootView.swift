@@ -16,10 +16,14 @@ struct RootView: View {
     /** "Pas de Spotify": the invitation is not shown again (the settings still connect). */
     @AppStorage("spotify_declined") private var spotifyDeclined = false
     @State private var spotify = SpotifyAuth.shared
+    @State private var whatsNew = WhatsNew.shared
+
+    /** After an update, once, on home: what this build brings (also from the settings, over them). */
+    private var whatsNewOpen: Bool { whatsNew.state != .closed && !model.running && !showWelcome }
 
     /** Spotify can only be read through the driver's account on iOS: asked for once, on the home screen. */
     private var askSpotify: Bool {
-        !showWelcome && !model.running && !showSettings && spotify.configured && !spotify.connected && !spotifyDeclined
+        !showWelcome && !model.running && !showSettings && spotify.configured && !spotify.connected && !spotifyDeclined && !whatsNewOpen
     }
 
     private var showWelcome: Bool { !model.running && (!onboarded || !permissions.allGranted) }
@@ -57,11 +61,26 @@ struct RootView: View {
                             .transition(.move(edge: .trailing))
                             .zIndex(1)
                     }
+                    if whatsNewOpen {
+                        WhatsNewWindow(state: whatsNew.state) { whatsNew.close() }
+                        .transition(.opacity)
+                        .zIndex(3)
+                    }
                 }
             }
         }
         .animation(.smooth(duration: 0.5), value: showWelcome)
         .animation(.spring(response: 0.5, dampingFraction: 0.85), value: askSpotify)
+        .animation(.spring(response: 0.5, dampingFraction: 0.82), value: whatsNewOpen)
+        // A drive started meanwhile: the window goes, it does not come back after the drive.
+        .onChange(of: model.running) { _, running in if running { whatsNew.close() } }
+        // On home, a moment after it settles (the welcome screen or the way back): the notes of an update.
+        .task(id: WhatsNewCue(home: !showWelcome && !model.running && !showSettings && onboarded, active: scenePhase == .active)) {
+            guard !showWelcome && !model.running && !showSettings && onboarded && scenePhase == .active else { return }
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            guard !Task.isCancelled else { return }
+            await whatsNew.afterUpdate()
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             guard phase == .active else { return }
             permissions.refresh()
@@ -81,6 +100,12 @@ struct RootView: View {
 
     /** iOS's push: a spring without bounce. */
     static let push = Animation.spring(response: 0.45, dampingFraction: 1)
+
+    /** When to look for an update's notes: home shown, Zenith in front. */
+    private struct WhatsNewCue: Equatable {
+        let home: Bool
+        let active: Bool
+    }
 }
 
 /**

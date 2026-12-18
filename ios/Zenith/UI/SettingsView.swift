@@ -320,6 +320,8 @@ struct SettingsView: View {
             SettingsInfoRow(icon: .updates, title: "Mises à jour", text: updateText, done: updater.state == .upToDate)
             SettingsSeparator()
             SettingsActionRow(label: "Rechercher maintenant") { updater.check() }
+            SettingsSeparator()
+            SettingsActionRow(label: "Nouveautés de la version \(updater.currentVersion)", sound: .open) { WhatsNew.shared.open() }
             if updateAvailable {
                 SettingsSeparator()
                 SettingsActionRow(label: "Installer avec SideStore", sound: .open) { updater.install() }

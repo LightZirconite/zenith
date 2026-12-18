@@ -41,6 +41,7 @@ import zenith.core.Island
 import zenith.core.Gauge
 import zenith.core.Daylight
 import zenith.core.TripStats
+import zenith.core.ReleaseNotes
 
 /**
  * Entry points for the Swift app. A Kotlin exception reaching Swift aborts the app, so every call
@@ -315,6 +316,11 @@ object Bridge {
     fun tripDetails(trip: TripStats): String? = runCatching { trip.summary()?.details() }.getOrNull()
 
     fun tripShownMs(): Long = TripStats.SHOWN_MS
+
+    /** What a version brings, from its release text ("what's new" window); empty if it says nothing. */
+    fun releaseNotes(text: String): List<CoreNoteSection> = runCatching {
+        ReleaseNotes.parse(text).map { CoreNoteSection(it.title, it.items) }
+    }.getOrDefault(emptyList())
 
     fun autoStartAllowed(sinceMs: Long, nowMs: Long): Boolean = AutoStartPause.allows(sinceMs, nowMs)
 

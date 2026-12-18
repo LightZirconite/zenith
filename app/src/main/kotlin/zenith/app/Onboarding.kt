@@ -633,3 +633,73 @@ fun UpdateBlockedWindow(visible: Boolean, version: String, onSettings: () -> Uni
         }
     }
 }
+
+/**
+ * What this version brings ([WhatsNew]): once after an update, on home, and again from the
+ * settings. The same glass window as the others, its sections as short lists; a loading or
+ * offline line when the notes are not there yet.
+ */
+@Composable
+fun WhatsNewWindow(state: WhatsNewState, visible: Boolean, onClose: () -> Unit) {
+    val view = LocalView.current
+    LaunchedEffect(visible) { if (visible) UiSound.play(UiSound.Kind.OPEN, view) }
+    BackHandler(enabled = visible) {
+        UiSound.play(UiSound.Kind.CLOSE, view)
+        onClose()
+    }
+    // Kept while the window leaves, so it does not empty before it is gone.
+    var shown by remember { mutableStateOf<WhatsNewState>(WhatsNewState.Loading) }
+    if (state != WhatsNewState.Closed) shown = state
+    AnimatedVisibility(visible, enter = fadeIn(tween(350)), exit = fadeOut(tween(300))) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) { detectTapGestures { } })
+    }
+    Box(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(
+            visible,
+            enter = slideInVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) { it / 2 } +
+                scaleIn(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.9f) + fadeIn(tween(250)),
+            exit = slideOutVertically(tween(300)) { it / 3 } + scaleOut(tween(300), targetScale = 0.95f) + fadeOut(tween(250)),
+        ) {
+            Column(
+                Modifier.widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), Surface).sheen()
+                    .verticalScroll(rememberScrollState()).padding(20.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(34.dp).background(Color(0xFF0A84FF), CircleShape), contentAlignment = Alignment.Center) {
+                        Text("✦", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("Nouveautés", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        (shown as? WhatsNewState.Shown)?.let {
+                            Text("Version ${it.version}", color = Dim, fontSize = 13.sp)
+                        }
+                    }
+                }
+                when (val s = shown) {
+                    is WhatsNewState.Shown -> s.sections.forEach { section ->
+                        Spacer(Modifier.height(14.dp))
+                        Text(section.title.uppercase(), color = Dim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
+                        section.items.forEach { item ->
+                            Row(Modifier.padding(top = 7.dp)) {
+                                Text("•", color = Color(0xFF0A84FF), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.width(9.dp))
+                                Text(item, color = Color.White.copy(alpha = 0.88f), fontSize = 15.sp, lineHeight = 20.sp)
+                            }
+                        }
+                    }
+                    is WhatsNewState.Failed -> {
+                        Spacer(Modifier.height(12.dp))
+                        Text(s.message, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp, lineHeight = 20.sp)
+                    }
+                    else -> {
+                        Spacer(Modifier.height(12.dp))
+                        Text("Lecture des nouveautés…", color = Dim, fontSize = 15.sp)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                InviteButton("Super", Color.White, Color.Black, UiSound.Kind.CLOSE, onClose)
+            }
+        }
+    }
+}

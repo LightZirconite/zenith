@@ -330,3 +330,16 @@ final class CarGlide {
         return (GeoPoint(lat: g.lat, lon: g.lon), g.headingDeg >= 0 ? g.headingDeg : nil)
     }
 }
+
+/** One part of a version's notes ("Nouveautés", "Corrections"…), read by the core (ReleaseNotes). */
+struct NoteSection: Equatable, Identifiable {
+    let title: String
+    let items: [String]
+
+    var id: String { title }
+
+    /** A release text, as the core reads it: headings, lines, marks taken off; empty if it says nothing. */
+    static func parse(_ text: String) -> [NoteSection] {
+        Bridge.shared.releaseNotes(text: text).map { NoteSection(title: $0.title, items: $0.items) }
+    }
+}

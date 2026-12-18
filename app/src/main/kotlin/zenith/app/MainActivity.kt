@@ -243,6 +243,18 @@ class MainActivity : ComponentActivity() {
             // Access granted or Spotify connected: done for good.
             LaunchedEffect(musicMissing) { if (!musicMissing) inviteOpen = false }
 
+            // After an update, once, on home: what this version brings (also from the settings).
+            val whatsNew by WhatsNew.state.collectAsStateWithLifecycle()
+            // A drive started meanwhile: the window goes, it does not come back after the drive.
+            LaunchedEffect(running) { if (running) WhatsNew.close() }
+            val whatsNewWanted = onboarded && !showWelcome && !showSettings && !running
+            LaunchedEffect(whatsNewWanted, resumeCount) {
+                if (!whatsNewWanted) return@LaunchedEffect
+                // A moment on home first: the welcome screen or the flight back are still settling.
+                delay(900)
+                WhatsNew.afterUpdate(context)
+            }
+
             val screen = when {
                 showWelcome -> Screen.WELCOME
                 showSettings -> Screen.SETTINGS
@@ -288,6 +300,7 @@ class MainActivity : ComponentActivity() {
                     onMotionPermission = onMotion,
                     update = update,
                     onCheckUpdate = { scope.launch { Updater.checkAndDownload(context, force = true) } },
+                    onWhatsNew = { scope.launch { WhatsNew.open(context) } },
                     onSamsungSleep = if (Permissions.samsung) ::openSamsungSleep else null,
                 )
                 Screen.WELCOME -> Onboarding(
@@ -368,13 +381,20 @@ class MainActivity : ComponentActivity() {
                     onRetry = Updater::retry,
                     onLater = { Updater.dismissBlocked(context) },
                 )
+                // Opened from the settings: over them; after an update: on home only, nothing else open.
+                val whatsNewOpen = whatsNew != WhatsNewState.Closed && !running && !showWelcome
                 MusicInvite(
-                    visible = inviteOpen && musicMissing && screen == Screen.DRIVE && !running && blocked == null,
+                    visible = inviteOpen && musicMissing && screen == Screen.DRIVE && !running && blocked == null && !whatsNewOpen,
                     mediaStep = mediaStep,
                     spotifyAvailable = spotify.configured,
                     onAllowMedia = onMedia,
                     onSpotify = { SpotifyAuth.connect(context) },
                     onLater = { inviteOpen = false },
+                )
+                WhatsNewWindow(
+                    state = whatsNew,
+                    visible = whatsNewOpen && blocked == null,
+                    onClose = WhatsNew::close,
                 )
             }
         }
