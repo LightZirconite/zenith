@@ -155,3 +155,24 @@ object PlayerChoice {
         return top.firstOrNull { it.id == current } ?: top.first()
     }
 }
+
+/**
+ * Whether the music card shows the chosen player, for one drive. A player paused before the
+ * drive (Spotify left open on yesterday's song) is not what the driver listens to: until music
+ * plays during this drive, the card says "Lance ta musique" instead. Once something has played,
+ * a pause keeps the card (the driver can start it again from there).
+ */
+class MusicGate {
+    private var heard = false
+
+    /** A new drive: nothing heard yet. */
+    fun reset() {
+        heard = false
+    }
+
+    /** Whether the card shows a player that is [playing] now (or paused). */
+    fun shows(playing: Boolean): Boolean {
+        if (playing) heard = true
+        return heard
+    }
+}

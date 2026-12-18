@@ -69,4 +69,16 @@ class MusicTest {
         assertEquals("deezer.android.app", PlayerChoice.toOpen(null) { it == "deezer.android.app" })
         assertNull(PlayerChoice.toOpen(null) { false })
     }
+
+    @Test
+    fun `a song paused before the drive is not shown until music plays`() {
+        val gate = MusicGate()
+        assertEquals(false, gate.shows(playing = false))
+        assertEquals(false, gate.shows(playing = false))
+        assertEquals(true, gate.shows(playing = true))
+        // Paused during the drive: the card stays, to start it again.
+        assertEquals(true, gate.shows(playing = false))
+        gate.reset()
+        assertEquals(false, gate.shows(playing = false))
+    }
 }

@@ -75,6 +75,8 @@ final class MusicCenter {
     @ObservationIgnored private var canvasTask: Task<Void, Never>?
     /** Spotify twins of Apple Music tracks (by MediaInfo id), found by the Canvas search. */
     @ObservationIgnored private var twins: [String: String] = [:]
+    /** Nothing shown until music plays during this drive: no paused song from before (core MusicGate). */
+    @ObservationIgnored private let gate = MusicGate()
 
     private static let spotifyPackage = "com.spotify.music"
     private static let applePackage = "com.apple.android.music"
@@ -90,6 +92,7 @@ final class MusicCenter {
     func activate() {
         guard !active else { return }
         active = true
+        gate.reset()
         generation += 1
         let run = generation
         appleDue = .distantPast
@@ -242,7 +245,9 @@ final class MusicCenter {
         case .appleMusic?: next = apple.track.map { appleInfo($0) }
         case nil: next = nil
         }
-        let steady = settled(next)
+        // A song left paused before the drive: "Lance ta musique" instead, until music plays.
+        let shown = next.flatMap { gate.shows(playing: $0.playing) ? $0 : nil }
+        let steady = settled(shown)
         if steady != media { media = steady }
         syncCanvas()
     }

@@ -24,6 +24,7 @@ import kotlin.math.abs
 import zenith.core.LikeAction
 import zenith.core.PlaybackProgress
 import zenith.core.PlayerActions
+import zenith.core.MusicGate
 import zenith.core.PlayerChoice
 import zenith.core.PlayerSession
 import zenith.core.SpotifyTrack
@@ -66,6 +67,9 @@ data class CanvasQuery(val title: String, val artist: String, val album: String?
  */
 object NowPlaying {
     private val _state = MutableStateFlow<MediaInfo?>(null)
+
+    /** Nothing shown until music plays during this drive: no paused song from before. */
+    private val gate = MusicGate()
     val state: StateFlow<MediaInfo?> = _state
 
     private val handler = Handler(Looper.getMainLooper())
@@ -107,6 +111,8 @@ object NowPlaying {
 
     /** Starts following the players (media sessions, Spotify account); cheap and idempotent. */
     fun start(context: Context) {
+        // A new drive: a player left paused before it is not shown until music plays ([MusicGate]).
+        if (!following) gate.reset()
         following = true
         if (prefs == null) prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         SpotifyAuth.init(context)
@@ -294,6 +300,10 @@ object NowPlaying {
             art = source?.let { if (it.width > ART_PX) Bitmap.createScaledBitmap(it, ART_PX, ART_PX * it.height / it.width, true) else it }
         }
         val playback = c.playbackState
+        if (!gate.shows(playback?.state == PlaybackState.STATE_PLAYING)) {
+            _state.value = null
+            return
+        }
         val actions = playback?.customActions.orEmpty()
         val channel = md.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
         // YouTube: "Artist - Song (Official Video)" by "ArtistVEVO" reads "Song" by "Artist".
@@ -326,7 +336,7 @@ object NowPlaying {
 
     /** The track of the Spotify account's player. */
     private fun publishWeb() {
-        val t = SpotifyPlayer.track ?: return run { _state.value = null }
+        val t = SpotifyPlayer.track?.takeIf { gate.shows(it.playing) } ?: return run { _state.value = null }
         val next = MediaInfo(
             title = t.title,
             artist = t.artist,
