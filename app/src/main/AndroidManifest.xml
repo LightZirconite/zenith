@@ -41,6 +41,13 @@
             <action android:name="android.media.browse.MediaBrowserService" />
         </intent>
         <package android:name="com.spotify.music" />
+        <!-- "Lance ta musique": the music apps it may open when nothing plays (core PlayerChoice.TO_OPEN). -->
+        <package android:name="deezer.android.app" />
+        <package android:name="com.apple.android.music" />
+        <package android:name="com.amazon.mp3" />
+        <package android:name="com.aspiro.tidal" />
+        <package android:name="com.qobuz.music" />
+        <package android:name="com.soundcloud.android" />
         <package android:name="com.google.android.youtube" />
         <package android:name="com.google.android.apps.youtube.music" />
         <!-- Samsung's Auto Blocker: its own screen, opened when it blocks an update. -->

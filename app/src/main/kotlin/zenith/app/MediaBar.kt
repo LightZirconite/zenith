@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -165,7 +166,8 @@ private val LandBackdropMaskFocus = listOf(0f to 0f, 0.07f to 0f, 0.227f to 0.55
  * Music controls under the alerts, for any player (Spotify, YouTube, Deezer…): cover, title,
  * artist and the buttons a driver needs, on a translucent strip over [MusicBackdrop]. The heart
  * (Spotify) shows when the strip is wide enough; a thin line at the bottom follows the track. A
- * tap on the cover or the title switches the music mode, a long press opens the player. A video
+ * tap anywhere off the buttons opens the player, the whole strip pressing in. [compact] (the phone
+ * across): lower, a smaller cover. A video
  * (YouTube) shows its thumbnail wide. Swiping the strip changes track like on a
  * phone's lock screen: to the left the next one, to the right the previous one. Never by
  * accident: only a long, clearly sideways swipe counts, a tick and a label tell when it will,
@@ -174,9 +176,9 @@ private val LandBackdropMaskFocus = listOf(0f to 0f, 0.07f to 0f, 0.227f to 0.55
 @Composable
 fun MediaBar(
     media: MediaInfo,
-    /** A tap on the cover or the title: music mode. */
-    onTap: () -> Unit = {},
-    /** A long press: the player itself. */
+    /** Lower, a smaller cover: the phone across, the speed first. */
+    compact: Boolean = false,
+    /** A tap off the buttons: the player itself. */
     onOpen: () -> Unit = {},
     onLike: () -> Unit = {},
     onPrevious: () -> Unit,
@@ -194,7 +196,11 @@ fun MediaBar(
     val swipe = remember { Animatable(0f) }
     val threshold = with(LocalDensity.current) { SWIPE_THRESHOLD.toPx() }
     BoxWithConstraints(
-        Modifier.fillMaxWidth().padding(bottom = 10.dp).height(72.dp).glass(RoundedCornerShape(20.dp))
+        Modifier.fillMaxWidth().padding(bottom = 10.dp).height(if (compact) 58.dp else 72.dp)
+            // The whole strip presses in and opens the player; a swipe or a button cancels it.
+            .tap(shape = RoundedCornerShape(20.dp), sound = UiSound.Kind.OPEN, lift = 0.98f, onClick = onOpen)
+            .semantics { contentDescription = "Ouvrir le lecteur" }
+            .glass(RoundedCornerShape(20.dp))
             .pointerInput(Unit) {
                 var drift = 0f
                 var armed = false
@@ -211,8 +217,8 @@ fun MediaBar(
                         val now = SystemClock.elapsedRealtime()
                         if (armed && drift < abs(x) / 0.6f * 0.5f && now - lastChangeMs > SWIPE_COOLDOWN_MS) {
                             lastChangeMs = now
-                            UiSound.play(UiSound.Kind.SWIPE, view)
-                            if (x < 0) next() else previous()
+                            // The sound once the player took the change (no player any more: silent).
+                            if (UiSound.attempt { if (x < 0) next() else previous() }) UiSound.play(UiSound.Kind.SWIPE, view)
                         }
                         settle()
                     },
@@ -253,33 +259,28 @@ fun MediaBar(
             }.padding(start = 12.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                // The music mode's own sound is played by the screen, which knows which way it goes.
-                Modifier.weight(1f).fillMaxHeight()
-                    .tap(shape = RoundedCornerShape(14.dp), sound = null, lift = 0.98f, onLongClick = onOpen, onClick = onTap)
-                    .semantics { contentDescription = "Mode musique ; appui long : ouvrir le lecteur" },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Row(Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                val art = if (compact) 40.dp else 52.dp
                 Box(
-                    Modifier.size(width = if (media.video) 84.dp else 52.dp, height = if (media.video) 48.dp else 52.dp)
+                    Modifier.size(width = if (media.video) art * 1.62f else art, height = if (media.video) art * 0.92f else art)
                         .clip(RoundedCornerShape(10.dp)).background(Color(0xFF2C2C30)),
                 ) {
                     media.art?.let {
                         Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     }
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(if (compact) 10.dp else 12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         media.title,
                         color = Color.White,
-                        fontSize = 16.sp,
+                        fontSize = if (compact) 15.sp else 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = halo,
                     )
-                    media.artist?.let { Text(it, color = BarDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = halo) }
+                    media.artist?.let { Text(it, color = BarDim, fontSize = if (compact) 12.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = halo) }
                 }
             }
             val like = media.like
@@ -290,6 +291,40 @@ fun MediaBar(
             if (media.video) SeekButton("+10", "Avancer de 10 secondes") { onSeek(10_000) } else GlyphButton(Glyph.NEXT, "Suivant", control, onNext)
         }
         media.progress?.let { ProgressLine(it, media.playing, Modifier.align(Alignment.BottomStart)) }
+    }
+}
+
+/**
+ * In the music card's place while nothing plays (or before the player is found): says to start the
+ * music, and a tap opens the music app ([NowPlaying.openMusicApp]). Same strip as [MediaBar].
+ */
+@Composable
+fun MusicPrompt(compact: Boolean = false, onOpen: () -> Unit) {
+    val halo = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.8f), blurRadius = 12f))
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 10.dp).height(if (compact) 58.dp else 72.dp)
+            .tap(shape = RoundedCornerShape(20.dp), sound = UiSound.Kind.OPEN, lift = 0.98f, onClick = onOpen)
+            .semantics { contentDescription = "Ouvrir l'appli de musique" }
+            .glass(RoundedCornerShape(20.dp))
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val art = if (compact) 40.dp else 52.dp
+        Box(Modifier.size(art).clip(RoundedCornerShape(10.dp)).background(Color(0xFF2C2C30)), contentAlignment = Alignment.Center) {
+            Icon(Glyphs.music, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(art * 0.46f))
+        }
+        Spacer(Modifier.width(if (compact) 10.dp else 12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Lance ta musique", color = Color.White, fontSize = if (compact) 15.sp else 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, style = halo)
+            Text(
+                "Spotify, Deezer, YouTube Music… touche pour ouvrir",
+                color = BarDim,
+                fontSize = if (compact) 12.sp else 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = halo,
+            )
+        }
     }
 }
 

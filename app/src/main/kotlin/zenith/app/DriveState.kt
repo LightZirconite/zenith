@@ -3,7 +3,6 @@ package zenith.app
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
-import zenith.core.Cockpit
 import zenith.core.ControlZone
 import zenith.core.LatLon
 import zenith.core.DriveSnapshot
@@ -47,12 +46,9 @@ object DriveState {
     private val _nearbyPatrols = MutableStateFlow<List<List<LatLon>>>(emptyList())
     private val _demo = MutableStateFlow(false)
     private val _origin = MutableStateFlow(DriveOrigin.HAND)
-    private val _musicChoice = MutableStateFlow<Boolean?>(null)
     private val _liveSpeed = MutableStateFlow<Int?>(null)
     private val _gpsOutage = MutableStateFlow<GpsOutage?>(null)
     private val _lastTrip = MutableStateFlow<TripSummary?>(null)
-    @Volatile
-    private var musicChoiceAtMs = 0L
     @Volatile
     private var trip = TripStats()
 
@@ -85,13 +81,6 @@ object DriveState {
     /** What started the running drive. */
     val origin: StateFlow<DriveOrigin> = _origin
 
-    /**
-     * The music's room on screen chosen by a tap (true: the Canvas up the screen), until the speed
-     * agrees with it or for [Cockpit.CHOICE_MS] at most ([Cockpit.keepChoice]); null: the speed decides. Shared by the drive screen
-     * and the small window.
-     */
-    val musicChoice: StateFlow<Boolean?> = _musicChoice
-
     /** The drive that just ended, in a few numbers, for the home screen; null once seen or too short. */
     val lastTrip: StateFlow<TripSummary?> = _lastTrip
 
@@ -99,17 +88,11 @@ object DriveState {
         _lastTrip.value = null
     }
 
-    fun chooseMusic(big: Boolean) {
-        musicChoiceAtMs = System.currentTimeMillis()
-        _musicChoice.value = big
-    }
-
     internal fun started(origin: DriveOrigin) {
         _snapshot.value = null
         _gps.value = GpsInfo()
         _demo.value = origin == DriveOrigin.DEMO
         _origin.value = origin
-        _musicChoice.value = null
         _liveSpeed.value = null
         _gpsOutage.value = null
         trip = TripStats()
@@ -122,7 +105,6 @@ object DriveState {
         if (!_running.value) return
         _snapshot.value = snapshot
         trip.add(snapshot.timeMs, snapshot.position, snapshot.speedKmh, snapshot.events.count { it is AlertEvent.Passed })
-        _musicChoice.update { Cockpit.keepChoice(it, snapshot.speedKmh, System.currentTimeMillis() - musicChoiceAtMs) }
         _gps.update { it.copy(accuracyM = snapshot.gpsAccuracyM) }
     }
 

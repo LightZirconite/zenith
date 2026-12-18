@@ -122,11 +122,24 @@ data class PlayerSession(val id: String, val packageName: String, val playing: B
 object PlayerChoice {
     /** Apps made for music: preferred over videos and other media at the same rank. */
     val MUSIC = setOf(
-        SpotifyTrack.PACKAGE, "com.deezer.android.app", "com.google.android.apps.youtube.music",
+        SpotifyTrack.PACKAGE, "deezer.android.app", "com.deezer.android.app", "com.google.android.apps.youtube.music",
         "app.revanced.android.apps.youtube.music", "com.apple.android.music", "com.amazon.mp3", "com.aspiro.tidal",
         "com.soundcloud.android", "com.qobuz.music", "com.sec.android.app.music", "com.maxmpz.audioplayer",
         "com.napster.android", "fm.last.android", "com.shazam.android",
     )
+
+    /** Tried in this order when nothing plays and the driver asks for music (most used first in France). */
+    val TO_OPEN = listOf(
+        SpotifyTrack.PACKAGE, "deezer.android.app", "com.google.android.apps.youtube.music", "com.apple.android.music",
+        "com.amazon.mp3", "com.aspiro.tidal", "com.qobuz.music", "com.soundcloud.android",
+    )
+
+    /**
+     * The music app to open when nothing plays: the last one the driver listened to if it is still
+     * there, else the first of [TO_OPEN] that is installed; null: none (the phone's own choice).
+     */
+    fun toOpen(last: String?, installed: (String) -> Boolean): String? =
+        last?.takeIf { it in MUSIC && installed(it) } ?: TO_OPEN.firstOrNull(installed)
 
     /** [sessions] most recent first, as Android lists them; [current]: the session shown now. */
     fun pick(sessions: List<PlayerSession>, current: String?): PlayerSession? {

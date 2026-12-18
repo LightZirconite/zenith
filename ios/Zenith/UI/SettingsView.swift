@@ -22,7 +22,6 @@ private enum SettingsPalette {
 struct SettingsView: View {
     let onBack: () -> Void
 
-    @Environment(\.openURL) private var openURL
     @State private var settings = SettingsStore.shared
     @State private var permissions = Permissions.shared
     @State private var updater = Updater.shared
@@ -40,10 +39,10 @@ struct SettingsView: View {
             alerts.cascade(1)
             announced.cascade(2)
             limits.cascade(3)
-            car.cascade(4)
+            display.cascade(4)
             music.cascade(5)
-            smallWindow.cascade(6)
-            display.cascade(7)
+            car.cascade(6)
+            smallWindow.cascade(7)
             application.cascade(8)
             footer.cascade(9)
         }
@@ -102,13 +101,6 @@ struct SettingsView: View {
             ) { settings.speeding = $0 }
             SettingsSeparator()
             SettingsToggleRow(
-                icon: .early,
-                title: "Prévenir dès 3 km/h au-dessus",
-                text: "Alerte dès 53 dans un 50, sans attendre la vitesse où un radar flashe",
-                on: settings.earlySpeeding
-            ) { settings.earlySpeeding = $0 }
-            SettingsSeparator()
-            SettingsToggleRow(
                 icon: .danger,
                 title: "Bips de danger",
                 text: "Des bips de plus en plus rapides si tu arrives trop vite sur un radar",
@@ -153,7 +145,7 @@ struct SettingsView: View {
             SettingsToggleRow(
                 icon: .gpsLost,
                 title: "GPS perdu",
-                text: "Prévenu quand Zenith ne te trouve plus depuis 15 secondes : il n'annonce plus rien tant que le GPS n'est pas revenu",
+                text: "Prévenu quand le GPS ne répond plus depuis un moment : plus aucune alerte tant qu'il n'est pas revenu",
                 on: settings.sayGps
             ) { settings.sayGps = $0 }
         }
@@ -195,12 +187,35 @@ struct SettingsView: View {
                 text: "S'il pleut, les limites baissent toutes seules (110 · 100 · 80)",
                 on: settings.autoRain
             ) { settings.autoRain = $0 }
+            SettingsSeparator()
+            SettingsToggleRow(
+                icon: .early,
+                title: "Prévenir dès 3 km/h au-dessus",
+                text: "Alerte dès 53 dans un 50, sans attendre la vitesse où un radar flashe",
+                on: settings.earlySpeeding
+            ) { settings.earlySpeeding = $0 }
         }
     }
 
-    /** What the screen shows and plays besides the alerts: the take-off, the weather, the buttons' sounds. */
+    /** What the screen shows and plays besides the alerts: the music first, the take-off, the weather, the buttons' sounds. */
     private var display: some View {
-        SettingsGroup("Écran et sons", footer: "Les alertes de conduite sonnent toujours, même sans les sons des boutons.") {
+        SettingsGroup("Écran", footer: displayFooter) {
+            SettingsToggleRow(
+                icon: .musicFirst,
+                title: "Musique en avant",
+                text: settings.canvasFirst
+                    ? "La vidéo de ta musique garde la plus grande partie de l'écran, la carte reste en haut"
+                    : "Désactivé : la carte prend l'écran dès que tu roules, la vidéo de ta musique ne monte qu'à l'arrêt",
+                on: settings.canvasFirst
+            ) { settings.canvasFirst = $0 }
+            SettingsSeparator()
+            SettingsToggleRow(
+                icon: .canvas,
+                title: "Canvas",
+                text: "La petite vidéo en boucle des titres, derrière la carte",
+                on: settings.spotifyCanvas
+            ) { settings.spotifyCanvas = $0 }
+            SettingsSeparator()
             SettingsToggleRow(
                 icon: .flight,
                 title: "Animations de départ et d'arrivée",
@@ -265,7 +280,7 @@ struct SettingsView: View {
         SettingsInfoRow(icon: .shortcuts, title: "Voiture connectée", text: "Zenith démarre quand ta voiture se connecte, grâce à Raccourcis")
         SettingsSeparator()
         SettingsActionRow(label: "Ouvrir Raccourcis", sound: .open) {
-            if let url = URL(string: "shortcuts://") { openURL(url) }
+            if let url = URL(string: "shortcuts://") { UiSound.open(url) }
         }
     }
 
@@ -291,13 +306,6 @@ struct SettingsView: View {
                 SettingsSeparator()
                 SettingsActionRow(label: "Autoriser l'accès", sound: .open) { permissions.requestAppleMusic() }
             }
-            SettingsSeparator()
-            SettingsToggleRow(
-                icon: .canvas,
-                title: "Canvas",
-                text: "La petite vidéo en boucle des titres, derrière la carte",
-                on: settings.spotifyCanvas
-            ) { settings.spotifyCanvas = $0 }
         }
     }
 
@@ -380,7 +388,7 @@ struct SettingsView: View {
             parts.append("Aucune voix française sur cet iPhone : télécharge-en une dans Réglages › Accessibilité › " +
                 "Contenu énoncé › Voix › Français. En attendant, seuls les bips sonnent.")
         }
-        parts.append("Pendant une annonce, la musique baisse puis remonte toute seule. Les bips ne la coupent jamais.")
+        parts.append("Musique en pause désactivée : pendant une annonce, la musique baisse seulement, puis remonte toute seule.")
         return parts.joined(separator: "\n\n")
     }
 
@@ -389,6 +397,13 @@ struct SettingsView: View {
             "à la vitesse où un radar flasherait (56 dans un 50, 96 dans un 90, 138 dans un 130).\n\n" +
             "Voitures radar : personne ne sait où elles roulent aujourd'hui. Zenith connaît les routes et les heures où " +
             "elles ont roulé le plus souvent (mesures publiées par l'État) et te prévient quand tu y es."
+    }
+
+    private var displayFooter: String {
+        "Musique en avant : dès qu'un radar, un tronçon ou un danger arrive, la carte reprend tout l'écran, puis la musique " +
+            "revient. La vitesse reste toujours à sa place.\n\n" +
+            "Canvas : environ 3 Mo par titre, gardés sur l'iPhone ; tous les titres n'en ont pas, sinon la pochette floutée. " +
+            "Les alertes de conduite sonnent toujours, même sans les sons des boutons."
     }
 
     private var limitsFooter: String {
@@ -428,7 +443,6 @@ struct SettingsView: View {
             parts.append("Spotify : titre, pochette et Canvas pendant la conduite ; les commandes (pause, suivant) " +
                 "seulement avec Premium. Spotify n'accepte que 5 comptes, ajoutés par l'auteur.")
         }
-        parts.append("Canvas : environ 3 Mo par titre, gardés sur l'iPhone ; tous les titres n'en ont pas, sinon la pochette floutée.")
         return parts.joined(separator: "\n\n")
     }
 
@@ -581,6 +595,7 @@ private struct SettingsIcon {
     static let possibleRadars = SettingsIcon(symbol: "camera.fill", rgb: 0xFF9F0A)
     static let patrols = SettingsIcon(symbol: "car.side.fill", rgb: 0x64D2FF)
     static let gpsLost = SettingsIcon(symbol: "location.slash.fill", rgb: 0x8E8E93)
+    static let musicFirst = SettingsIcon(symbol: "play.rectangle.fill", rgb: 0xFF2D55)
     static let autoStart = SettingsIcon(symbol: "power", rgb: 0x32D74B)
     static let moving = SettingsIcon(symbol: "car.fill", rgb: 0x34C759)
     static let autoStop = SettingsIcon(symbol: "parkingsign", rgb: 0x8E8E93)
@@ -681,11 +696,11 @@ private struct SettingsToggleRow: View {
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)
+                // Whole sentences, on as many lines as they need (17/12/2026: "on ne comprend pas tout").
                 Text(text)
                     .font(.system(size: 13))
                     .foregroundStyle(SettingsPalette.label)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             PressedSwitch(on: on && enabled)
@@ -724,11 +739,11 @@ private struct SettingsInfoRow: View {
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)
+                // Whole sentences, on as many lines as they need (17/12/2026: "on ne comprend pas tout").
                 Text(text)
                     .font(.system(size: 13))
                     .foregroundStyle(SettingsPalette.label)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if done {

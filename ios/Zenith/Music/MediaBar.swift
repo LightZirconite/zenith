@@ -37,17 +37,19 @@ private enum MusicLook {
 /**
  * Music controls under the alerts, for Spotify and Apple Music: cover, title, artist and the
  * buttons a driver needs, on a glass strip over [MusicBackdrop]. The heart (Spotify) shows when
- * the strip is wide enough; a thin line at the bottom follows the track. A tap on the cover or the
- * title switches the music mode ([onTap]), a long press opens the player. Without Premium, Spotify
+ * the strip is wide enough; a thin line at the bottom follows the track. A tap anywhere off the
+ * buttons opens the player, the whole strip pressing in. [compact] (the phone across): lower, a
+ * smaller cover. Without Premium, Spotify
  * takes no command from Zenith: the buttons dim. Swiping the strip changes track like on the lock
  * screen, to the left the next one, to the right the previous one; never by accident: only a long,
  * clearly sideways swipe counts, a tick and a label tell when it will, coming back before letting
- * go cancels it, and a second change waits a second.
+ * go cancels it, and a second change waits a second. The strip moves under the finger as it swipes,
+ * so the finger may end on a button: no button and no open fires after a swipe ([MediaSwipe]).
  */
 struct MediaBar: View {
     let media: MediaInfo
-    /** A tap on the cover or the title: music mode. */
-    var onTap: () -> Void = {}
+    /** Lower, a smaller cover: the phone across, the speed first. */
+    var compact = false
 
     @State private var swipe: CGFloat = 0
     @State private var armed = false
@@ -74,7 +76,7 @@ struct MediaBar: View {
                 .opacity(1 - min(0.6, abs(swipe) / (MusicLook.swipeThreshold * 2.5)))
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 72)
+        .frame(height: compact ? 58 : 72)
         .overlay(alignment: .bottom) {
             if let progress = media.progress {
                 MediaProgressLine(progress: progress, playing: media.playing)
@@ -83,6 +85,12 @@ struct MediaBar: View {
         .glass(MusicLook.shape)
         .clipShape(MusicLook.shape)
         .contentShape(MusicLook.shape)
+        // The whole strip presses in and opens the player; its buttons answer for themselves.
+        .tap(shape: MusicLook.shape, sound: nil, lift: 0.98) {
+            guard MediaSwipe.still else { return }
+            MusicCenter.shared.open()
+        }
+        .accessibilityHint("Ouvrir le lecteur")
         .simultaneousGesture(swipeGesture)
         .onChange(of: dragging) { _, now in
             // A swipe cut short by the system: the strip comes back all the same.
@@ -98,17 +106,17 @@ struct MediaBar: View {
 
     private var row: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 12) {
+            HStack(spacing: compact ? 10 : 12) {
                 cover
                 VStack(alignment: .leading, spacing: 2) {
                     Text(media.title)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: compact ? 15 : 16, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .contentTransition(.opacity)
                     if let artist = media.artist {
                         Text(artist)
-                            .font(.system(size: 13))
+                            .font(.system(size: compact ? 12 : 13))
                             .foregroundStyle(MusicLook.dim)
                             .lineLimit(1)
                             .contentTransition(.opacity)
@@ -119,17 +127,7 @@ struct MediaBar: View {
                 .animation(.easeInOut(duration: 0.3), value: media.id)
             }
             .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-            // The music mode's own sound is played by the screen, which knows which way it goes.
-            .tap(
-                shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
-                sound: nil,
-                lift: 0.98,
-                onLongPress: { MusicCenter.shared.open() },
-                action: onTap
-            )
             .accessibilityElement(children: .combine)
-            .accessibilityHint("Mode musique ; appui long : ouvrir le lecteur")
 
             // Below that width the heart would leave the title almost no room.
             if let liked = media.liked, width >= 340 {
@@ -154,14 +152,16 @@ struct MediaBar: View {
                 }
             }
             .animation(.easeInOut(duration: 0.35), value: media.art)
-            .frame(width: 52, height: 52)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .frame(width: compact ? 40 : 52, height: compact ? 40 : 52)
+            .clipShape(RoundedRectangle(cornerRadius: compact ? 8 : 10, style: .continuous))
     }
 
     private var swipeGesture: some Gesture {
         DragGesture(minimumDistance: 12)
             .updating($dragging) { _, state, _ in state = true }
             .onChanged { value in
+                // The finger travels with the strip: whatever it lifts on stays quiet.
+                if abs(value.translation.width) > 6 || abs(value.translation.height) > 6 { MediaSwipe.moved() }
                 if !tracking {
                     tracking = true
                     drift = 0
@@ -177,14 +177,17 @@ struct MediaBar: View {
                 armed = past
             }
             .onEnded { value in
+                if abs(value.translation.width) > 6 || abs(value.translation.height) > 6 { MediaSwipe.moved() }
                 let finger = abs(value.translation.width)
                 let now = Date()
                 // Sideways enough (a scroll or a fumble drifts up or down) and not right after a change.
                 if finger * MusicLook.resistance >= MusicLook.swipeThreshold && drift < finger * 0.5
                     && now.timeIntervalSince(lastChange) > MusicLook.swipeCooldown {
                     lastChange = now
-                    UiSound.play(.swipe)
-                    if value.translation.width < 0 { MusicCenter.shared.next() } else { MusicCenter.shared.previous() }
+                    // The sound once the player took the change (no player any more: silent).
+                    if UiSound.attempt({ if value.translation.width < 0 { MusicCenter.shared.next() } else { MusicCenter.shared.previous() } }) {
+                        UiSound.play(.swipe)
+                    }
                 }
                 settle()
             }
@@ -194,6 +197,76 @@ struct MediaBar: View {
         tracking = false
         armed = false
         withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) { swipe = 0 }
+    }
+}
+
+/**
+ * The strip was just dragged: a button under the finger (it travelled with the strip) must not fire
+ * as it lifts, nor the strip open the player. Main thread.
+ */
+/**
+ * In the music card's place while nothing plays (or before the player is found): says to start the
+ * music, and a tap opens the music app (MusicCenter.openMusicApp). Same strip as [MediaBar]
+ * (MusicPrompt in MediaBar.kt).
+ */
+struct MusicPrompt: View {
+    var compact = false
+
+    var body: some View {
+        let cover: CGFloat = compact ? 40 : 52
+        HStack(spacing: compact ? 10 : 12) {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(MusicLook.coverWell)
+                .frame(width: cover, height: cover)
+                .overlay {
+                    Image(systemName: "music.note")
+                        .font(.system(size: cover * 0.42, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Lance ta musique")
+                    .font(.system(size: compact ? 15 : 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text("Spotify ou Apple Music · touche pour ouvrir")
+                    .font(.system(size: compact ? 12 : 13))
+                    .foregroundStyle(MusicLook.dim)
+                    .lineLimit(1)
+            }
+            .shadow(color: .black.opacity(0.8), radius: 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity)
+        .frame(height: compact ? 58 : 72)
+        .glass(MusicLook.shape)
+        .clipShape(MusicLook.shape)
+        .contentShape(MusicLook.shape)
+        .tap(shape: MusicLook.shape, sound: nil, lift: 0.98) { MusicCenter.shared.openMusicApp() }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Ouvrir l'appli de musique")
+        .padding(.bottom, 10)
+    }
+}
+
+enum MediaSwipe {
+    private static var lastMove = Date.distantPast
+
+    static func moved() { lastMove = Date() }
+
+    /** No drag for a moment: a tap is a tap. */
+    static var still: Bool { Date().timeIntervalSince(lastMove) > 0.35 }
+
+    /** [action], then its [sound] once it worked, unless the strip was just dragged. */
+    static func tap(_ sound: UiSound.Kind?, _ action: @escaping () -> Void) -> () -> Void {
+        {
+            guard still else { return }
+            if UiSound.attempt(action) {
+                if let sound { UiSound.play(sound) }
+            } else {
+                UiSound.refused()
+            }
+        }
     }
 }
 
@@ -229,7 +302,7 @@ private struct MediaGlyphButton: View {
             .opacity(enabled ? 1 : 0.35)
             .frame(width: 44, height: 44)
             .contentShape(Circle())
-            .tap(enabled: enabled, shape: Circle(), lift: 1.15, action: action)
+            .tap(enabled: enabled, shape: Circle(), sound: nil, lift: 1.15, action: MediaSwipe.tap(.tap, action))
             .accessibilityLabel(label)
     }
 }
@@ -257,10 +330,10 @@ private struct MediaPlayButton: View {
             .tap(
                 enabled: enabled,
                 shape: Circle(),
-                sound: playing ? .pause : .play,
+                sound: nil,
                 lift: 1.12,
                 glow: PressShade,
-                action: { MusicCenter.shared.playPause() }
+                action: MediaSwipe.tap(playing ? .pause : .play) { MusicCenter.shared.playPause() }
             )
             .accessibilityLabel(playing ? "Pause" : "Lecture")
     }
@@ -281,9 +354,9 @@ private struct MediaHeartButton: View {
             .contentShape(Circle())
             .tap(
                 shape: Circle(),
-                sound: liked ? .unlike : .like,
+                sound: nil,
                 lift: 1.15,
-                action: { MusicCenter.shared.toggleLike() }
+                action: MediaSwipe.tap(liked ? .unlike : .like) { MusicCenter.shared.toggleLike() }
             )
             .accessibilityLabel(liked ? "Retirer des titres likés" : "Ajouter aux titres likés")
     }

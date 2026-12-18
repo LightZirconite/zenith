@@ -88,7 +88,7 @@ fun SettingsScreen(
         Section(
             "Son et voix",
             order++,
-            footer = "Pendant une annonce, la musique baisse puis remonte toute seule. Les bips ne la coupent jamais.",
+            footer = "Musique en pause désactivée : pendant une annonce, la musique baisse seulement, puis remonte toute seule.",
         ) {
             val noFrench by Speaker.frenchMissing.collectAsState()
             ToggleRow(
@@ -132,10 +132,6 @@ fun SettingsScreen(
                 onChange { it.copy(speeding = on) }
             }
             Divider()
-            ToggleRow("Prévenir dès 3 km/h au-dessus", "Alerte dès 53 dans un 50, sans attendre la vitesse où un radar flashe", settings.earlySpeeding, icon = Glyphs.bell, tint = Color(0xFFFF9F0A)) { on ->
-                onChange { it.copy(earlySpeeding = on) }
-            }
-            Divider()
             ToggleRow("Bips de danger", "Des bips de plus en plus rapides si tu arrives trop vite sur un radar", settings.dangerBeeps, icon = Glyphs.sound, tint = Color(0xFFFF375F)) { on ->
                 onChange { it.copy(dangerBeeps = on) }
             }
@@ -160,7 +156,7 @@ fun SettingsScreen(
                 onChange { it.copy(patrols = on) }
             }
             Divider()
-            ToggleRow("GPS perdu", "Prévenu quand Zenith ne te trouve plus depuis 15 secondes : il n'annonce plus rien tant que le GPS n'est pas revenu", settings.sayGps, icon = Glyphs.auto, tint = Color(0xFF8E8E93)) { on ->
+            ToggleRow("GPS perdu", "Prévenu quand le GPS ne répond plus depuis un moment : plus aucune alerte tant qu'il n'est pas revenu", settings.sayGps, icon = Glyphs.auto, tint = Color(0xFF8E8E93)) { on ->
                 onChange { it.copy(sayGps = on) }
             }
         }
@@ -177,6 +173,84 @@ fun SettingsScreen(
             ToggleRow("Pluie automatique", "S'il pleut, les limites baissent toutes seules (110 · 100 · 80)", settings.autoRain, icon = Glyphs.rain, tint = Color(0xFF0A84FF)) { on ->
                 onChange { it.copy(autoRain = on) }
             }
+            Divider()
+            ToggleRow("Prévenir dès 3 km/h au-dessus", "Alerte dès 53 dans un 50, sans attendre la vitesse où un radar flashe", settings.earlySpeeding, icon = Glyphs.bell, tint = Color(0xFFFF9F0A)) { on ->
+                onChange { it.copy(earlySpeeding = on) }
+            }
+        }
+        Section(
+            "Écran",
+            order++,
+            footer = "Musique en avant : dès qu'un radar, un tronçon ou un danger arrive, la carte reprend tout l'écran, puis la musique " +
+                "revient. La vitesse reste toujours à sa place.\n\n" +
+                "Canvas : environ 3 Mo par titre, gardés sur le téléphone ; tous les titres n'en ont pas, sinon la pochette floutée. " +
+                "Les alertes de conduite sonnent toujours, même sans les sons des boutons.",
+        ) {
+            ToggleRow(
+                "Musique en avant",
+                if (settings.canvasFirst) {
+                    "La vidéo de ta musique garde la plus grande partie de l'écran, la carte reste en haut"
+                } else {
+                    "Désactivé : la carte prend l'écran dès que tu roules, la vidéo de ta musique ne monte qu'à l'arrêt"
+                },
+                settings.canvasFirst,
+                icon = Glyphs.canvas,
+                tint = Color(0xFFFF2D55),
+            ) { on -> onChange { it.copy(canvasFirst = on) } }
+            Divider()
+            ToggleRow("Canvas", "La petite vidéo en boucle des titres, derrière la carte", settings.spotifyCanvas, icon = Glyphs.canvas, tint = Color(0xFFBF5AF2)) { on ->
+                onChange { it.copy(spotifyCanvas = on) }
+            }
+            Divider()
+            ToggleRow(
+                "Animations de départ et d'arrivée",
+                if (settings.flight) {
+                    "Le saut dans les étoiles quand tu touches « Démarrer », et le retour vers l'accueil quand tu t'arrêtes"
+                } else {
+                    "Désactivé : la carte s'ouvre dès que le GPS te trouve, et l'accueil revient tout de suite à l'arrêt"
+                },
+                settings.flight,
+                icon = Glyphs.globe,
+                tint = Color(0xFF5856D6),
+            ) { on -> onChange { it.copy(flight = on) } }
+            Divider()
+            val skyStatus by SkyWatch.status.collectAsState()
+            ToggleRow(
+                "Météo à l'écran",
+                if (settings.weatherFx) skyStatus else "Pluie, neige ou brouillard dessinés sur la carte, selon le temps qu'il fait",
+                settings.weatherFx,
+                icon = Glyphs.rain,
+                tint = Color(0xFF5AC8FA),
+            ) { on -> onChange { it.copy(weatherFx = on) } }
+            Divider()
+            ToggleRow("Sons des boutons", "Un petit son doux à chaque appui", settings.uiSounds, icon = Glyphs.sound, tint = Color(0xFFAF52DE)) { on ->
+                onChange { it.copy(uiSounds = on) }
+            }
+        }
+        Section(
+            "Musique",
+            order++,
+            footer = "Musique : Android appelle cela « accès aux notifications » ; Zenith n'y lit que la musique en cours. " +
+                "Option grisée : Infos de l'appli Zenith → ⋮ → « Autoriser les paramètres restreints ».\n\n" +
+                "Compte Spotify : utile sans cet accès, mais Spotify n'accepte que 5 comptes, ajoutés par l'auteur.",
+        ) {
+            InfoRow(
+                "Musique",
+                if (mediaAllowed) "Titre, pochette et commandes de ton lecteur pendant la conduite" else "Conseillé : pour voir et piloter ta musique (Deezer, YouTube Music…)",
+                done = mediaAllowed,
+                icon = Glyphs.music,
+                tint = Color(0xFFFF2D55),
+            )
+            if (!mediaAllowed) {
+                Divider()
+                ActionRow(
+                    if (Build.VERSION.SDK_INT >= 33 && mediaStep == 1) "Débloquer (paramètres restreints)" else "Autoriser l'accès",
+                    sound = UiSound.Kind.OPEN,
+                    onClick = onAllowMedia,
+                )
+            }
+            Divider()
+            SpotifyRows(spotify, mediaAllowed, onSpotifyConnect, onSpotifyDisconnect)
         }
         Section(
             "En voiture",
@@ -213,68 +287,12 @@ fun SettingsScreen(
             }
         }
         Section(
-            "Musique et petite fenêtre",
+            "Petite fenêtre",
             order++,
-            footer = "Musique : Android appelle cela « accès aux notifications » ; Zenith n'y lit que la musique en cours. " +
-                "Option grisée : Infos de l'appli Zenith → ⋮ → « Autoriser les paramètres restreints ».\n\n" +
-                "Compte Spotify : utile sans cet accès, mais Spotify n'accepte que 5 comptes, ajoutés par l'auteur.\n\n" +
-                "Canvas : environ 3 Mo par titre, gardés sur le téléphone ; tous les titres n'en ont pas, sinon la pochette floutée.\n\n" +
-                "Petite fenêtre : elle s'ouvre quand tu passes sur Waze ou Maps pendant la conduite. Un double appui l'agrandit un moment.",
+            footer = "Elle s'ouvre quand tu passes sur Waze ou Maps pendant la conduite. Un double appui l'agrandit un moment.",
         ) {
-            InfoRow(
-                "Musique",
-                if (mediaAllowed) "Titre, pochette et commandes de ton lecteur pendant la conduite" else "Conseillé : pour voir et piloter ta musique (Deezer, YouTube Music…)",
-                done = mediaAllowed,
-                icon = Glyphs.music,
-                tint = Color(0xFFFF2D55),
-            )
-            if (!mediaAllowed) {
-                Divider()
-                ActionRow(
-                    if (Build.VERSION.SDK_INT >= 33 && mediaStep == 1) "Débloquer (paramètres restreints)" else "Autoriser l'accès",
-                    sound = UiSound.Kind.OPEN,
-                    onClick = onAllowMedia,
-                )
-            }
-            Divider()
-            SpotifyRows(spotify, mediaAllowed, onSpotifyConnect, onSpotifyDisconnect)
-            Divider()
-            ToggleRow("Canvas", "La petite vidéo en boucle des titres, derrière la carte", settings.spotifyCanvas, icon = Glyphs.canvas, tint = Color(0xFFBF5AF2)) { on ->
-                onChange { it.copy(spotifyCanvas = on) }
-            }
-            Divider()
             ToggleRow("Petite fenêtre carrée", "Plus grande. Désactivé : un bandeau fin qui laisse voir Waze", settings.pipLarge, icon = Glyphs.pip, tint = Color(0xFFFF9F0A)) { on ->
                 onChange { it.copy(pipLarge = on) }
-            }
-        }
-        Section(
-            "Écran et sons",
-            order++,
-            footer = "Les alertes de conduite sonnent toujours, même sans les sons des boutons.",
-        ) {
-            ToggleRow(
-                "Animations de départ et d'arrivée",
-                if (settings.flight) {
-                    "Le saut dans les étoiles quand tu touches « Démarrer », et le retour vers l'accueil quand tu t'arrêtes"
-                } else {
-                    "Désactivé : la carte s'ouvre dès que le GPS te trouve, et l'accueil revient tout de suite à l'arrêt"
-                },
-                settings.flight,
-                icon = Glyphs.globe,
-                tint = Color(0xFF5856D6),
-            ) { on -> onChange { it.copy(flight = on) } }
-            Divider()
-            val skyStatus by SkyWatch.status.collectAsState()
-            ToggleRow(
-                "Météo à l'écran",
-                if (settings.weatherFx) skyStatus else "Pluie, neige ou brouillard dessinés sur la carte, selon le temps qu'il fait",
-                settings.weatherFx,
-                icon = Glyphs.rain,
-                tint = Color(0xFF5AC8FA),
-            ) { on -> onChange { it.copy(weatherFx = on) } }
-            Divider()
-            ToggleRow("Sons des boutons", "Un petit son doux à chaque appui", settings.uiSounds, icon = Glyphs.sound, tint = Color(0xFFAF52DE)) { on ->
-                onChange { it.copy(uiSounds = on) }
             }
         }
         Section("Application", order++) {

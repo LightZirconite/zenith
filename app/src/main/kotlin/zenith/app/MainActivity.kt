@@ -100,7 +100,6 @@ class MainActivity : ComponentActivity() {
             val settings by UserSettings.state.collectAsStateWithLifecycle()
             val media by NowPlaying.state.collectAsStateWithLifecycle()
             val startNow by startRequested.collectAsStateWithLifecycle()
-            val musicChoice by DriveState.musicChoice.collectAsStateWithLifecycle()
             val spotify by SpotifyAuth.state.collectAsStateWithLifecycle()
             var showSettings by remember { mutableStateOf(false) }
             var crashReport by remember { mutableStateOf(CrashGuard.report(context)) }
@@ -272,7 +271,7 @@ class MainActivity : ComponentActivity() {
                 else -> Screen.DRIVE
             }
             if (pip || smallSoon) {
-                PipScreen(snapshot, radars, zones, media = media, canvas = settings.spotifyCanvas, musicChoice = musicChoice)
+                PipScreen(snapshot, radars, zones, media = media, canvas = settings.spotifyCanvas, canvasFirst = settings.canvasFirst)
             } else Box(Modifier.fillMaxSize()) {
                 AnimatedContent(screen, transitionSpec = { screenTransition(initialState, targetState) }, label = "screen") { shown ->
                 when (shown) {
@@ -372,13 +371,14 @@ class MainActivity : ComponentActivity() {
                     media = media,
                     mediaCanvas = settings.spotifyCanvas,
                     onMediaOpen = { NowPlaying.open(context) },
+                    musicPrompt = permissions.media || spotify.connected,
+                    onMusicLaunch = { NowPlaying.openMusicApp(context) },
                     onMediaLike = NowPlaying::toggleLike,
                     onMediaPrevious = NowPlaying::previous,
                     onMediaPlayPause = NowPlaying::playPause,
                     onMediaNext = NowPlaying::next,
                     onMediaSeek = NowPlaying::seekBy,
-                    musicChoice = musicChoice,
-                    onMusicChoice = DriveState::chooseMusic,
+                    canvasFirst = settings.canvasFirst,
                     crashReport = crashReport,
                     onShareCrash = {
                         crashReport?.let(::shareCrash)
@@ -514,7 +514,10 @@ class MainActivity : ComponentActivity() {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_SUBJECT, "Rapport de plantage Zenith").putExtra(Intent.EXTRA_TEXT, report)
             startActivity(Intent.createChooser(send, "Envoyer le rapport"))
-        }.onFailure { Log.w("Zenith", "share crash", it) }
+        }.onFailure {
+            Log.w("Zenith", "share crash", it)
+            UiSound.failed()
+        }
     }
 
     private fun shareTrip(file: File) {
@@ -523,7 +526,10 @@ class MainActivity : ComponentActivity() {
             val send = Intent(Intent.ACTION_SEND).setType("application/gpx+xml").putExtra(Intent.EXTRA_STREAM, uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             startActivity(Intent.createChooser(send, "Partager le trajet"))
-        }.onFailure { Log.w("Zenith", "share trip", it) }
+        }.onFailure {
+            Log.w("Zenith", "share trip", it)
+            UiSound.failed()
+        }
     }
 
     /** Samsung puts its Auto Blocker under the security settings; elsewhere the same page is close. */
@@ -531,6 +537,7 @@ class MainActivity : ComponentActivity() {
         for (intent in Permissions.samsungSleepIntents(this)) {
             if (runCatching { startActivity(intent) }.isSuccess) return
         }
+        UiSound.failed()
     }
 
     private fun securitySettings(): Intent = Intent(Settings.ACTION_SECURITY_SETTINGS)
@@ -564,7 +571,10 @@ class MainActivity : ComponentActivity() {
 
     private fun openSettings(intent: Intent) {
         runCatching { startActivity(intent) }
-            .onFailure { runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } }
+            .onFailure {
+                runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+                    .onFailure { UiSound.failed() }
+            }
     }
 
     /**

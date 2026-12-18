@@ -6,25 +6,16 @@ import ZenithCore
  * on Android and iOS, on the drive screen and in the small window.
  */
 enum Cockpit {
-    /** A tap's choice lasts at most this long without a new tap. */
-    static let choiceMs: Int64 = Bridge.shared.choiceMs()
-
-    /** The music's share shown, 0 to 1: the tap's [choice] if any, else the speed; nothing during an alert. */
-    static func music(speedKmh: Int?, choice: Bool?, alerting: Bool) -> Double {
-        Double(Bridge.shared.music(speedKmh: Int32(speedKmh ?? -1), choice: code(choice), alerting: alerting))
+    /** The music's share shown, 0 to 1: by the speed and the setting ([canvasFirst]); nothing during an alert. */
+    static func music(speedKmh: Int?, canvasFirst: Bool, alerting: Bool) -> Double {
+        Double(Bridge.shared.music(speedKmh: Int32(speedKmh ?? -1), canvasFirst: canvasFirst, alerting: alerting))
     }
 
-    /** The tap's choice still holding, nil when the speed leads again. */
-    static func keepChoice(_ choice: Bool?, speedKmh: Int?, ageMs: Int64) -> Bool? {
-        switch Bridge.shared.keepChoice(choice: code(choice), speedKmh: Int32(speedKmh ?? -1), ageMs: ageMs) {
-        case 1: return true
-        case 0: return false
-        default: return nil
-        }
+    /** Something on the road ahead that the map must show: an alert, a section, a hazard (core Cockpit.alerting). */
+    static func alerting(_ s: Snapshot?) -> Bool {
+        guard let s else { return false }
+        return !s.alerts.isEmpty || s.section != nil || s.hazard != nil
     }
-
-    /** A tap on the music card: the opposite of what is shown now. */
-    static func toggle(shown: Double) -> Bool { Bridge.shared.toggleChoice(shown: Float(shown)) }
 
     /** Moving on: the buttons get smaller and the shortcuts fold away; [was] the state so far. */
     static func cruising(speedKmh: Int?, was: Bool) -> Bool {
@@ -86,14 +77,6 @@ enum Cockpit {
 
     /** How long the trip summary stays at home. */
     static let tripShownMs: Int64 = Bridge.shared.tripShownMs()
-
-    private static func code(_ choice: Bool?) -> Int32 {
-        switch choice {
-        case .some(true): return 1
-        case .some(false): return 0
-        case .none: return -1
-        }
-    }
 }
 
 /** What the alert island shows, most urgent first (core Island.State, same order). */

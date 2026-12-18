@@ -1,4 +1,5 @@
 import Foundation
+import MediaPlayer
 import Observation
 import UIKit
 import ZenithCore
@@ -77,6 +78,7 @@ final class MusicCenter {
 
     private static let spotifyPackage = "com.spotify.music"
     private static let applePackage = "com.apple.android.music"
+    private static let lastPlayerKey = "last_music_player"
 
     init() {
         spotify.onChange = { [weak self] in self?.publish() }
@@ -116,7 +118,7 @@ final class MusicCenter {
         switch media?.source {
         case .spotify?: spotify.playPause()
         case .appleMusic?: apple.playPause()
-        case nil: break
+        case nil: UiSound.failed()
         }
     }
 
@@ -124,7 +126,7 @@ final class MusicCenter {
         switch media?.source {
         case .spotify?: spotify.next()
         case .appleMusic?: apple.next()
-        case nil: break
+        case nil: UiSound.failed()
         }
     }
 
@@ -132,26 +134,42 @@ final class MusicCenter {
         switch media?.source {
         case .spotify?: spotify.previous()
         case .appleMusic?: apple.previous()
-        case nil: break
+        case nil: UiSound.failed()
         }
     }
 
     /** Spotify's Liked Songs (Apple Music offers no heart). */
     func toggleLike() {
-        if media?.source == .spotify { spotify.toggleLike() }
+        if media?.source == .spotify { spotify.toggleLike() } else { UiSound.failed() }
+    }
+
+    /** Zenith can see a player (Spotify account or Apple Music allowed): with nothing playing, "Lance ta musique". */
+    var canFollow: Bool {
+        SpotifyAuth.shared.connected || MPMediaLibrary.authorizationStatus() == .authorized
+    }
+
+    /**
+     * Nothing plays: opens the music app the driver used last, else Spotify when the account is
+     * connected, else Apple Music (NowPlaying.openMusicApp on Android). Its sound once it opened.
+     */
+    func openMusicApp() {
+        let last = UserDefaults.standard.string(forKey: Self.lastPlayerKey)
+        let spotifyFirst = last == MusicSource.spotify.key || (last == nil && SpotifyAuth.shared.connected)
+        guard let url = URL(string: spotifyFirst ? "spotify:" : "music://") else { return UiSound.failed() }
+        UiSound.open(url)
     }
 
     /** Opens the player app. */
     func open() {
-        guard let source = media?.source, let url = URL(string: source == .spotify ? "spotify:" : "music://") else { return }
-        UIApplication.shared.open(url)
+        guard let source = media?.source, let url = URL(string: source == .spotify ? "spotify:" : "music://") else { return UiSound.failed() }
+        UiSound.open(url)
     }
 
     func seek(byMs: Int64) {
         switch media?.source {
         case .spotify?: spotify.seek(byMs: byMs)
         case .appleMusic?: apple.seek(byMs: byMs)
-        case nil: break
+        case nil: UiSound.failed()
         }
     }
 
@@ -215,6 +233,9 @@ final class MusicCenter {
             current: chosen?.key
         )
         chosen = players.first { $0.source.key == picked }?.source
+        if let chosen, chosen.key != UserDefaults.standard.string(forKey: Self.lastPlayerKey) {
+            UserDefaults.standard.set(chosen.key, forKey: Self.lastPlayerKey)
+        }
         let next: MediaInfo?
         switch chosen {
         case .spotify?: next = spotify.track.map { spotifyInfo($0) }

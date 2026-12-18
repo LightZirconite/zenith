@@ -8,6 +8,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -26,6 +27,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -100,6 +105,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import java.time.LocalTime
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -212,8 +218,11 @@ private val MapOverCanvas = listOf(0f to 1f, 0.35f to 1f, 0.45f to 0.85f, 0.575f
 /** Music mode: the map keeps only the top of the screen, the Canvas takes the rest. */
 private val MapInMusicMode = listOf(0f to 1f, 0.15f to 1f, 0.25f to 0.6f, 0.33f to 0.35f, 0.42f to 0.18f, 0.52f to 0.08f, 0.65f to 0.02f, 1f to 0f)
 
-/** Landscape: the share of the width for the map (and home) on the left; the speed and buttons take the rest. */
-private const val LAND_SPLIT = 0.56f
+/** Landscape: the share of the width for the map (and home) on the left; the speed and the music take the rest, the rail aside. */
+private const val LAND_SPLIT = 0.5f
+
+/** Landscape: the rail of buttons on the right while driving. */
+private val RAIL_WIDTH = 104.dp
 
 /** Landscape: the map's width, as a share of the screen; it melts away under the right column. */
 private const val LAND_MAP_WIDTH = 0.66f
@@ -262,6 +271,9 @@ fun DriveScreen(
     onOpenSettings: () -> Unit = {},
     /** Track playing in Spotify or another player (notification access granted). */
     media: MediaInfo? = null,
+    /** Zenith can see the players (access or Spotify account): with nothing playing, "Lance ta musique". */
+    musicPrompt: Boolean = false,
+    onMusicLaunch: () -> Unit = {},
     /** Spotify Canvas behind the music card (setting). */
     mediaCanvas: Boolean = true,
     onMediaOpen: () -> Unit = {},
@@ -270,9 +282,8 @@ fun DriveScreen(
     onMediaPlayPause: () -> Unit = {},
     onMediaNext: () -> Unit = {},
     onMediaSeek: (Long) -> Unit = {},
-    /** The music's room chosen by a tap on the music card, until the speed agrees ([Cockpit]). */
-    musicChoice: Boolean? = null,
-    onMusicChoice: (Boolean) -> Unit = {},
+    /** The setting: the music's video keeps most of the screen, else the map ([Cockpit]). */
+    canvasFirst: Boolean = true,
     /** The last crash's report, kept until shared or put away. */
     crashReport: String? = null,
     onShareCrash: () -> Unit = {},
@@ -396,12 +407,12 @@ fun DriveScreen(
     }
 
     val showMap = running && hasFix && landed
-    // Music mode: slow or stopped, the Canvas rises up the screen, more the slower; from town speeds
-    // the map has it. A tap on the music card decides instead until the speed agrees; an alert
-    // always brings the map back.
-    val alerting = snapshot?.alerts?.isNotEmpty() == true || snapshot?.section != null
+    // Music mode: the Canvas keeps most of the screen (the setting, the default), rising a little more
+    // when stopped; with the map first, it rises only when slow. An alert, a section or a road
+    // hazard always brings the map back.
+    val alerting = Cockpit.alerting(snapshot)
     val focus by animateFloatAsState(
-        if (media == null) 0f else Cockpit.music(snapshot?.speedKmh, musicChoice, alerting),
+        if (media == null) 0f else Cockpit.music(snapshot?.speedKmh, canvasFirst, alerting),
         spring(dampingRatio = 1f, stiffness = Spring.StiffnessVeryLow),
         label = "musicMode",
     )
@@ -412,8 +423,6 @@ fun DriveScreen(
     // Landscape (phone in a holder across): map on the left, speed and buttons in a column on the right.
     val screen = LocalConfiguration.current
     val landscape = screen.screenWidthDp > screen.screenHeightDp
-    // A tablet or car screen across has the height for the full-size speed; a phone across does not.
-    val tall = screen.screenHeightDp >= 560
     // The flight takes the whole screen: the status bar (time, battery) folds away until the map is there.
     // The island at the top: the time and battery would sit over it, they step aside while it speaks.
     var islandUp by remember { mutableStateOf(false) }
@@ -665,25 +674,27 @@ fun DriveScreen(
         val musicCard: @Composable ColumnScope.() -> Unit = {
             // After the arrival, the rest settles in one after the other, from the speed down to the music.
             AnimatedVisibility(
-                visible = running && landed && media != null,
+                visible = running && landed && (media != null || musicPrompt),
                 enter = fadeIn(tween(400, delayMillis = 200)) + slideInVertically(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)) { it / 2 },
                 exit = DriveOut,
             ) {
-                media?.let {
-                    MediaBar(
-                        it,
-                        onTap = {
-                            val big = Cockpit.toggle(focus)
-                            UiSound.play(if (big) UiSound.Kind.MUSIC_UP else UiSound.Kind.MUSIC_DOWN, hostView)
-                            onMusicChoice(big)
-                        },
-                        onOpen = onMediaOpen,
-                        onLike = onMediaLike,
-                        onPrevious = onMediaPrevious,
-                        onPlayPause = onMediaPlayPause,
-                        onNext = onMediaNext,
-                        onSeek = onMediaSeek,
-                    )
+                // Nothing plays yet: the same strip says to start the music, then gives way to the player.
+                Crossfade(media == null, animationSpec = tween(350), label = "musicPrompt") { none ->
+                    val playing = media
+                    if (none || playing == null) {
+                        MusicPrompt(compact = landscape, onOpen = onMusicLaunch)
+                    } else {
+                        MediaBar(
+                            playing,
+                            compact = landscape,
+                            onOpen = onMediaOpen,
+                            onLike = onMediaLike,
+                            onPrevious = onMediaPrevious,
+                            onPlayPause = onMediaPlayPause,
+                            onNext = onMediaNext,
+                            onSeek = onMediaSeek,
+                        )
+                    }
                 }
             }
         }
@@ -719,17 +730,11 @@ fun DriveScreen(
                     }
                 }
             } else {
-                // Landscape: Stop at the bottom of the right column, the apps level with it on the left.
-                val rowHeight by animateDpAsState(
-                    when {
-                        !running -> 58.dp
-                        cruising -> 44.dp
-                        else -> 52.dp
-                    },
-                    spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
-                    label = "landButton",
-                )
-                StartStop(running, onStart, onStop, compact = running && cruising, modifier = Modifier.fillMaxWidth().height(rowHeight), fixedHeight = true)
+                // Landscape: Start at the bottom of the middle column at home; while driving, Stop and
+                // the apps stand in the rail on the right.
+                AnimatedVisibility(visible = !running, enter = BottomIn, exit = BottomOut) {
+                    StartStop(false, onStart, onStop, modifier = Modifier.fillMaxWidth().height(58.dp), fixedHeight = true)
+                }
             }
             // The map's credits, required, in one short line (the full ones are in the settings).
             AnimatedVisibility(visible = !running, enter = if (comingHome) BottomInLate else BottomIn, exit = BottomOut) {
@@ -752,7 +757,7 @@ fun DriveScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // At home the settings button sits at the top right: the chips leave it room.
-            Box(Modifier.padding(end = if (running) 0.dp else 56.dp)) { StatusRow(running && landed, gps, data, demo, snapshot) }
+            Box(Modifier.padding(start = if (running) 56.dp else 0.dp, end = 56.dp)) { StatusRow(running && landed, gps, data, demo, snapshot) }
             UpdateBanner(update, canInstall, running, onInstallUpdate)
             CrashBanner(visible = !running && crashReport != null, onShareCrash)
             if (!landscape) {
@@ -766,55 +771,56 @@ fun DriveScreen(
                 musicCard()
                 buttons()
             } else {
-                // Landscape: the map (or home) on the left with the alerts under it, the speed and
-                // the buttons in a column on the right, all within the screen's short height.
+                // Landscape: the map (or home) on the left, the speed big in the middle with the music
+                // under it, and Waze, Stop and Maps stacked in a rail on the right while driving.
                 Row(Modifier.weight(1f).fillMaxWidth()) {
-                    Column(Modifier.weight(LAND_SPLIT).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Column(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) { homeView() }
-                        // Waze and Maps at the bottom on the left, on the same line and height as Stop.
-                        AnimatedVisibility(
-                            visible = running && landed && navApps.isNotEmpty() && !cruising,
-                            modifier = Modifier.align(Alignment.Start),
-                            enter = fadeIn(tween(400, delayMillis = 350)) + slideInVertically(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)) { it / 2 },
-                            exit = fadeOut(tween(250)) + slideOutVertically(tween(300)) { it / 2 },
-                        ) {
-                            Row(Modifier.height(52.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                for (app in navApps) NavAppButton(app, onOpenNavApp, Modifier.width(110.dp).fillMaxHeight())
-                            }
-                        }
-                    }
-                    Spacer(Modifier.width(20.dp))
+                    Column(
+                        modifier = Modifier.weight(LAND_SPLIT).fillMaxHeight(),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) { homeView() }
+                    Spacer(Modifier.width(16.dp))
                     Column(
                         // A wide car screen: the column keeps a sensible width, centered in its room.
-                        // As upright: the speed in the middle of the room left, the music, then the
-                        // buttons resting at the bottom, level with the alerts on the left.
                         Modifier.weight(1f - LAND_SPLIT).fillMaxHeight().wrapContentWidth().widthIn(max = 520.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            AnimatedVisibility(
+                        // The speed as big as the room allows, in the middle of it.
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            val ring = minOf(maxHeight - 62.dp, maxWidth * 0.94f).coerceIn(150.dp, 330.dp)
+                            // The plain one: inside the box, the column's own version is not in scope.
+                            androidx.compose.animation.AnimatedVisibility(
                                 visible = view == HomeView.DRIVE,
                                 enter = fadeIn(tween(250, delayMillis = 50)) + scaleIn(spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow), initialScale = 1.5f),
                                 exit = fadeOut(tween(250)) + scaleOut(tween(400), targetScale = 0.85f),
                             ) {
-                                Dashboard(snapshot, compact = !tall)
+                                Dashboard(snapshot, ring = ring)
                             }
                         }
-                        Spacer(Modifier.height(12.dp))
                         TripCard(lastTrip.takeIf { !running }, comingHome)
                         musicCard()
                         buttons()
                     }
+                    AnimatedVisibility(
+                        visible = running,
+                        enter = fadeIn(tween(400, delayMillis = 300)) + slideInHorizontally(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) { it },
+                        exit = fadeOut(tween(200)) + slideOutHorizontally(tween(300)) { it },
+                    ) {
+                        StopRail(running, cruising, landed, navApps, onOpenNavApp, onStart, onStop)
+                    }
                 }
             }
+        }
+        // The time, always at hand at the top right while driving (in landscape the phone hides its own).
+        AnimatedVisibility(
+            visible = running && landed,
+            modifier = Modifier.align(Alignment.TopEnd)
+                .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.statusBarsIgnoringVisibility))
+                .padding(top = if (landscape) 10.dp else 14.dp, end = 22.dp),
+            enter = fadeIn(tween(500, delayMillis = 300)),
+            exit = fadeOut(tween(200)),
+        ) {
+            Clock()
         }
         // Radars, sections and passes: the island out of the camera, over everything.
         if (running && landed) AlertIsland(snapshot, passedAtMs, passFlash, landscape, Modifier.fillMaxSize(), onShown = { islandUp = it })
@@ -1064,7 +1070,7 @@ private fun NavAppButton(app: NavApp, onOpen: (NavApp) -> Unit, modifier: Modifi
 }
 
 @Composable
-private fun Dashboard(s: DriveSnapshot?, modifier: Modifier = Modifier, compact: Boolean = false) {
+private fun Dashboard(s: DriveSnapshot?, modifier: Modifier = Modifier, ring: Dp = 260.dp) {
     val limit = s?.limitKmh
     // Straight from each GPS fix, ahead of the rest of the drive (the demo has only its snapshot).
     val live by DriveState.liveSpeed.collectAsState()
@@ -1079,8 +1085,8 @@ private fun Dashboard(s: DriveSnapshot?, modifier: Modifier = Modifier, compact:
     val searchAlpha by searching.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "searchAlpha")
     // Dark halo so the digits stay readable over the map.
     val halo = TextStyle(shadow = Shadow(Color.Black, blurRadius = 28f))
-    // The ring: 260 upright, smaller on a phone lying across.
-    val ring = if (compact) 190.dp else 260.dp
+    // The ring: 260 upright; across, as big as the middle column allows.
+    val compact = ring < 220.dp
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(s?.road?.segment?.name ?: " ", color = Dim, fontSize = if (compact) 14.sp else 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = halo)
         Spacer(Modifier.height(4.dp))
@@ -1258,6 +1264,63 @@ private fun StartStop(
             )
         }
     }
+}
+
+/**
+ * Landscape while driving: the rail on the right, Waze over Stop over Maps, one width, one height,
+ * in the middle of the height. On the road the apps fold away and Stop steps back, as upright.
+ */
+@Composable
+private fun StopRail(
+    running: Boolean,
+    cruising: Boolean,
+    landed: Boolean,
+    navApps: List<NavApp>,
+    onOpenNavApp: (NavApp) -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val shortcuts = running && landed && navApps.isNotEmpty() && !cruising
+    val stopHeight by animateDpAsState(if (cruising) 44.dp else 56.dp, spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow), label = "railStop")
+    Column(
+        Modifier.fillMaxHeight().padding(start = 14.dp).width(RAIL_WIDTH),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+    ) {
+        navApps.getOrNull(0)?.let { app ->
+            AnimatedVisibility(
+                visible = shortcuts,
+                enter = fadeIn(tween(400, delayMillis = 350)) + expandVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), expandFrom = Alignment.Bottom),
+                exit = fadeOut(tween(200)) + shrinkVertically(tween(350), shrinkTowards = Alignment.Bottom),
+            ) { NavAppButton(app, onOpenNavApp, Modifier.fillMaxWidth().height(52.dp)) }
+        }
+        StartStop(running, onStart, onStop, compact = cruising, modifier = Modifier.fillMaxWidth().height(stopHeight), fixedHeight = true)
+        navApps.getOrNull(1)?.let { app ->
+            AnimatedVisibility(
+                visible = shortcuts,
+                enter = fadeIn(tween(400, delayMillis = 450)) + expandVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)),
+                exit = fadeOut(tween(200)) + shrinkVertically(tween(350)),
+            ) { NavAppButton(app, onOpenNavApp, Modifier.fillMaxWidth().height(52.dp)) }
+        }
+    }
+}
+
+/** The time in small, iOS-like: semibold, fixed-width digits, a soft shadow over the map; turns with the minute. */
+@Composable
+private fun Clock() {
+    var now by remember { mutableStateOf(LocalTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = LocalTime.now()
+            delay(((60 - now.second) * 1_000L - now.nano / 1_000_000).coerceAtLeast(200))
+        }
+    }
+    Text(
+        "%02d:%02d".format(now.hour, now.minute),
+        color = Color.White.copy(alpha = 0.92f),
+        fontSize = 16.sp,
+        fontWeight = FontWeight.SemiBold,
+        style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 10f), fontFeatureSettings = "tnum"),
+    )
 }
 
 /** Speed digits: white, orange just under the limit, red above it. */

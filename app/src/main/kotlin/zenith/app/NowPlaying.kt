@@ -82,6 +82,9 @@ object NowPlaying {
     /** Between [start] and [stop]: a drive runs. */
     private var following = false
 
+    /** Remembers the last music app heard, to open it again when nothing plays ([openMusicApp]). */
+    private var prefs: android.content.SharedPreferences? = null
+
     private val sessions = MediaSessionManager.OnActiveSessionsChangedListener { pick(it.orEmpty()) }
     private val callback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = choose()
@@ -105,6 +108,7 @@ object NowPlaying {
     /** Starts following the players (media sessions, Spotify account); cheap and idempotent. */
     fun start(context: Context) {
         following = true
+        if (prefs == null) prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         SpotifyAuth.init(context)
         SpotifyPlayer.start()
         // The manager kept here holds the context it came from: never the activity's (leaked).
@@ -156,46 +160,66 @@ object NowPlaying {
 
     fun playPause() {
         if (webShown) return SpotifyPlayer.playPause()
-        val c = controller ?: return
+        val c = controller ?: return UiSound.failed()
         runCatching { if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause() else c.transportControls.play() }
+            .onFailure { UiSound.failed() }
     }
 
     fun next() {
         if (webShown) return SpotifyPlayer.next()
-        runCatching { controller?.transportControls?.skipToNext() }
+        runCatching { controller!!.transportControls.skipToNext() }.onFailure { UiSound.failed() }
     }
 
     fun previous() {
         if (webShown) return SpotifyPlayer.previous()
-        runCatching { controller?.transportControls?.skipToPrevious() }
+        runCatching { controller!!.transportControls.skipToPrevious() }.onFailure { UiSound.failed() }
     }
 
     /** Moves within a video by [deltaMs] from where it is now (the position moves on while playing). */
     fun seekBy(deltaMs: Long) {
         if (webShown) return SpotifyPlayer.seekBy(deltaMs)
-        val c = controller ?: return
-        val p = c.playbackState ?: return
+        val c = controller ?: return UiSound.failed()
+        val p = c.playbackState ?: return UiSound.failed()
         val moved = if (p.state == PlaybackState.STATE_PLAYING) ((SystemClock.elapsedRealtime() - p.lastPositionUpdateTime) * p.playbackSpeed).toLong() else 0L
-        runCatching { c.transportControls.seekTo((p.position + moved + deltaMs).coerceAtLeast(0L)) }
+        runCatching { c.transportControls.seekTo((p.position + moved + deltaMs).coerceAtLeast(0L)) }.onFailure { UiSound.failed() }
     }
 
     /** Adds the track to the player's likes, or takes it out (the action the player offers now). */
     fun toggleLike() {
         if (webShown) return SpotifyPlayer.toggleLike()
-        val a = likeAction ?: return
-        runCatching { controller?.transportControls?.sendCustomAction(a.action, a.extras) }
+        val a = likeAction ?: return UiSound.failed()
+        runCatching { controller!!.transportControls.sendCustomAction(a.action, a.extras) }.onFailure { UiSound.failed() }
     }
 
     /** Brings the player to the front: its own "open" intent, else its launcher activity. */
     fun open(context: Context) {
         val c = controller
-        val packageName = if (webShown) SpotifyTrack.PACKAGE else c?.packageName ?: return
+        val packageName = if (webShown) SpotifyTrack.PACKAGE else c?.packageName ?: return UiSound.failed()
         val opened = !webShown && runCatching { c?.sessionActivity?.let { send(it) } != null }.getOrDefault(false)
         if (!opened) {
             runCatching {
-                context.packageManager.getLaunchIntentForPackage(packageName)
-                    ?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            }.onFailure { Log.w("Zenith", "open player", it) }
+                val launch = context.packageManager.getLaunchIntentForPackage(packageName) ?: return UiSound.failed()
+                context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure {
+                Log.w("Zenith", "open player", it)
+                UiSound.failed()
+            }
+        }
+    }
+
+    /**
+     * Nothing plays: opens the music app the driver used last, else the first one installed
+     * (Spotify, Deezer…), else whatever the phone calls its music app. Silent if nothing opens.
+     */
+    fun openMusicApp(context: Context) {
+        val pm = context.packageManager
+        val last = prefs?.getString(KEY_LAST_PLAYER, null)
+        val pkg = PlayerChoice.toOpen(last) { runCatching { pm.getLaunchIntentForPackage(it) != null }.getOrDefault(false) }
+        val intent = pkg?.let { pm.getLaunchIntentForPackage(it) }
+            ?: Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC)
+        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure {
+            Log.w("Zenith", "open music app", it)
+            UiSound.failed()
         }
     }
 
@@ -242,6 +266,9 @@ object NowPlaying {
         if (web != null) candidates += PlayerSession(WEB_ID, SpotifyTrack.PACKAGE, web.playing, hasTitle = true)
         val current = if (webShown) WEB_ID else controller?.let(::idOf)
         val picked = PlayerChoice.pick(candidates, current)
+        picked?.packageName?.takeIf { it in PlayerChoice.MUSIC }?.let { pkg ->
+            prefs?.takeIf { it.getString(KEY_LAST_PLAYER, null) != pkg }?.edit()?.putString(KEY_LAST_PLAYER, pkg)?.apply()
+        }
         webShown = picked?.id == WEB_ID
         val chosen = if (webShown) null else picked?.let { p -> sessionsSeen.firstOrNull { idOf(it) == p.id } }
         if (chosen?.sessionToken != controller?.sessionToken) controller = chosen
@@ -332,6 +359,8 @@ object NowPlaying {
 
     /** The Spotify account's player among the sessions (no media session has this id). */
     private const val WEB_ID = "spotify-web-api"
+    private const val PREFS = "now_playing"
+    private const val KEY_LAST_PLAYER = "last_player"
 }
 
 /** Only there so Android lets [NowPlaying] read the media sessions; it reads no notification. */

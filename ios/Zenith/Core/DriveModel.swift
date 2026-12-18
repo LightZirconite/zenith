@@ -95,12 +95,6 @@ final class DriveModel {
     private(set) var gpsOutage: GpsOutage?
     private(set) var demo = false
     private(set) var origin: DriveOrigin = .hand
-    /**
-     * The music's room chosen by a tap (true: the Canvas up the screen) until the speed agrees with
-     * it or for 3 min at most (Cockpit); nil: the speed decides.
-     */
-    private(set) var musicChoice: Bool?
-    @ObservationIgnored private var musicChoiceAt = Date.distantPast
     /** The radar being announced, as first seen. */
     private(set) var firstSight: FirstSight?
     /** The last drive, kept after it stopped (nil when too short to tell). */
@@ -115,11 +109,6 @@ final class DriveModel {
         return Cockpit.islandProgress(distanceM: alert.distanceM, startM: start)
     }
 
-    func chooseMusic(_ big: Bool) {
-        musicChoiceAt = Date()
-        musicChoice = big
-    }
-
     // MARK: Engine side
 
     func started(_ origin: DriveOrigin) {
@@ -127,7 +116,6 @@ final class DriveModel {
         gps = GpsInfo()
         demo = origin == .demo
         self.origin = origin
-        musicChoice = nil
         liveSpeed = nil
         gpsOutage = nil
         firstSight = nil
@@ -147,8 +135,6 @@ final class DriveModel {
                 firstSight = FirstSight(id: alert.radar.id, distanceM: alert.distanceM)
             }
         }
-        let age = Int64(Date().timeIntervalSince(musicChoiceAt) * 1000)
-        musicChoice = Cockpit.keepChoice(musicChoice, speedKmh: s.speedKmh, ageMs: age)
         gps.accuracyM = s.accuracyM
         gps.lastFix = Date()
     }

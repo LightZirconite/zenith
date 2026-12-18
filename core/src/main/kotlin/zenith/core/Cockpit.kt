@@ -2,18 +2,21 @@ package zenith.core
 
 /**
  * What the drive screen gives room to, from the speed: the same rules on the phone and in the small
- * window. Slow (stopped, a jam, a light), the music's Canvas rises up the screen; from town speeds
- * on, the map has it. An alert or a section always gives the map back. A tap on the music card
- * overrides the speed until the speed agrees with it again (big at a stop, then the car drives off
- * and it shrinks; small on the road, then the car stops and it grows), or until [CHOICE_MS] without
- * a new tap: then the speed leads again, through the usual smooth animation.
+ * window. Two ways, a setting: the Canvas first (the default, the author's choice: "c'est trop
+ * stylé") or the map first. Canvas first, the music's video keeps most of the screen at any speed,
+ * the map the top; stopped, it rises a little more. Map first, the Canvas rises only when slow, from
+ * town speeds on the map has the screen. Either way an alert, a section or a road hazard gives the
+ * map back at once.
  */
 object Cockpit {
-    /** Under this speed the music has the screen… */
+    /** Under this speed the music has the whole screen… */
     const val MUSIC_FULL_UNDER_KMH = 8
 
-    /** …and from this one the map, smoothly in between. */
+    /** …and from this one the least it gets, smoothly in between. */
     const val MUSIC_NONE_FROM_KMH = 40
+
+    /** Canvas first: the music's share on the road, whatever the speed (map first: none). */
+    const val MUSIC_ON_ROAD = 0.7f
 
     /** The buttons step back from this speed… */
     const val CRUISE_FROM_KMH = 30
@@ -21,36 +24,20 @@ object Cockpit {
     /** …and come back under this one (apart, so they do not flicker in town). */
     const val CRUISE_UNDER_KMH = 12
 
-    /** A tap's choice lasts at most this long without a new tap. */
-    const val CHOICE_MS = 3 * 60_000L
-
-    /** The music's share of the screen by [speedKmh] alone, 0 to 1; unknown speed: the map. */
-    fun musicBySpeed(speedKmh: Int?): Float {
-        val v = speedKmh ?: return 0f
+    /** The music's share of the screen by [speedKmh] alone, 0 to 1; unknown speed: as on the road. */
+    fun musicBySpeed(speedKmh: Int?, canvasFirst: Boolean = true): Float {
+        val floor = if (canvasFirst) MUSIC_ON_ROAD else 0f
+        val v = speedKmh ?: return floor
         val k = ((MUSIC_NONE_FROM_KMH - v).toFloat() / (MUSIC_NONE_FROM_KMH - MUSIC_FULL_UNDER_KMH)).coerceIn(0f, 1f)
-        return k * k * (3 - 2 * k)
+        return floor + (1 - floor) * k * k * (3 - 2 * k)
     }
 
-    /** The music's share shown: the tap's [choice] if any, else the speed; nothing during an alert. */
-    fun music(speedKmh: Int?, choice: Boolean?, alerting: Boolean): Float = when {
-        alerting -> 0f
-        choice != null -> if (choice) 1f else 0f
-        else -> musicBySpeed(speedKmh)
-    }
+    /** The music's share shown: by the speed and the setting; nothing during an alert. */
+    fun music(speedKmh: Int?, canvasFirst: Boolean, alerting: Boolean): Float =
+        if (alerting) 0f else musicBySpeed(speedKmh, canvasFirst)
 
-    /**
-     * A tap's choice lasts until the speed alone gives the same, or [CHOICE_MS] after the tap
-     * ([ageMs]); then the speed leads again (null).
-     */
-    fun keepChoice(choice: Boolean?, speedKmh: Int?, ageMs: Long = 0): Boolean? = when {
-        choice != null && ageMs >= CHOICE_MS -> null
-        choice == true && musicBySpeed(speedKmh) >= 1f -> null
-        choice == false && speedKmh != null && musicBySpeed(speedKmh) <= 0f -> null
-        else -> choice
-    }
-
-    /** A tap on the music card: the opposite of what is shown now. */
-    fun toggle(shown: Float): Boolean = shown < 0.5f
+    /** Something on the road ahead that the map must show: an alert, a section, a hazard. */
+    fun alerting(s: DriveSnapshot?): Boolean = s != null && (s.alerts.isNotEmpty() || s.section != null || s.hazard != null)
 
     /** Moving on: the buttons get smaller and the shortcuts fold away; [was] the state so far. */
     fun cruising(speedKmh: Int?, was: Boolean): Boolean = when {

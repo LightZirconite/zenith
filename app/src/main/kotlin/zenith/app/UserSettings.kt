@@ -57,6 +57,8 @@ data class SettingsState(
     val cars: List<Car> = emptyList(),
     /** Spotify Canvas behind the music card and in picture-in-picture (unofficial free services). */
     val spotifyCanvas: Boolean = true,
+    /** The music's video keeps most of the screen at any speed ([zenith.core.Cockpit]); off: the map first. */
+    val canvasFirst: Boolean = true,
     /** Square picture-in-picture window, larger; else a compact strip that leaves Waze visible. */
     val pipLarge: Boolean = false,
     /** Soft sounds under the finger on every button ([UiSound]); the alerts are not concerned. */
@@ -117,6 +119,7 @@ object UserSettings {
                 ?: p.getInt("car_id", -1).takeIf { it >= 0 }?.let { listOf(Car(it, p.getString("car_name", null) ?: "Ta voiture")) }
                 ?: emptyList(),
             spotifyCanvas = p.getBoolean("spotify_canvas", true),
+            canvasFirst = p.getBoolean("canvas_first", true),
             pipLarge = p.getBoolean("pip_large", false),
             uiSounds = p.getBoolean("ui_sounds", true),
             // New key: the animations are now off by default, the older choice is not kept.
@@ -153,6 +156,7 @@ object UserSettings {
             putBoolean("boot_start", next.bootStart)
             putString("cars", JSONArray(next.cars.map { JSONObject().put("id", it.associationId).put("name", it.name) }).toString())
             putBoolean("spotify_canvas", next.spotifyCanvas)
+            putBoolean("canvas_first", next.canvasFirst)
             putBoolean("pip_large", next.pipLarge)
             putBoolean("ui_sounds", next.uiSounds)
             putBoolean("flight_fx", next.flight)

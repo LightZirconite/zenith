@@ -71,12 +71,12 @@ fun PipScreen(
     zones: List<ControlZone> = emptyList(),
     media: MediaInfo? = null,
     canvas: Boolean = false,
-    /** The music's room chosen by a tap on the drive screen, if any. */
-    musicChoice: Boolean? = null,
+    /** The setting: the music's video first, else the map ([Cockpit]). */
+    canvasFirst: Boolean = true,
 ) {
     val alert = s?.alerts?.firstOrNull()
     val focus by animateFloatAsState(
-        Cockpit.music(s?.speedKmh, musicChoice, alerting = alert != null || s?.section != null),
+        Cockpit.music(s?.speedKmh, canvasFirst, Cockpit.alerting(s)),
         spring(dampingRatio = 1f, stiffness = Spring.StiffnessVeryLow),
         label = "pipMusic",
     )

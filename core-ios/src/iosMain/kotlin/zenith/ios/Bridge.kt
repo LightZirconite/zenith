@@ -270,23 +270,11 @@ object Bridge {
 
     // ---- Screen rules (Cockpit), volume, loudness ----
 
-    /** [choice]: -1 none, 0 small, 1 big. */
-    fun music(speedKmh: Int, choice: Int, alerting: Boolean): Float =
-        Cockpit.music(speedKmh.takeIf { it >= 0 }, choice.toChoice(), alerting)
-
-    /** The tap's choice still holding (-1 none, 0, 1). */
-    fun keepChoice(choice: Int, speedKmh: Int, ageMs: Long): Int =
-        when (Cockpit.keepChoice(choice.toChoice(), speedKmh.takeIf { it >= 0 }, ageMs)) {
-            null -> -1
-            true -> 1
-            false -> 0
-        }
-
-    fun toggleChoice(shown: Float): Boolean = Cockpit.toggle(shown)
+    /** The music's share of the screen (Cockpit): [canvasFirst] the setting. */
+    fun music(speedKmh: Int, canvasFirst: Boolean, alerting: Boolean): Float =
+        Cockpit.music(speedKmh.takeIf { it >= 0 }, canvasFirst, alerting)
 
     fun cruising(speedKmh: Int, was: Boolean): Boolean = Cockpit.cruising(speedKmh.takeIf { it >= 0 }, was)
-
-    fun choiceMs(): Long = Cockpit.CHOICE_MS
 
     /** Volume level to set for a drive (0 to [max] steps), -1 when already high enough. */
     fun raiseVolumeTo(current: Int, max: Int): Int = DriveVolume.raiseTo(current, max) ?: -1

@@ -22,14 +22,19 @@ struct PipScreen: View {
     var patrols: [RoadLine] = []
     var media: MediaInfo? = nil
     var canvas: Bool = false
-    /** The music's room chosen by a tap on the drive screen, if any. */
-    var musicChoice: Bool? = nil
+    /** The setting: the music's video first, else the map (Cockpit). */
+    var canvasFirst: Bool = true
     /** The big number of the drive screen (live speed); nil: the snapshot's. */
     var speedKmh: Int? = nil
     /** Roads around the car, the map's background. */
     var roads: [RoadLine] = []
     /** The Canvas video's current frame (PipController); nil: the cover glows instead. */
     var canvasFrame: CGImage? = nil
+    /**
+     * The Canvas is laid under this picture afterwards (PipController, so it moves smoothly): no
+     * black ground, no video here, the map see-through as over a video.
+     */
+    var canvasBehind: Bool = false
     /** Time of the frame: the pulse, the car carried on between two fixes, the eased camera. */
     var now: Date = Date()
     /** The weather over the map (SkyWatch); clear when the setting is off. */
@@ -41,7 +46,7 @@ struct PipScreen: View {
         GeometryReader { geo in
             window(geo.size)
         }
-        .background(Color.black)
+        .background(canvasBehind ? Color.clear : Color.black)
     }
 
     @ViewBuilder
@@ -51,15 +56,17 @@ struct PipScreen: View {
         let danger = alert?.overLimit == true
         let speed = outage != nil ? nil : (speedKmh ?? snapshot?.speedKmh)
         let limit = snapshot?.limitKmh
-        let share = Cockpit.music(speedKmh: snapshot?.speedKmh, choice: musicChoice, alerting: alert != nil || snapshot?.section != nil)
+        let share = Cockpit.music(speedKmh: snapshot?.speedKmh, canvasFirst: canvasFirst, alerting: Cockpit.alerting(snapshot))
         let pose = snapshot.map { PipCamera.shared.pose($0, music: share, now: now) }
         let video = canvas ? canvasFrame : nil
-        let glow = canvas && video == nil ? PipGlow.image(for: media) : nil
+        let glow = canvas && video == nil && !canvasBehind ? PipGlow.image(for: media) : nil
         let melt = blendStops(Self.melt, Self.meltSlow, pose?.music ?? share)
         // The map stays whole with nothing behind it.
-        let blend = video == nil && glow == nil ? 0.0 : 1.0
+        let blend = video == nil && glow == nil && !canvasBehind ? 0.0 : 1.0
         ZStack {
-            Color.black
+            if !canvasBehind {
+                Color.black
+            }
             Group {
                 if let video {
                     Image(decorative: video, scale: 1)
@@ -76,7 +83,7 @@ struct PipScreen: View {
             .frame(width: size.width, height: size.height)
             .clipped()
             .opacity(alert != nil ? 0.6 : 1)
-            .overlay(Color.black.opacity(blend * 0.25))
+            .overlay(Color.black.opacity(canvasBehind ? 0 : blend * 0.25))
             ZStack {
                 Color.black
                 if let snapshot, let pose {

@@ -13,9 +13,12 @@ import VideoToolbox
  * fed with frames of PipScreen rendered offscreen. The layer lives in the drive screen while
  * driving (PipAnchor); leaving Zenith opens the window by itself (setting), or start() opens it
  * now. Frames: about 1 a second while Zenith is in front (the window then opens on a fresh one), 4
- * a second in the window, 8 while the Canvas plays in it, 10 while the red frame pulses; none in the
+ * a second in the window, 10 while the red frame pulses; none in the
  * background with the window closed. The drive over, the window closes rather than staying on the
- * last speed. Nothing at all on a device without picture-in-picture. Main thread.
+ * last speed. While the Canvas plays in the window it moves at 24 frames a second: the rest of the
+ * window (map, speed, pills) is still drawn by SwiftUI at its own pace, onto a transparent picture,
+ * and only laid over each new video frame with Core Graphics, which costs little ([renderLayered]).
+ * Nothing at all on a device without picture-in-picture. Main thread.
  */
 final class PipController: NSObject {
     static let shared = PipController()
@@ -44,6 +47,13 @@ final class PipController: NSObject {
     private var wantStart: Date?
     private var observers: [NSObjectProtocol] = []
     private let canvasPlayer = PipCanvasPlayer()
+    /** Everything but the Canvas, transparent where the video shows through, and when it was drawn. */
+    private var overlay: CGImage?
+    private var overlayAt = Date.distantPast
+    private var overlayContext: CGContext?
+
+    /** Frames a second of the Canvas in the window. */
+    private static let canvasFps: Double = 24
 
     /** Points × scale of a frame: Android's window sizes, 16:9 strip or square. */
     private static let scale: CGFloat = 2
@@ -169,6 +179,8 @@ final class PipController: NSObject {
         isActive = false
         renderer = nil
         pool = nil
+        overlay = nil
+        overlayContext = nil
         canvasPlayer.follow(file: nil, playing: false)
         displayLayer.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
     }
@@ -208,7 +220,9 @@ final class PipController: NSObject {
             file: isActive && settings.spotifyCanvas ? MusicCenter.shared.canvasFile : nil,
             playing: media?.playing == true
         )
-        if isActive || UIApplication.shared.applicationState != .background { render() }
+        if isActive || UIApplication.shared.applicationState != .background {
+            if isActive && canvasPlayer.showing { renderLayered() } else { render() }
+        }
         if let asked = wantStart {
             if pip.isPictureInPicturePossible {
                 wantStart = nil
@@ -222,20 +236,19 @@ final class PipController: NSObject {
         if isActive {
             // Snow falling: frames often enough for it to fall, not to jump (the rain here is drops on the glass).
             let falling = SettingsStore.shared.weatherFx && SkyWatch.shared.look.kind == .snow
-            interval = danger ? 0.1 : canvasPlayer.showing || falling ? 0.125 : 0.25
+            interval = canvasPlayer.showing ? 1 / Self.canvasFps : danger ? 0.1 : falling ? 0.125 : 0.25
         } else {
             interval = wantStart != nil ? 0.2 : 1
         }
         schedule(after: interval)
     }
 
-    /** One frame of the window into the layer. */
+    /** The window's content at [now]; [canvasBehind]: the Canvas is laid under it afterwards. */
     @MainActor
-    private func render() {
+    private func screen(size: CGSize, now: Date, canvasFrame: CGImage?, canvasBehind: Bool) -> PipFrame {
         let model = DriveModel.shared
         let music = MusicCenter.shared
         let settings = SettingsStore.shared
-        let size = settings.pipLarge ? Self.square : Self.strip
         let screen = PipScreen(
             snapshot: model.snapshot,
             radars: model.nearbyRadars,
@@ -243,15 +256,21 @@ final class PipController: NSObject {
             patrols: model.nearbyPatrols,
             media: music.media,
             canvas: settings.spotifyCanvas,
-            musicChoice: model.musicChoice,
+            canvasFirst: settings.canvasFirst,
             speedKmh: model.shownSpeed,
             roads: model.nearbyRoads,
-            canvasFrame: isActive ? canvasPlayer.frame() : nil,
-            now: Date(),
+            canvasFrame: canvasFrame,
+            canvasBehind: canvasBehind,
+            now: now,
             weather: settings.weatherFx ? SkyWatch.shared.look : .clear,
             outage: model.gpsOutage?.label
         )
-        let content = PipFrame(screen: screen, size: size)
+        return PipFrame(screen: screen, size: size)
+    }
+
+    /** The offscreen renderer, kept from frame to frame, on [content]. */
+    @MainActor
+    private func renderer(for content: PipFrame, size: CGSize) -> ImageRenderer<PipFrame> {
         let renderer: ImageRenderer<PipFrame>
         if let existing = self.renderer {
             existing.content = content
@@ -261,9 +280,100 @@ final class PipController: NSObject {
             self.renderer = renderer
         }
         renderer.proposedSize = ProposedViewSize(size)
+        return renderer
+    }
+
+    /** One frame of the window into the layer. */
+    @MainActor
+    private func render() {
+        let size = SettingsStore.shared.pipLarge ? Self.square : Self.strip
+        let content = screen(size: size, now: Date(), canvasFrame: isActive ? canvasPlayer.frame() : nil, canvasBehind: false)
+        let renderer = renderer(for: content, size: size)
         guard let buffer = pixelBuffer(width: Int(size.width * Self.scale), height: Int(size.height * Self.scale)),
-              draw(renderer, into: buffer),
-              let sample = Self.sampleBuffer(buffer) else { return }
+              draw(renderer, into: buffer) else { return }
+        enqueue(buffer)
+    }
+
+    /**
+     * One frame with the Canvas playing: its newest video frame, dimmed like PipScreen dims it, then
+     * the rest of the window over it, redrawn only a few times a second (more while the red frame
+     * pulses or snow falls).
+     */
+    @MainActor
+    private func renderLayered() {
+        guard let video = canvasPlayer.frame() else {
+            render()
+            return
+        }
+        let settings = SettingsStore.shared
+        let size = settings.pipLarge ? Self.square : Self.strip
+        let width = Int(size.width * Self.scale)
+        let height = Int(size.height * Self.scale)
+        let alert = DriveModel.shared.snapshot?.alerts.first
+        let now = Date()
+        let falling = settings.weatherFx && SkyWatch.shared.look.kind == .snow
+        let every: TimeInterval = alert?.overLimit == true ? 0.1 : falling ? 0.125 : 0.25
+        if overlay == nil || overlay?.width != width || overlay?.height != height || now.timeIntervalSince(overlayAt) >= every {
+            overlay = drawOverlay(size: size, width: width, height: height, now: now)
+            overlayAt = now
+        }
+        guard let buffer = pixelBuffer(width: width, height: height) else { return }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer),
+              let ctx = CGContext(
+                data: base,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+              ) else { return }
+        let whole = CGRect(x: 0, y: 0, width: width, height: height)
+        ctx.setFillColor(gray: 0, alpha: 1)
+        ctx.fill(whole)
+        // The video fills the window, centred and cropped; calmer during an alert, under a light veil.
+        let k = max(CGFloat(width) / CGFloat(video.width), CGFloat(height) / CGFloat(video.height))
+        let w = CGFloat(video.width) * k
+        let h = CGFloat(video.height) * k
+        ctx.interpolationQuality = .medium
+        ctx.setAlpha(alert != nil ? 0.6 : 1)
+        ctx.draw(video, in: CGRect(x: (CGFloat(width) - w) / 2, y: (CGFloat(height) - h) / 2, width: w, height: h))
+        ctx.setAlpha(1)
+        ctx.setFillColor(gray: 0, alpha: 0.25)
+        ctx.fill(whole)
+        if let overlay { ctx.draw(overlay, in: whole) }
+        enqueue(buffer)
+    }
+
+    /** Everything but the Canvas, onto a transparent picture of [width] × [height] pixels. */
+    @MainActor
+    private func drawOverlay(size: CGSize, width: Int, height: Int, now: Date) -> CGImage? {
+        if overlayContext?.width != width || overlayContext?.height != height {
+            overlayContext = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+            )
+        }
+        guard let ctx = overlayContext else { return nil }
+        ctx.clear(CGRect(x: 0, y: 0, width: width, height: height))
+        let renderer = renderer(for: screen(size: size, now: now, canvasFrame: nil, canvasBehind: true), size: size)
+        ctx.saveGState()
+        ctx.scaleBy(x: Self.scale, y: Self.scale)
+        renderer.render(rasterizationScale: Self.scale) { _, drawView in drawView(ctx) }
+        ctx.restoreGState()
+        return ctx.makeImage()
+    }
+
+    /** The frame into the layer, shown at once. */
+    private func enqueue(_ buffer: CVPixelBuffer) {
+        guard let sample = Self.sampleBuffer(buffer) else { return }
         let output = displayLayer.sampleBufferRenderer
         if output.status == .failed || output.requiresFlushToResumeDecoding { output.flush() }
         output.enqueue(sample)

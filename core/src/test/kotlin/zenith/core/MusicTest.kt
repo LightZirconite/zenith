@@ -57,4 +57,16 @@ class MusicTest {
         assertNull(PlayerActions.like(listOf("TURN_SHUFFLE_ON", "SEEK_15_SECONDS_BACK")))
         assertNull(PlayerActions.like(emptyList()))
     }
+
+    @Test
+    fun nothingPlayingOpensTheLastMusicAppElseTheFirstInstalled() {
+        val installed = setOf("deezer.android.app", "com.google.android.youtube", SpotifyTrack.PACKAGE)
+        assertEquals("deezer.android.app", PlayerChoice.toOpen("deezer.android.app") { it in installed })
+        // A video app last: not a music app, the first music app installed instead.
+        assertEquals(SpotifyTrack.PACKAGE, PlayerChoice.toOpen("com.google.android.youtube") { it in installed })
+        // The last one was uninstalled.
+        assertEquals(SpotifyTrack.PACKAGE, PlayerChoice.toOpen("com.qobuz.music") { it in installed })
+        assertEquals("deezer.android.app", PlayerChoice.toOpen(null) { it == "deezer.android.app" })
+        assertNull(PlayerChoice.toOpen(null) { false })
+    }
 }
