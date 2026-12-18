@@ -19,7 +19,8 @@ Dangers of the road on the road's own nodes are written to each tile's "hazards"
 dangerous bend (French signs A1a–A1d, hazard=curve…), 2 children (signs A13a/A13b,
 hazard=children / school_zone); direction 0 both ways, 1 only travelling along the segment, 2
 only against it (direction=forward/backward on the node). Signs beside the road (not one of its
-nodes) are not used: which road and which way they face is unknown.
+nodes) are not used: which road and which way they face is unknown. Each danger is written once
+per road a driver can come from (see SegmentBuilder.hazard_rows): the app announces every row.
 
 Where such a road carries a town sign on one of its nodes (traffic_sign=city_limit, FR:EB10,
 FR:EB20), a change between built-up and not found within SIGN_SNAP_M of it is moved onto the
@@ -48,9 +49,10 @@ CLASSES = [
 ]
 CLASS_INDEX = {c: i for i, c in enumerate(CLASSES)}
 IMPLICIT = {
-    "FR:urban": 50, "FR:rural": 80, "FR:motorway": 130, "FR:zone30": 30, "FR:zone20": 20, "FR:living_street": 20,
-    "FR:walk": 6,
+    "FR:URBAN": 50, "FR:RURAL": 80, "FR:MOTORWAY": 130, "FR:MOTORROAD": 110, "FR:LIVING_STREET": 20, "FR:WALK": 6,
 }
+# FR:zone30, FR:zone50… (maxspeed:type, zone:traffic) and FR:30 (zone:maxspeed), in any case.
+IMPLICIT_NUMBER = re.compile(r"FR:(?:zone)?(\d+)", re.IGNORECASE)
 SRC_EXPLICIT, SRC_IMPLICIT, SRC_INFERRED, SRC_AREA = 0, 1, 2, 3
 
 # Built-up areas (see module doc).
@@ -72,6 +74,7 @@ CURVE_HAZARDS = {"curve", "curves", "dangerous_curve", "dangerous_curves", "turn
 CHILDREN_HAZARDS = {"children", "school_zone", "school"}
 CURVE_SIGN = re.compile(r"(^|[;,\s])FR:A1[a-d]\b")
 CHILDREN_SIGN = re.compile(r"(^|[;,\s])FR:A13[ab]?\b")
+HAZARD_MERGE_M = 30  # same danger along a way closer than this: one (two tracks of a level crossing)
 
 
 CITY_SIGN = re.compile(r"(^|[;,\s])(city_limit|FR:EB10|FR:EB20)\b")
@@ -130,12 +133,16 @@ def parse_speed(value):
     if not value:
         return None, None
     value = value.strip()
-    if value in IMPLICIT:
-        return IMPLICIT[value], SRC_IMPLICIT
-    m = re.fullmatch(r"(\d+)(?: ?km/h)?", value)
+    if value.upper() in IMPLICIT:
+        return IMPLICIT[value.upper()], SRC_IMPLICIT
+    m = IMPLICIT_NUMBER.fullmatch(value)
+    src = SRC_IMPLICIT
+    if not m:
+        m = re.fullmatch(r"(\d+)(?: ?km/h)?", value)
+        src = SRC_EXPLICIT
     # Typos (1, 3, 320…) are no limit at all rather than a wrong one.
     if m and 5 <= int(m.group(1)) <= 130:
-        return int(m.group(1)), SRC_EXPLICIT
+        return int(m.group(1)), src
     return None, None
 
 
@@ -162,6 +169,11 @@ def limits(tags, highway):
         return None, None, None
     # A limit tagged for one direction only says nothing about the other one.
     return fwd, bwd, src
+
+
+def left_out(tags):
+    """A drivable way written to no tile."""
+    return tags.get("area") == "yes" or tags.get("access") in ("no", "private")
 
 
 def oneway_of(tags, highway):
@@ -286,13 +298,16 @@ class LimitCheck:
 class JunctionCounter(osmium.SimpleHandler):
     """Pass 1: finds nodes used more than once by drivable ways, and the built-up areas."""
 
-    def __init__(self):
+    def __init__(self, hazards=None):
         super().__init__()
         self.seen = osmium.index.IdSet()
         self.junction = osmium.index.IdSet()
         self.cells = set()
         # Cells crossed by residential streets: a built-up area where no landuse is mapped.
         self.streets = set()
+        # Hazard node -> arms: road edges leaving it, over the ways written to the tiles.
+        self.hazards = hazards or {}
+        self.arms = {}
 
     def area(self, a):
         if a.tags.get("landuse") not in BUILTUP_LANDUSE:
@@ -320,6 +335,10 @@ class JunctionCounter(osmium.SimpleHandler):
             self.seen.set(ref)
         self.junction.set(refs[0])
         self.junction.set(refs[-1])
+        if self.hazards and not left_out(w.tags):
+            for k, ref in enumerate(refs):
+                if ref in self.hazards:
+                    self.arms[ref] = self.arms.get(ref, 0) + (k > 0) + (k < len(refs) - 1)
 
 
 class HazardNodes(osmium.SimpleHandler):
@@ -386,9 +405,11 @@ class TileWriter:
 class SegmentBuilder(osmium.SimpleHandler):
     """Pass 2: splits ways at junctions (and built-up edges) and writes segments to tiles."""
 
-    def __init__(self, junction, place, writer, check=None, hazards=None, town_signs=None):
+    def __init__(self, junction, place, writer, check=None, hazards=None, town_signs=None, arms=None):
         super().__init__()
         self.hazards = hazards or {}
+        self.arms = arms or {}
+        self.handled = set()  # hazard nodes met on a way already written
         self.town_signs = town_signs or set()
         self.snapped = 0
         self.hazard_counts = [0] * len(HAZARD_NAMES)
@@ -398,12 +419,51 @@ class SegmentBuilder(osmium.SimpleHandler):
         self.check = check
         self.area_segments = 0
 
+    def hazard_rows(self, nodes, reversed_way):
+        """Node index -> (kind, direction) of the hazards this way writes.
+
+        The app announces every row, so one danger must not give two rows on the road a driver
+        follows. Along the way, a hazard of the same kind and direction within HAZARD_MERGE_M of the
+        previous one (two tracks of a level crossing, signs repeated) is the same danger: only the
+        first a driver meets is written (way order, against it for a hazard facing backward). A node
+        with at most two arms is a plain continuation of a road split there: whoever comes, the path
+        runs through the way that already holds it, so it is written once; with three arms or more
+        (a junction), each road a driver can come from gets its own row.
+        """
+        if not any(ref in self.hazards for ref, _ in nodes):
+            return {}
+        found, along, seen = [], 0.0, set()
+        for k, (ref, loc) in enumerate(nodes):
+            if k:
+                along += metres((nodes[k - 1][1].lat, nodes[k - 1][1].lon), (loc.lat, loc.lon))
+            hazard = self.hazards.get(ref)
+            if hazard is None or ref in seen:  # a closed way ends on its first node
+                continue
+            seen.add(ref)
+            kind, direction = hazard
+            if reversed_way and direction:
+                direction = 3 - direction
+            found.append((k, along, ref, kind, direction))
+        rows = {}
+        for group in ([f for f in found if f[4] != 2], [f for f in reversed(found) if f[4] == 2]):
+            previous = {}
+            for k, at, ref, kind, direction in group:
+                before = previous.get((kind, direction))
+                previous[(kind, direction)] = at
+                if before is not None and abs(at - before) <= HAZARD_MERGE_M:
+                    continue
+                if ref in self.handled and self.arms.get(ref, 0) <= 2:
+                    continue
+                rows[k] = (kind, direction)
+        self.handled.update(f[2] for f in found)
+        return rows
+
     def way(self, w):
         highway = w.tags.get("highway")
         if highway not in CLASS_INDEX:
             return
         tags = {t.k: t.v for t in w.tags}
-        if tags.get("area") == "yes" or tags.get("access") in ("no", "private"):
+        if left_out(tags):
             return
         nodes = [(n.ref, n.location) for n in w.nodes if n.location.valid()]
         if len(nodes) < 2:
@@ -429,6 +489,7 @@ class SegmentBuilder(osmium.SimpleHandler):
             snapped = snap_to_signs(flags, coords_all, signs)
             self.snapped += snapped != flags
             flags = snapped
+        hazard_rows = self.hazard_rows(nodes, reversed_way)
         start = 0
         piece = 0
         for k in range(1, len(nodes)):
@@ -450,14 +511,11 @@ class SegmentBuilder(osmium.SimpleHandler):
                 )
                 # A hazard node shared by two pieces goes to the first one only (the last node of
                 # a piece is the first of the next, except at the end of the way).
-                last = len(part) if k == len(nodes) - 1 else len(part) - 1
-                for ref, loc in part[:last]:
-                    found = self.hazards.get(ref)
-                    if found is None:
+                for n in range(start, k + 1 if k == len(nodes) - 1 else k):
+                    if n not in hazard_rows:
                         continue
-                    kind, direction = found
-                    if reversed_way and direction:
-                        direction = 3 - direction
+                    kind, direction = hazard_rows[n]
+                    loc = nodes[n][1]
                     self.writer.hazard([kind, seg_id, round(loc.lat, 6), round(loc.lon, 6), direction])
                     self.hazard_counts[kind] += 1
                 start = k
@@ -467,7 +525,11 @@ class SegmentBuilder(osmium.SimpleHandler):
 def main():
     pbf, out_dir = sys.argv[1], sys.argv[2]
     only_check = "--check" in sys.argv[3:]
-    counter = JunctionCounter()
+    # Hazard nodes first: pass 1 counts the roads leaving each of them.
+    hazards = HazardNodes()
+    if not only_check:
+        hazards.apply_file(pbf, filters=[osmium.filter.KeyFilter("railway", "hazard", "traffic_sign")])
+    counter = JunctionCounter(hazards.kinds)
     counter.apply_file(pbf, locations=True, idx="flex_mem")
     cells = counter.cells | street_blocks(counter.streets, STREET_CELLS)
     del counter.streets
@@ -480,10 +542,7 @@ def main():
     if not only_check:
         os.makedirs(out_dir, exist_ok=True)
         writer = TileWriter(out_dir)
-    hazards = HazardNodes()
-    if not only_check:
-        hazards.apply_file(pbf, filters=[osmium.filter.KeyFilter("railway", "hazard", "traffic_sign")])
-    builder = SegmentBuilder(counter.junction, place, writer, check, hazards.kinds, hazards.town_signs)
+    builder = SegmentBuilder(counter.junction, place, writer, check, hazards.kinds, hazards.town_signs, counter.arms)
     builder.apply_file(pbf, locations=True, idx="flex_mem")
     if writer:
         writer.close()
