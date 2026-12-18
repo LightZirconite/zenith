@@ -18,6 +18,11 @@ final class Permissions: NSObject, CLLocationManagerDelegate {
     enum Location { case notAsked, denied, whenInUse, always }
 
     private(set) var location = Location.notAsked
+    /**
+     * The iPhone's own Location Services switch: off, iOS reports Zenith as refused though its own
+     * setting is fine; the welcome then says to turn the switch on (part of the location step).
+     */
+    private(set) var servicesOn = true
     private(set) var notifications = false
     private(set) var notificationsAsked = false
     private(set) var motion = false
@@ -40,7 +45,7 @@ final class Permissions: NSObject, CLLocationManagerDelegate {
     /** How many required authorizations are still missing; Apple Music is recommended, it never counts. */
     var missing: Int {
         var n = 0
-        if location != .always { n += 1 }
+        if location != .always || !servicesOn { n += 1 }
         if !notifications { n += 1 }
         // A device without motion coprocessor (some iPads) cannot give it: never blocks the welcome.
         if SettingsStore.shared.motionWanted && CMMotionActivityManager.isActivityAvailable() && !motion { n += 1 }
@@ -53,6 +58,11 @@ final class Permissions: NSObject, CLLocationManagerDelegate {
         case .authorizedWhenInUse: location = .whenInUse
         case .denied, .restricted: location = .denied
         default: location = .notAsked
+        }
+        // Apple: not on the main thread (it may wait on the location daemon).
+        DispatchQueue.global(qos: .userInitiated).async {
+            let on = CLLocationManager.locationServicesEnabled()
+            DispatchQueue.main.async { if self.servicesOn != on { self.servicesOn = on } }
         }
         let m = CMMotionActivityManager.authorizationStatus()
         motion = m == .authorized

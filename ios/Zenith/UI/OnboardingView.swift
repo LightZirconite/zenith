@@ -108,7 +108,7 @@ struct OnboardingView: View {
 
     private func granted(_ step: OnboardingStep) -> Bool {
         switch step {
-        case .location: return permissions.location == .always
+        case .location: return permissions.location == .always && permissions.servicesOn
         case .notifications: return permissions.notifications
         case .motion: return permissions.motion
         case .appleMusic: return permissions.appleMusic
@@ -118,7 +118,7 @@ struct OnboardingView: View {
     /** Refused once: iOS will not ask again, the button opens Zenith's settings page instead. */
     private func refused(_ step: OnboardingStep) -> Bool {
         switch step {
-        case .location: return permissions.location == .denied
+        case .location: return permissions.location == .denied || !permissions.servicesOn
         case .notifications: return permissions.notificationsAsked && !permissions.notifications
         case .motion: return permissions.motionAsked && !permissions.motion
         case .appleMusic: return permissions.appleMusicAsked && !permissions.appleMusic
@@ -129,6 +129,8 @@ struct OnboardingView: View {
         promptSeen = false
         switch step {
         case .location:
+            // Location Services off: only the iOS settings can turn them on.
+            if !permissions.servicesOn { return permissions.openSettings() }
             let upgrading = permissions.location == .whenInUse
             permissions.requestLocation()
             guard upgrading else { return }
@@ -163,6 +165,11 @@ struct OnboardingView: View {
     private func text(_ step: OnboardingStep) -> String {
         switch step {
         case .location:
+            // iOS calls the app refused when the whole Location Services switch is off.
+            if !permissions.servicesOn {
+                return "Le service de localisation de l'iPhone est coupé : sans lui, aucune position, donc aucune alerte. " +
+                    "Réglages › Confidentialité et sécurité › Service de localisation, allume-le, puis reviens."
+            }
             switch permissions.location {
             case .denied:
                 return "Refusée pour l'instant : touche Réglages, puis Position → Toujours, et garde « Position exacte »."

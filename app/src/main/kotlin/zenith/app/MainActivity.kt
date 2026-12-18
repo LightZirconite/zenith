@@ -36,6 +36,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
@@ -113,6 +115,17 @@ class MainActivity : ComponentActivity() {
             val navApps = remember(resumeCount) { NavApp.installed(context) }
             var permissionResults by remember { mutableIntStateOf(0) }
             val permissions = remember(resumeCount, permissionResults) { Permissions.read(context) }
+            // The phone's location switch flipped from the quick settings, Zenith still in front: read again.
+            DisposableEffect(Unit) {
+                val receiver = object : android.content.BroadcastReceiver() {
+                    override fun onReceive(c: Context, i: Intent) {
+                        permissionResults++
+                    }
+                }
+                val filter = android.content.IntentFilter(android.location.LocationManager.MODE_CHANGED_ACTION)
+                runCatching { ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED) }
+                onDispose { runCatching { context.unregisterReceiver(receiver) } }
+            }
             var onboarded by remember { mutableStateOf(prefs.getBoolean(KEY_ONBOARDED, false)) }
             var samsungSleepDone by remember { mutableStateOf(prefs.getBoolean(KEY_SAMSUNG_SLEEP, false)) }
             // A paired car may start a drive by itself: like the motion start, it needs the location "all the time".
@@ -188,6 +201,7 @@ class MainActivity : ComponentActivity() {
             val onNext = {
                 when {
                     !permissions.location -> onLocation()
+                    !permissions.locationOn -> openSettings(Permissions.locationSettingsIntent())
                     !permissions.notifications -> onNotifications()
                     !permissions.battery -> openSettings(Permissions.batteryIntent(context))
                     !permissions.installs -> openSettings(Permissions.installsIntent(context))
@@ -304,6 +318,7 @@ class MainActivity : ComponentActivity() {
                     carStart = carStart,
                     onBackgroundLocation = onBackgroundLocation,
                     onLocation = onLocation,
+                    onLocationSwitch = { openSettings(Permissions.locationSettingsIntent()) },
                     onNotifications = onNotifications,
                     onInstalls = { openSettings(Permissions.installsIntent(context)) },
                     onBattery = { openSettings(Permissions.batteryIntent(context)) },

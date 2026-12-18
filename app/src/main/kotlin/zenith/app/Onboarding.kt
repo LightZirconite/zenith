@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -79,6 +80,11 @@ import androidx.core.content.ContextCompat
 /** What Zenith is allowed to do; re-read every time the app comes back to the front. */
 data class Permissions(
     val location: Boolean,
+    /**
+     * The phone's own location switch: off, Zenith has the permission and still no position at all
+     * ("Localisation désactivée" at Start). Part of the location step.
+     */
+    val locationOn: Boolean = true,
     val notifications: Boolean,
     val installs: Boolean,
     val battery: Boolean,
@@ -116,7 +122,7 @@ data class Permissions(
      */
     fun missing(motionWanted: Boolean, autoStart: Boolean = true, carStart: Boolean = false, spotifyConnected: Boolean = false): Int =
         listOf(
-            location, notifications, installs, battery,
+            location && locationOn, notifications, installs, battery,
             media || spotifyConnected,
             autoStepDone(motionWanted, carStart),
             !overlayNeeded(motionWanted, autoStart) || overlay,
@@ -132,6 +138,7 @@ data class Permissions(
             return Permissions(
                 location = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
                     PackageManager.PERMISSION_GRANTED,
+                locationOn = locationOn(context) || !canOpen(context, locationSettingsIntent()),
                 notifications = NotificationManagerCompat.from(context).areNotificationsEnabled(),
                 installs = context.packageManager.canRequestPackageInstalls() || !canOpen(context, installsIntent(context)),
                 battery = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName) ||
@@ -151,6 +158,19 @@ data class Permissions(
          */
         private fun canOpen(context: Context, intent: Intent): Boolean =
             Build.VERSION.SDK_INT >= 30 || runCatching { intent.resolveActivity(context.packageManager) != null }.getOrDefault(true)
+
+        /** The phone's location switch (Android 9+), else any of its two sources enabled. */
+        fun locationOn(context: Context): Boolean = runCatching {
+            val manager = context.getSystemService(LocationManager::class.java)
+            if (Build.VERSION.SDK_INT >= 28) {
+                manager.isLocationEnabled
+            } else {
+                manager.isProviderEnabled(LocationManager.GPS_PROVIDER) || manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+            }
+        }.getOrDefault(true)
+
+        /** The phone's location settings (its main switch). */
+        fun locationSettingsIntent() = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
 
         fun canOverlay(context: Context): Boolean = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
 
@@ -201,6 +221,8 @@ private val Dim = Color(0xFF8E8E93)
 fun Onboarding(
     permissions: Permissions,
     onLocation: () -> Unit,
+    /** The phone's location settings, when its switch is off. */
+    onLocationSwitch: () -> Unit = {},
     onNotifications: () -> Unit,
     onInstalls: () -> Unit,
     onBattery: () -> Unit,
@@ -246,7 +268,8 @@ fun Onboarding(
                 "Il en manque pour que Zenith marche à fond : nouvelles fonctions, ou une autorisation retirée. Voici pourquoi chacune est là."
             } else {
                 "Zenith a besoin de quelques autorisations pour t'alerter, même écran éteint ou derrière Waze. " +
-                    "Android va afficher ses propres fenêtres : voici pourquoi chacune est là."
+                    "Android va afficher ses propres fenêtres : voici pourquoi chacune est là. Certaines sont peut-être déjà " +
+                    "cochées : ton appareil les donne d'office (ou n'a pas l'écran pour les régler)."
             },
             color = Dim,
             fontSize = 16.sp,
@@ -255,12 +278,20 @@ fun Onboarding(
         Spacer(Modifier.height(18.dp))
         Progress((total - missing).coerceAtLeast(0), total, Modifier.cascade(order++))
         Spacer(Modifier.height(18.dp))
+        // The permission and the phone's own location switch: either one off and there is no position.
+        val switchOff = permissions.location && !permissions.locationOn
         Step(
             title = "Position précise",
-            text = "Pour mesurer ta vitesse et savoir quels radars sont sur ta route. Ta position ne quitte jamais le téléphone. " +
-                "Choisis « Pendant l'utilisation de l'appli ».",
-            granted = permissions.location,
-            onClick = onLocation,
+            text = if (switchOff) {
+                "Zenith a l'autorisation, mais la localisation du téléphone est coupée : touche Activer, allume « Localisation », " +
+                    "puis reviens. Sans elle, aucune position, donc aucune alerte."
+            } else {
+                "Pour mesurer ta vitesse et savoir quels radars sont sur ta route. Ta position ne quitte jamais le téléphone. " +
+                    "Choisis « Pendant l'utilisation de l'appli »."
+            },
+            granted = permissions.location && permissions.locationOn,
+            onClick = if (switchOff) onLocationSwitch else onLocation,
+            action = if (switchOff) "Activer" else "Autoriser",
             modifier = Modifier.cascade(order++),
         )
         Step(
