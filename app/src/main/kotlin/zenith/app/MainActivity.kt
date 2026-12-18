@@ -268,8 +268,12 @@ class MainActivity : ComponentActivity() {
                 else -> Screen.DRIVE
             }
             if (pip || smallSoon) {
-                PipScreen(snapshot, radars, zones, media = media, canvas = settings.spotifyCanvas, canvasFirst = settings.canvasFirst)
-            } else Box(Modifier.fillMaxSize()) {
+                // The small window stays dark whatever the appearance: over Waze or Maps, a light
+                // square would glare, and its map and Canvas are made for the dark.
+                WithPalette(DarkPalette) {
+                    PipScreen(snapshot, radars, zones, media = media, canvas = settings.spotifyCanvas, canvasFirst = settings.canvasFirst)
+                }
+            } else ZenithTheme(settings.appearance) { Box(Modifier.fillMaxSize()) {
                 AnimatedContent(screen, transitionSpec = { screenTransition(initialState, targetState) }, label = "screen") { shown ->
                 when (shown) {
                 Screen.SETTINGS -> SettingsScreen(
@@ -404,7 +408,7 @@ class MainActivity : ComponentActivity() {
                     visible = whatsNewOpen && blocked == null,
                     onClose = WhatsNew::close,
                 )
-            }
+            } }
         }
     }
 

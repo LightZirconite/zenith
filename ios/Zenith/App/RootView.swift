@@ -31,7 +31,7 @@ struct RootView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                Color.black.ignoresSafeArea()
+                Zen.background.ignoresSafeArea()
                 if showWelcome {
                     OnboardingView(returning: onboarded) {
                         onboarded = true
@@ -126,16 +126,16 @@ private struct SpotifyInvite: View {
                         .foregroundStyle(Color(.sRGB, red: 0x1E / 255, green: 0xD7 / 255, blue: 0x60 / 255, opacity: 1))
                     Text("Ta musique sur l'écran de conduite")
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Zen.text)
                 }
                 Text("Connecte Spotify une fois : titre, pochette, Canvas et commandes pendant la conduite. Apple Music marche déjà sans compte.")
                     .font(.system(size: 14))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(Zen.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
                     Text("Pas de Spotify")
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.8))
+                        .foregroundStyle(Zen.text.opacity(0.8))
                         .frame(maxWidth: .infinity, minHeight: 46)
                         .glass(Capsule())
                         .tap(shape: Capsule(), sound: .close, action: onDecline)

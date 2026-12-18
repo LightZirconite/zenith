@@ -3,16 +3,21 @@ import SwiftUI
 // Port of Style.kt: the liquid glass of every surface, the press under the finger, the arrivals and
 // the fades shared by all the screens.
 
-/** Translucent "glass" of the drive screen, shared by the music strip, chips, cards and buttons. */
-let Glass = Color(.sRGB, red: 0x1F / 255, green: 0x1F / 255, blue: 0x24 / 255, opacity: 0xA6 / 255)
-/** Light under the finger on a dark surface; a white surface darkens a little instead. */
-let PressLight = Color.white.opacity(0.2)
-let PressShade = Color.black.opacity(0.1)
+/** Translucent "glass" of the drive screen, shared by the music strip, chips, cards and buttons (light or dark, [Zen]). */
+let Glass = Zen.glass
+/** Light under the finger on a glass surface; the prominent button (white by night, black by day) gets its own. */
+let PressLight = Zen.press
+let PressShade = Zen.pressOnProminent
 /** Widest a page or the drive screen's column grows on a tablet or a car screen. */
 let PAGE_MAX_WIDTH: CGFloat = 640
 
 /** (fraction of the height or width, opacity) stops of a fade mask. */
 typealias FadeStop = (at: CGFloat, opacity: Double)
+
+/** The same fade seen from the other side: a stop at x goes to 1 - x. */
+func mirrored(_ stops: [FadeStop]) -> [FadeStop] {
+    stops.map { (1 - $0.at, $0.opacity) }.reversed()
+}
 
 /** Stop by stop, [from] at 0 to [to] at 1; both lists the same length. */
 func blendStops(_ from: [FadeStop], _ to: [FadeStop], _ k: Double) -> [FadeStop] {
@@ -42,7 +47,7 @@ private let GlassSheen = LinearGradient(
 )
 
 private let SwitchOn = Color(.sRGB, red: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, opacity: 1)
-private let SwitchOff = Color(.sRGB, red: 0x39 / 255, green: 0x39 / 255, blue: 0x3D / 255, opacity: 1)
+private let SwitchOff = Zen.switchOff
 
 extension EnvironmentValues {
     /** Inside a [tap] surface: the finger is on it (a switch inside stretches its knob). */
@@ -82,7 +87,7 @@ extension View {
      * ([glow]); let go, it springs back with a little bounce, even after a very brief tap. Each
      * press has its [sound] and a light haptic ([UiSound]); a long press opens (its own sound and
      * a heavier haptic, then [onLongPress]). Put it after the surface's own [glass] so the whole
-     * surface moves. Text inside without a color of its own is white.
+     * surface moves. Text inside without a color of its own takes the text color ([Zen.text]).
      */
     func tap<S: Shape>(
         enabled: Bool = true,
@@ -293,7 +298,7 @@ private struct LiquidPressSurface<S: Shape>: View {
 
     var body: some View {
         label
-            .foregroundStyle(.white)
+            .foregroundStyle(Zen.text)
             .environment(\.tapPressed, pressed)
             .contentShape(shape)
             .overlay {
@@ -372,7 +377,7 @@ struct LargeTitlePage<Leading: View, Bottom: View, Content: View>: View {
                 ZStack {
                     Text(title)
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Zen.text)
                         .lineLimit(1)
                         .opacity(Double(collapse))
                         .offset(y: (1 - collapse) * 10)
@@ -393,7 +398,7 @@ struct LargeTitlePage<Leading: View, Bottom: View, Content: View>: View {
                             leading()
                             Text(title)
                                 .font(.system(size: 34, weight: .bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Zen.text)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
                         }
@@ -457,7 +462,7 @@ struct ZenithLogo: View {
             let hub = at(54, 54)
             var dial = Path()
             dial.addRelativeArc(center: hub, radius: 24 * k, startAngle: .degrees(150), delta: .degrees(240))
-            context.stroke(dial, with: .color(.white), style: StrokeStyle(lineWidth: 5.5 * k, lineCap: .round))
+            context.stroke(dial, with: .color(Zen.text), style: StrokeStyle(lineWidth: 5.5 * k, lineCap: .round))
             var zone = Path()
             zone.addRelativeArc(center: hub, radius: 24 * k, startAngle: .degrees(-60), delta: .degrees(90))
             context.stroke(zone, with: .color(ZenithLogo.red), style: StrokeStyle(lineWidth: 5.5 * k, lineCap: .round))
@@ -465,7 +470,7 @@ struct ZenithLogo: View {
             needle.move(to: hub)
             needle.addLine(to: at(62.5, 40.9))
             context.stroke(needle, with: .color(ZenithLogo.red), style: StrokeStyle(lineWidth: 5 * k, lineCap: .round))
-            context.fill(Path(ellipseIn: CGRect(x: hub.x - 4.5 * k, y: hub.y - 4.5 * k, width: 9 * k, height: 9 * k)), with: .color(.white))
+            context.fill(Path(ellipseIn: CGRect(x: hub.x - 4.5 * k, y: hub.y - 4.5 * k, width: 9 * k, height: 9 * k)), with: .color(Zen.text))
         }
     }
 }

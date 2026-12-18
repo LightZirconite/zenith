@@ -82,30 +82,19 @@ import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Translucent "glass" of the drive screen, shared by the music strip, chips, cards and buttons. */
-val Glass = Color(0xA61F1F24)
+/** Light under the finger on a white (or black) prominent surface: it darkens a little ([Palette.press] on glass). */
+val PressShade = Color.Black.copy(alpha = 0.1f)
+val PressLight = Color.White.copy(alpha = 0.2f)
 
 /**
- * The rim of a glass surface, as liquid glass catches the light: bright on the upper left edge,
- * almost gone along the middle, a softer glint on the lower right.
+ * A glass surface of [shape]: clipped, translucent fill lit from above, a rim catching the light,
+ * in the colours of the appearance ([zen]); [color] replaces the fill.
  */
-private val GlassRim = Brush.linearGradient(
-    0f to Color.White.copy(alpha = 0.3f),
-    0.35f to Color.White.copy(alpha = 0.07f),
-    0.7f to Color.White.copy(alpha = 0.05f),
-    1f to Color.White.copy(alpha = 0.16f),
-)
-
-/** Light catching the top of a glass surface. */
-private val GlassSheen = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.09f), 0.5f to Color.Transparent)
-
-/** Light under the finger on a dark surface; a white surface darkens a little instead ([PressShade]). */
-val PressLight = Color.White.copy(alpha = 0.2f)
-val PressShade = Color.Black.copy(alpha = 0.1f)
-
-/** A glass surface of [shape]: clipped, translucent fill lit from above, a rim catching the light. */
-fun Modifier.glass(shape: Shape, color: Color = Glass): Modifier =
-    clip(shape).background(color).background(GlassSheen).border(0.75.dp, GlassRim, shape)
+@Composable
+fun Modifier.glass(shape: Shape, color: Color? = null): Modifier {
+    val p = zen
+    return clip(shape).background(color ?: p.glass).background(p.sheen).border(0.75.dp, p.rim, shape)
+}
 
 /** A band of light crossing the surface once as it appears, like glass catching the sun. After the clip. */
 @Composable
@@ -130,11 +119,15 @@ fun Modifier.sheen(): Modifier {
     }
 }
 
-/** Arrives in turn with the rest of its screen: rises a little and fades in, [index] × 50 ms after the first. */
+/**
+ * Arrives in turn with the rest of its screen: rises a little and fades in, [index] × 50 ms after
+ * the first. Not [enabled] (a page come back to): simply there.
+ */
 @Composable
-fun Modifier.cascade(index: Int): Modifier {
-    val k = remember { Animatable(0f) }
+fun Modifier.cascade(index: Int, enabled: Boolean = true): Modifier {
+    val k = remember { Animatable(if (enabled) 0f else 1f) }
     LaunchedEffect(Unit) {
+        if (!enabled) return@LaunchedEffect
         delay(80L + 50L * index)
         k.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow))
     }
@@ -170,6 +163,7 @@ fun LargeTitlePage(
         ) {
             // Once the large title has gone into the bar, the back button follows it there.
             val collapsed by remember { derivedStateOf { scroll.value > collapseAtPx / 2 } }
+            val text = zen.text
             Box(Modifier.fillMaxWidth().height(44.dp)) {
                 androidx.compose.animation.AnimatedVisibility(
                     collapsed,
@@ -179,7 +173,7 @@ fun LargeTitlePage(
                 ) { leading() }
                 Text(
                     title,
-                    color = Color.White,
+                    color = text,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.Center).graphicsLayer {
@@ -205,7 +199,7 @@ fun LargeTitlePage(
                 ) {
                     leading()
                     Spacer(Modifier.width(12.dp))
-                    Text(title, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(title, color = text, fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
                 content()
             }
@@ -257,7 +251,7 @@ fun Modifier.tap(
     shape: Shape = RectangleShape,
     sound: UiSound.Kind? = UiSound.Kind.TAP,
     lift: Float = 1.05f,
-    glow: Color = PressLight,
+    glow: Color = zen.press,
     interaction: MutableInteractionSource? = null,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -299,6 +293,9 @@ private fun Modifier.fadeMask(mask: Brush): Modifier =
             drawContent()
             drawRect(mask, blendMode = BlendMode.DstIn)
         }
+
+/** The same fade seen from the other side: a stop at x goes to 1 − x. */
+fun List<Pair<Float, Float>>.mirrored(): List<Pair<Float, Float>> = map { (x, a) -> (1f - x) to a }.reversed()
 
 /** Stop by stop, [from] at 0 to [to] at 1; both lists the same length. */
 fun blendStops(from: List<Pair<Float, Float>>, to: List<Pair<Float, Float>>, k: Float): List<Pair<Float, Float>> =
@@ -383,7 +380,7 @@ fun Chevron(color: Color, modifier: Modifier = Modifier) {
 @Composable
 fun GlassSwitch(on: Boolean, interaction: MutableInteractionSource? = null) {
     val pressed = interaction?.collectIsPressedAsState()?.value == true
-    val track by animateColorAsState(if (on) SwitchOn else SwitchOff, tween(250), label = "track")
+    val track by animateColorAsState(if (on) SwitchOn else zen.switchOff, tween(250), label = "track")
     val width by animateDpAsState(if (pressed) 33.dp else 27.dp, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "knobWidth")
     val x by animateDpAsState(if (on) 47.dp - width else 0.dp, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow), label = "knobX")
     Box(Modifier.size(width = 51.dp, height = 31.dp).clip(RoundedCornerShape(50)).background(track).padding(2.dp)) {
@@ -395,4 +392,4 @@ fun GlassSwitch(on: Boolean, interaction: MutableInteractionSource? = null) {
 }
 
 private val SwitchOn = Color(0xFF30D158)
-private val SwitchOff = Color(0xFF39393D)
+

@@ -71,6 +71,8 @@ struct Starfield: View {
     var comingHome: Bool = false
     var home: GeoPoint? = nil
     var heardAt: (FlightSound) -> Date? = { _ in nil }
+    /** Light appearance: at home, still, the night gives way to a pale day sky; the flight is always in space. */
+    var light: Bool = false
 
     @StateObject private var scene = FlightScene()
 
@@ -98,6 +100,9 @@ private final class FlightScene: ObservableObject {
     /** The tube forms around the viewer at Start. */
     private var tunnel = FlightTween(0, seconds: TUNNEL_SECONDS)
     private var orbit = FlightTween(0, seconds: 0.9)
+    /** The day sky of the light appearance, at home only. */
+    private var day = FlightTween(0, seconds: 0.7)
+    private var dayNow = 0.0
     private var lockNow = 0.0
     private var tunnelNow = 0.0
     private var orbitNow = 0.0
@@ -122,12 +127,14 @@ private final class FlightScene: ObservableObject {
         let lockGoal = min(Double(view.gps.used) / 4, 1)
         let tunnelGoal = view.phase == .idle ? 0.0 : 1.0
         let orbitGoal = view.phase == .search ? 1.0 : 0.0
+        let dayGoal = view.light && view.phase == .idle && !view.comingHome ? 1.0 : 0.0
         if !started {
             started = true
             epoch = now
             lock = FlightTween(lockGoal, seconds: 0.9)
             tunnel = FlightTween(tunnelGoal, seconds: TUNNEL_SECONDS)
             orbit = FlightTween(orbitGoal, seconds: 0.9)
+            day = FlightTween(dayGoal, seconds: 0.7)
             home = view.home
             if let h = view.home { globe.aimAt(lat: h.lat, lon: h.lon) }
             comingHome = view.comingHome
@@ -139,6 +146,7 @@ private final class FlightScene: ObservableObject {
             lock.aim(lockGoal, at: now)
             tunnel.aim(tunnelGoal, at: now)
             orbit.aim(orbitGoal, at: now)
+            day.aim(dayGoal, at: now)
             if view.home != home {
                 home = view.home
                 if let h = view.home { globe.aimAt(lat: h.lat, lon: h.lon) }
@@ -155,6 +163,7 @@ private final class FlightScene: ObservableObject {
         lockNow = lock.value(at: now)
         tunnelNow = tunnel.value(at: now)
         orbitNow = orbit.value(at: now)
+        dayNow = day.value(at: now)
 
         if view.phase == .search && searchingSince == nil { searchingSince = now }
         if view.phase == .idle { searchingSince = nil }
@@ -221,7 +230,8 @@ private final class FlightScene: ObservableObject {
         let full = CGRect(origin: .zero, size: size)
         // After the flash, the stars give way to the map.
         let fade = a.dive <= LANDING ? 1 : min(max(1 - (a.dive - LANDING) / (1 - LANDING), 0), 1)
-        sky.draw(ctx, size: size, cx: cx, cy: cy, scale: scale, speed: speed * 0.35, t: t, fade: fade * (1 - 0.5 * max(tunnelNow, b.tube)), twinkle: true)
+        if dayNow > 0.001 { drawDaySky(ctx, size: size, day: dayNow) }
+        sky.draw(ctx, size: size, cx: cx, cy: cy, scale: scale, speed: speed * 0.35, t: t, fade: fade * (1 - 0.5 * max(tunnelNow, b.tube)), twinkle: true, day: dayNow)
         if tunnelNow > 0.01 {
             tubeRings(ctx, cx: cx, cy: cy, scale: scale, alpha: tunnelNow * fade)
             tube.draw(ctx, size: size, cx: cx, cy: cy, scale: scale, speed: speed, t: t, fade: fade * tunnelNow, twinkle: false)
@@ -419,10 +429,38 @@ private enum FlightPalette {
     static let starBlue = rgb(0x9CC8FF)
     static let starRed = rgb(0xFF6B5E)
     static let nebula = rgb(0x8E5CFF)
+    static let dayBlue = rgb(0x8FA9D6)
+    static let dayRose = rgb(0xD9A3AE)
+    static let dayDust = rgb(0x9AA3B5)
+    static let dayTop = rgb(0xDDE8FA)
+    static let dayMid = rgb(0xEEF1F7)
+    static let dayLow = rgb(0xF4F4F8)
 
     private static func rgb(_ hex: Int) -> Color {
         Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
     }
+}
+
+/**
+ * The light appearance's sky at home, at [day] (0 night, 1 day): pale blue at the top to the page's
+ * gray, with the same high glows as the night sky, softer.
+ */
+private func drawDaySky(_ ctx: GraphicsContext, size: CGSize, day: Double) {
+    let w = Double(size.width), h = Double(size.height)
+    let full = Path(CGRect(origin: .zero, size: size))
+    var c = ctx
+    c.opacity = day
+    c.fill(full, with: .linearGradient(
+        Gradient(stops: [
+            .init(color: FlightPalette.dayTop, location: 0),
+            .init(color: FlightPalette.dayMid, location: 0.55),
+            .init(color: FlightPalette.dayLow, location: 1),
+        ]),
+        startPoint: .zero,
+        endPoint: CGPoint(x: 0, y: h)
+    ))
+    c.fill(full, with: .radialGradient(Gradient(colors: [FlightPalette.blue.opacity(0.1), .clear]), center: CGPoint(x: w * 0.15, y: h * 0.08), startRadius: 0, endRadius: max(w, h) * 0.6))
+    c.fill(full, with: .radialGradient(Gradient(colors: [FlightPalette.nebula.opacity(0.06), .clear]), center: CGPoint(x: w * 0.9, y: h * 0.4), startRadius: 0, endRadius: max(w, h) * 0.5))
 }
 
 /** Small seeded random numbers: the same sky every time. */
@@ -459,6 +497,15 @@ private final class FlightStars {
     private static let inks: [Color] = {
         var out = [Color]()
         for base in [FlightPalette.starRed, FlightPalette.starBlue, Color.white] {
+            for level in 1...FlightStars.alphaLevels { out.append(base.opacity(Double(level) / Double(FlightStars.alphaLevels))) }
+        }
+        return out
+    }()
+
+    /** By day, on the pale sky: dust of soft blues and rose instead of light. */
+    private static let dayInks: [Color] = {
+        var out = [Color]()
+        for base in [FlightPalette.dayRose, FlightPalette.dayBlue, FlightPalette.dayDust] {
             for level in 1...FlightStars.alphaLevels { out.append(base.opacity(Double(level) / Double(FlightStars.alphaLevels))) }
         }
         return out
@@ -513,7 +560,9 @@ private final class FlightStars {
         }
     }
 
-    func draw(_ ctx: GraphicsContext, size: CGSize, cx: Double, cy: Double, scale: Double, speed: Double, t: Double, fade: Double, twinkle: Bool) {
+    func draw(_ ctx: GraphicsContext, size: CGSize, cx: Double, cy: Double, scale: Double, speed: Double, t: Double, fade fadeIn: Double, twinkle: Bool, day: Double = 0) {
+        let fade = fadeIn * (1 - 0.55 * day)
+        let inks = day > 0.5 ? FlightStars.dayInks : FlightStars.inks
         guard fade > 0 else { return }
         for key in used {
             lines[key] = Path()
@@ -553,7 +602,7 @@ private final class FlightStars {
             }
         }
         for key in used {
-            let ink = FlightStars.inks[key / FlightStars.widthLevels]
+            let ink = inks[key / FlightStars.widthLevels]
             if !dots[key].isEmpty { ctx.fill(dots[key], with: .color(ink)) }
             if !lines[key].isEmpty {
                 let band = Double(key % FlightStars.widthLevels)
@@ -758,15 +807,17 @@ struct RadarPassWave: View, Animatable {
  * up: the whole app lives in the same space.
  */
 struct SpaceBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
     @StateObject private var sky = HomeSky()
 
     var body: some View {
+        let day = scheme == .light
         TimelineView(.animation) { timeline in
             Canvas { ctx, size in
-                sky.draw(ctx, size: size, now: timeline.date.timeIntervalSinceReferenceDate)
+                sky.draw(ctx, size: size, now: timeline.date.timeIntervalSinceReferenceDate, day: day)
             }
         }
-        .background(Color.black)
+        .background(Zen.background)
         .ignoresSafeArea()
         .allowsHitTesting(false)
     }
@@ -781,13 +832,18 @@ private final class HomeSky: ObservableObject {
     private var epoch: Double?
     private var last: Double?
 
-    func draw(_ ctx: GraphicsContext, size: CGSize, now: Double) {
+    func draw(_ ctx: GraphicsContext, size: CGSize, now: Double, day: Bool) {
         if let last { stars.step(dt: min(now - last, 0.05), speed: 0.025) }
         last = now
         let start = epoch ?? now
         epoch = start
         let w = Double(size.width), h = Double(size.height)
         let full = Path(CGRect(origin: .zero, size: size))
+        if day {
+            drawDaySky(ctx, size: size, day: 1)
+            stars.draw(ctx, size: size, cx: w / 2, cy: h * Double(HEART_Y), scale: min(w, h) * 0.42, speed: 0.025, t: now - start, fade: 0.7, twinkle: true, day: 1)
+            return
+        }
         ctx.fill(full, with: .radialGradient(HomeSky.highBlue, center: CGPoint(x: w * 0.15, y: h * 0.08), startRadius: 0, endRadius: max(w, h) * 0.6))
         ctx.fill(full, with: .radialGradient(HomeSky.violet, center: CGPoint(x: w * 0.9, y: h * 0.4), startRadius: 0, endRadius: max(w, h) * 0.5))
         stars.draw(ctx, size: size, cx: w / 2, cy: h * Double(HEART_Y), scale: min(w, h) * 0.42, speed: 0.025, t: now - start, fade: 0.7, twinkle: true)

@@ -5,11 +5,13 @@ import UserNotifications
 @main
 struct ZenithApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    /** Light, dark or as the phone (the settings' "Apparence"). */
+    @AppStorage(Appearance.key) private var appearance = Appearance.system.rawValue
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .preferredColorScheme(.dark)
+                .preferredColorScheme((Appearance(rawValue: appearance) ?? .system).scheme)
         }
     }
 }

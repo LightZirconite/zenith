@@ -111,11 +111,11 @@ struct WhatsNewWindow: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Nouveautés")
                             .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Zen.text)
                         if case .shown(let version, _) = state {
                             Text("Version \(version)")
                                 .font(.system(size: 13))
-                                .foregroundStyle(Color(white: 0.56))
+                                .foregroundStyle(Zen.dim)
                         }
                     }
                 }
@@ -127,9 +127,9 @@ struct WhatsNewWindow: View {
                 .frame(maxHeight: 420)
                 Text("Super")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.black)
+                    .foregroundStyle(Zen.onProminent)
                     .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.white))
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Zen.prominent))
                     .tap(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), sound: .close, glow: PressShade, action: onClose)
                     .padding(.top, 18)
             }
@@ -151,7 +151,7 @@ struct WhatsNewWindow: View {
                 Text(section.title.uppercased())
                     .font(.system(size: 12, weight: .semibold))
                     .kerning(0.6)
-                    .foregroundStyle(Color(white: 0.56))
+                    .foregroundStyle(Zen.dim)
                     .padding(.top, 14)
                 ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .firstTextBaseline, spacing: 9) {
@@ -160,7 +160,7 @@ struct WhatsNewWindow: View {
                             .foregroundStyle(Color(.sRGB, red: 0x0A / 255, green: 0x84 / 255, blue: 0xFF / 255, opacity: 1))
                         Text(item)
                             .font(.system(size: 15))
-                            .foregroundStyle(.white.opacity(0.88))
+                            .foregroundStyle(Zen.text.opacity(0.88))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.top, 7)
@@ -169,13 +169,13 @@ struct WhatsNewWindow: View {
         case .failed(let message):
             Text(message)
                 .font(.system(size: 15))
-                .foregroundStyle(.white.opacity(0.8))
+                .foregroundStyle(Zen.text.opacity(0.8))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
         default:
             Text("Lecture des nouveautés…")
                 .font(.system(size: 15))
-                .foregroundStyle(Color(white: 0.56))
+                .foregroundStyle(Zen.dim)
                 .padding(.top, 12)
         }
     }

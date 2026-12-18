@@ -1,23 +1,42 @@
 import CoreMotion
 import SwiftUI
 
-/** The colors of the grouped lists, the iOS dark ones. */
+/** The colors of the grouped lists, iOS's own, light or dark with the app ([Zen]). */
 private enum SettingsPalette {
     /** Grouped lists the iOS way: glass a little see-through, the sky of home faint behind. */
-    static let group = Color(.sRGB, red: 0x1C / 255, green: 0x1C / 255, blue: 0x1F / 255, opacity: 0xCC / 255)
-    static let hairline = Color.white.opacity(0.1)
-    static let accent = Color(.sRGB, red: 0x0A / 255, green: 0x84 / 255, blue: 0xFF / 255, opacity: 1)
+    static let group = Zen.group
+    static let hairline = Zen.hairline
+    static let accent = Zen.accent
     static let destructive = Color(.sRGB, red: 0xFF / 255, green: 0x45 / 255, blue: 0x3A / 255, opacity: 1)
     static let green = Color(.sRGB, red: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, opacity: 1)
-    static let dim = Color(.sRGB, red: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255, opacity: 1)
-    static let secondary = Color(.sRGB, red: 0xAE / 255, green: 0xAE / 255, blue: 0xB2 / 255, opacity: 1)
-    /** iOS's secondary label: footers and the status card. */
-    static let label = Color(.sRGB, red: 0xEB / 255, green: 0xEB / 255, blue: 0xF5 / 255, opacity: 0.6)
+    static let dim = Zen.dim
+    /** iOS's secondary label: footers, row texts and the status card. */
+    static let label = Zen.secondary
+}
+
+/** The pages of the settings, as the categories of iOS's Settings app. */
+private enum SettingsPage: String, CaseIterable {
+    case appearance, sound, announced, limits, screen, music, car, smallWindow, application
+
+    var title: String {
+        switch self {
+        case .appearance: "Apparence"
+        case .sound: "Son et voix"
+        case .announced: "Ce qui est annoncé"
+        case .limits: "Limites de vitesse"
+        case .screen: "Écran"
+        case .music: "Musique"
+        case .car: "En voiture"
+        case .smallWindow: "Petite fenêtre"
+        case .application: "Application"
+        }
+    }
 }
 
 /**
- * The few choices Zenith offers, in iOS groups (port of SettingsScreen.kt). Everything else is
- * automatic. A change applies at once ([SettingsStore]); the groups arrive one after the other.
+ * The few choices Zenith offers, the iOS Settings way (port of SettingsScreen.kt): a menu of
+ * categories, each opening its own page pushed from the right (back by the button or a swipe from
+ * the left edge). Everything else is automatic. A change applies at once ([SettingsStore]).
  */
 struct SettingsView: View {
     let onBack: () -> Void
@@ -28,27 +47,160 @@ struct SettingsView: View {
     @State private var spotify = SpotifyAuth.shared
     @State private var model = DriveModel.shared
     @State private var trip: URL?
+    @State private var page: SettingsPage?
+    @AppStorage(Appearance.key) private var appearance = Appearance.system.rawValue
 
     init(onBack: @escaping () -> Void) {
         self.onBack = onBack
     }
 
+    /** The iOS push: no bounce, about a third of a second. */
+    private static let push = Animation.spring(response: 0.36, dampingFraction: 1)
+
     var body: some View {
-        LargeTitlePage(title: "Réglages", leading: { SettingsBackButton(action: onBack) }) {
-            status.cascade(0)
-            alerts.cascade(1)
-            announced.cascade(2)
-            limits.cascade(3)
-            display.cascade(4)
-            music.cascade(5)
-            car.cascade(6)
-            smallWindow.cascade(7)
-            application.cascade(8)
-            footer.cascade(9)
+        GeometryReader { geo in
+            ZStack {
+                menu
+                    // Under a page: slid a third to the left, back a little and darker, as in iOS.
+                    .offset(x: page == nil ? 0 : -geo.size.width / 3)
+                    .overlay(Color.black.opacity(page == nil ? 0 : 0.35).allowsHitTesting(false).ignoresSafeArea())
+                    .allowsHitTesting(page == nil)
+                if let page {
+                    LargeTitlePage(title: page.title, leading: { SettingsBackButton(action: closePage) }) {
+                        pageBody(page)
+                    }
+                    .shadow(color: .black.opacity(0.25), radius: 16)
+                    .transition(.move(edge: .trailing))
+                    .zIndex(1)
+                    // Back by a swipe from the left edge, as everywhere in iOS.
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 24)
+                            .onEnded { drag in
+                                if drag.startLocation.x < 32 && drag.translation.width > 90 {
+                                    UiSound.play(.close)
+                                    closePage()
+                                }
+                            }
+                    )
+                }
+            }
         }
         // Rows coming and going (a permission granted, an account connected): the groups resize on a spring.
         .animation(.spring(response: 0.31, dampingFraction: 0.85), value: layout)
         .onAppear { trip = TripRecorder.latestTrip() }
+    }
+
+    private func open(_ target: SettingsPage) {
+        withAnimation(Self.push) { page = target }
+    }
+
+    /** Back to the menu (the back button has its own sound). */
+    private func closePage() {
+        withAnimation(Self.push) { page = nil }
+    }
+
+    /** The categories, in three groups as iOS's Settings, each saying where it stands in gray. */
+    private var menu: some View {
+        LargeTitlePage(title: "Réglages", leading: { SettingsBackButton(action: onBack) }) {
+            status.cascade(0)
+            SettingsGroup(nil) {
+                MenuRow(page: .appearance, value: (Appearance(rawValue: appearance) ?? .system).label, icon: .appearance, open: open)
+                SettingsSeparator()
+                MenuRow(page: .sound, value: settings.voice ? "Voix" : "Bips seuls", icon: .voice, open: open)
+                SettingsSeparator()
+                MenuRow(page: .announced, value: told == 8 ? "Tout" : "Radars + \(told)", icon: .announced, open: open)
+                SettingsSeparator()
+                MenuRow(page: .limits, value: settings.probationary ? "Jeune permis" : nil, icon: .limits, open: open)
+            }
+            .cascade(1)
+            SettingsGroup(nil) {
+                MenuRow(page: .screen, value: nil, icon: .screen, open: open)
+                SettingsSeparator()
+                MenuRow(page: .music, value: musicValue, icon: .music, open: open)
+                SettingsSeparator()
+                MenuRow(page: .car, value: settings.autoStart ? "Automatique" : "À la main", icon: .moving, open: open)
+                SettingsSeparator()
+                MenuRow(page: .smallWindow, value: settings.pipLarge ? "Carrée" : "Bandeau", icon: .pip, open: open)
+            }
+            .cascade(2)
+            SettingsGroup(nil) {
+                MenuRow(page: .application, value: applicationValue, icon: .updates, open: open)
+            }
+            .cascade(3)
+            footer.cascade(4)
+        }
+    }
+
+    @ViewBuilder
+    private func pageBody(_ page: SettingsPage) -> some View {
+        switch page {
+        case .appearance: appearanceRows
+        case .sound: alerts
+        case .announced: announced
+        case .limits: limits
+        case .screen: display
+        case .music: music
+        case .car: car
+        case .smallWindow: smallWindow
+        case .application: application
+        }
+    }
+
+    /** How many of the eight things besides the radars are said. */
+    private var told: Int {
+        [
+            settings.speeding, settings.dangerBeeps, settings.passResult, settings.zones, settings.hazards,
+            settings.possibleRadars, settings.patrols, settings.sayGps,
+        ].filter { $0 }.count
+    }
+
+    private var musicValue: String? {
+        if spotify.connected { return "Spotify" }
+        if permissions.appleMusic { return "Apple Music" }
+        return nil
+    }
+
+    private var applicationValue: String? {
+        switch updater.state {
+        case .upToDate: return "À jour"
+        case .available: return "Mise à jour"
+        default: return updater.currentVersion
+        }
+    }
+
+    /** Light, dark, or as the iPhone: a list with a check on the choice, as in iOS. */
+    private var appearanceRows: some View {
+        SettingsGroup(
+            nil,
+            footer: "Automatique : Zenith suit le réglage clair ou sombre de l'iPhone, et change avec lui (le soir par exemple). " +
+                "Le décollage dans les étoiles, la petite fenêtre et l'île d'alerte restent sombres."
+        ) {
+            ForEach(Array(Appearance.allCases.enumerated()), id: \.element) { i, choice in
+                if i > 0 { SettingsSeparator() }
+                HStack(spacing: 12) {
+                    SettingsIconView(icon: choice == .system ? .appearance : choice == .light ? .sun : .moon)
+                    Text(choice.label)
+                        .font(.system(size: 17))
+                        .foregroundStyle(Zen.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if appearance == choice.rawValue {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(SettingsPalette.accent)
+                            .transition(.scale(scale: 0.3).combined(with: .opacity))
+                    }
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, 18)
+                .padding(.vertical, 11)
+                .frame(minHeight: 52)
+                .tap(sound: .tap, lift: 1) {
+                    withAnimation(.easeInOut(duration: 0.35)) { appearance = choice.rawValue }
+                }
+                .accessibilityAddTraits(appearance == choice.rawValue ? .isSelected : [])
+            }
+        }
+        .padding(.top, 8)
     }
 
     // MARK: - Groups
@@ -63,7 +215,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: "Zenith")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Zen.text)
                 Text(verbatim: baseText)
                     .font(.system(size: 13))
                     .foregroundStyle(SettingsPalette.label)
@@ -85,14 +237,14 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .glass(RoundedRectangle(cornerRadius: 22, style: .continuous), color: Color.white.opacity(0.06))
+        .glass(RoundedRectangle(cornerRadius: 22, style: .continuous), color: Zen.group)
         .padding(.top, 18)
         .animation(.spring(response: 0.31, dampingFraction: 0.7), value: updatePill?.text)
     }
 
     /** What is said besides the radars: each can be turned off, for those who want the radars only. */
     private var announced: some View {
-        SettingsGroup("Ce qui est annoncé", footer: announcedFooter) {
+        SettingsGroup(nil, footer: announcedFooter) {
             SettingsToggleRow(
                 icon: .speeding,
                 title: "Excès de vitesse",
@@ -152,7 +304,7 @@ struct SettingsView: View {
     }
 
     private var alerts: some View {
-        SettingsGroup("Son et voix", footer: alertsFooter) {
+        SettingsGroup(nil, footer: alertsFooter) {
             SettingsToggleRow(icon: .voice, title: "Annonces vocales", text: voiceText, on: settings.voice) { settings.voice = $0 }
             SettingsSeparator()
             SettingsToggleRow(
@@ -173,7 +325,7 @@ struct SettingsView: View {
 
     /** The driver's own limits: young driver, rain. */
     private var limits: some View {
-        SettingsGroup("Limites de vitesse", footer: limitsFooter) {
+        SettingsGroup(nil, footer: limitsFooter) {
             SettingsToggleRow(
                 icon: .learner,
                 title: "Jeune permis",
@@ -199,7 +351,7 @@ struct SettingsView: View {
 
     /** What the screen shows and plays besides the alerts: the music first, the take-off, the weather, the buttons' sounds. */
     private var display: some View {
-        SettingsGroup("Écran", footer: displayFooter) {
+        SettingsGroup(nil, footer: displayFooter) {
             SettingsToggleRow(
                 icon: .musicFirst,
                 title: "Musique en avant",
@@ -242,7 +394,7 @@ struct SettingsView: View {
     }
 
     private var car: some View {
-        SettingsGroup("En voiture", footer: carFooter) {
+        SettingsGroup(nil, footer: carFooter) {
             SettingsToggleRow(
                 icon: .autoStart,
                 title: "Démarrage automatique",
@@ -285,7 +437,7 @@ struct SettingsView: View {
     }
 
     private var music: some View {
-        SettingsGroup("Musique", footer: musicFooter) {
+        SettingsGroup(nil, footer: musicFooter) {
             SettingsInfoRow(icon: .spotify, title: "Compte Spotify", text: spotifyText, done: spotify.connected)
             if spotify.configured {
                 SettingsSeparator()
@@ -310,7 +462,7 @@ struct SettingsView: View {
     }
 
     private var smallWindow: some View {
-        SettingsGroup("Petite fenêtre et écran verrouillé", footer: smallWindowFooter) {
+        SettingsGroup(nil, footer: smallWindowFooter) {
             SettingsToggleRow(
                 icon: .pip,
                 title: "Petite fenêtre automatique",
@@ -346,7 +498,7 @@ struct SettingsView: View {
     }
 
     private var application: some View {
-        SettingsGroup("Application", footer: applicationFooter) {
+        SettingsGroup(nil, footer: applicationFooter) {
             SettingsInfoRow(icon: .updates, title: "Mises à jour", text: updateText, done: updater.state == .upToDate)
             SettingsSeparator()
             SettingsActionRow(label: "Rechercher maintenant") { updater.check() }
@@ -562,7 +714,7 @@ private struct SettingsBackButton: View {
     let action: () -> Void
 
     var body: some View {
-        Chevron(color: .white)
+        Chevron(color: Zen.text)
             .frame(width: 10, height: 17)
             .padding(.trailing, 2)
             .frame(width: 44, height: 44)
@@ -611,6 +763,49 @@ private struct SettingsIcon {
     static let uiSounds = SettingsIcon(symbol: "hand.tap.fill", rgb: 0x30B0C7)
     static let updates = SettingsIcon(symbol: "arrow.triangle.2.circlepath", rgb: 0x0A84FF)
     static let trip = SettingsIcon(symbol: "point.topleft.down.curvedto.point.bottomright.up", rgb: 0x8E8E93)
+    // The menu's categories.
+    static let appearance = SettingsIcon(symbol: "circle.lefthalf.filled", rgb: 0x636366)
+    static let sun = SettingsIcon(symbol: "sun.max.fill", rgb: 0xFF9F0A)
+    static let moon = SettingsIcon(symbol: "moon.fill", rgb: 0x5E5CE6)
+    static let announced = SettingsIcon(symbol: "bell.fill", rgb: 0xFF3B30)
+    static let limits = SettingsIcon(symbol: "gauge.with.dots.needle.67percent", rgb: 0xFF9F0A)
+    static let screen = SettingsIcon(symbol: "iphone", rgb: 0x0A84FF)
+    static let music = SettingsIcon(symbol: "music.note", rgb: 0xFF2D55)
+}
+
+/** A category of the menu: its tile, its name, where it stands in gray, a chevron; opens its page. */
+private struct MenuRow: View {
+    let page: SettingsPage
+    let value: String?
+    let icon: SettingsIcon
+    let open: (SettingsPage) -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            SettingsIconView(icon: icon)
+            Text(page.title)
+                .font(.system(size: 17))
+                .foregroundStyle(Zen.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let value {
+                Text(value)
+                    .font(.system(size: 17))
+                    .foregroundStyle(SettingsPalette.dim)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(SettingsPalette.dim.opacity(0.7))
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 16)
+        .padding(.vertical, 11)
+        .frame(minHeight: 52)
+        .tap(sound: .open, lift: 1) { open(page) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
 }
 
 /** The 30 pt rounded square of a row. */
@@ -632,12 +827,13 @@ private let SettingsTextInset: CGFloat = 14 + 30 + 12
 
 /** A gray heading in capitals over its group, then the group in one block of glass. */
 private struct SettingsGroup<Rows: View>: View {
-    let title: String
+    /** Nil inside a page: the page's title already says it. */
+    let title: String?
     /** The longer explanations, in grey under the group. */
     let footer: String
     let rows: Rows
 
-    init(_ title: String, footer: String = "", @ViewBuilder rows: () -> Rows) {
+    init(_ title: String?, footer: String = "", @ViewBuilder rows: () -> Rows) {
         self.title = title
         self.footer = footer
         self.rows = rows()
@@ -645,13 +841,17 @@ private struct SettingsGroup<Rows: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title.uppercased())
-                .font(.system(size: 13, weight: .semibold))
-                .tracking(0.5)
-                .foregroundStyle(SettingsPalette.dim)
-                .padding(.leading, 18)
-                .padding(.top, 22)
-                .padding(.bottom, 7)
+            if let title {
+                Text(title.uppercased())
+                    .font(.system(size: 13, weight: .semibold))
+                    .tracking(0.5)
+                    .foregroundStyle(SettingsPalette.dim)
+                    .padding(.leading, 18)
+                    .padding(.top, 22)
+                    .padding(.bottom, 7)
+            } else {
+                Color.clear.frame(height: 22)
+            }
             VStack(alignment: .leading, spacing: 0) { rows }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .glass(RoundedRectangle(cornerRadius: 24, style: .continuous), color: SettingsPalette.group)
@@ -694,7 +894,7 @@ private struct SettingsToggleRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Zen.text)
                     .fixedSize(horizontal: false, vertical: true)
                 // Whole sentences, on as many lines as they need (17/12/2026: "on ne comprend pas tout").
                 Text(text)
@@ -737,7 +937,7 @@ private struct SettingsInfoRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Zen.text)
                     .fixedSize(horizontal: false, vertical: true)
                 // Whole sentences, on as many lines as they need (17/12/2026: "on ne comprend pas tout").
                 Text(text)

@@ -68,6 +68,8 @@ data class SettingsState(
      * stop; off: straight to the speed and the map, and straight back home.
      */
     val flight: Boolean = false,
+    /** Light or dark: the phone's choice (the default), or always one of them ([Appearance]). */
+    val appearance: Appearance = Appearance.SYSTEM,
 ) {
     val profile: DriverProfile
         get() = DriverProfile(probationary = probationary, raining = raining, earlySpeeding = earlySpeeding, possibleRadars = possibleRadars)
@@ -124,6 +126,7 @@ object UserSettings {
             uiSounds = p.getBoolean("ui_sounds", true),
             // New key: the animations are now off by default, the older choice is not kept.
             flight = p.getBoolean("flight_fx", false),
+            appearance = Appearance.of(p.getString("appearance", null)),
         )
         loaded = true
     }
@@ -160,6 +163,7 @@ object UserSettings {
             putBoolean("pip_large", next.pipLarge)
             putBoolean("ui_sounds", next.uiSounds)
             putBoolean("flight_fx", next.flight)
+            putString("appearance", next.appearance.key)
             remove("flight")
             remove("voice_pause")
             remove("pause_music")

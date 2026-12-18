@@ -18,6 +18,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -75,7 +76,6 @@ import kotlinx.coroutines.launch
 import zenith.core.PlaybackProgress
 import kotlin.math.abs
 
-private val BarDim = Color(0xFFB0B0B5)
 
 /** How far the strip must travel for a swipe to change track (about 120 dp of finger). */
 private val SWIPE_THRESHOLD = 72.dp
@@ -93,7 +93,7 @@ private enum class Glyph { PREVIOUS, PLAY, PAUSE, NEXT }
  * back further. [focus] (music mode, 0 to 1) brings it up the screen, brighter.
  */
 @Composable
-fun MusicBackdrop(media: MediaInfo, canvas: Boolean, calm: Boolean, focus: Float = 0f, modifier: Modifier = Modifier, fromRight: Boolean = false) {
+fun MusicBackdrop(media: MediaInfo, canvas: Boolean, calm: Boolean, focus: Float = 0f, modifier: Modifier = Modifier, fromLeft: Boolean = false) {
     val video = rememberCanvas(media, canvas)
     var videoShown by remember(video) { mutableStateOf(false) }
     var videoFailed by remember(video) { mutableStateOf(false) }
@@ -101,8 +101,9 @@ fun MusicBackdrop(media: MediaInfo, canvas: Boolean, calm: Boolean, focus: Float
     val artAlpha by animateFloatAsState(if (calm) 0.3f else 0.62f, tween(600), label = "backdrop")
     val backdrop = remember(media.art) { media.art?.let(::tiny) }
     // The top fades to transparent (a mask, not a black band): faint high up, whole where the map has gone.
-    // In landscape it comes in from the right instead, under the speed column, beside the map.
-    val mask = if (fromRight) Modifier.horizontalFade(blendStops(LandBackdropMask, LandBackdropMaskFocus, focus))
+    // In landscape it comes in from the left instead, under the rail and the speed, beside the map.
+    val veil = zen.bg
+    val mask = if (fromLeft) Modifier.horizontalFade(blendStops(LandBackdropMask, LandBackdropMaskFocus, focus).mirrored())
     else Modifier.verticalFade(blendStops(BackdropMask, BackdropMaskFocus, focus))
     Box(modifier.then(mask)) {
         // Blurred cover: a tiny copy upscaled is already soft, the blur (Android 12+) smooths it out.
@@ -131,9 +132,9 @@ fun MusicBackdrop(media: MediaInfo, canvas: Boolean, calm: Boolean, focus: Float
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.12f - 0.08f * focus),
-                    0.5f to Color.Black.copy(alpha = 0.24f - 0.12f * focus),
-                    1f to Color.Black.copy(alpha = 0.58f - 0.08f * focus),
+                    0f to veil.copy(alpha = 0.12f - 0.08f * focus),
+                    0.5f to veil.copy(alpha = 0.24f - 0.12f * focus),
+                    1f to veil.copy(alpha = 0.58f - 0.08f * focus),
                 ),
             ),
         )
@@ -153,7 +154,8 @@ private val BackdropMask = listOf(0f to 0f, 0.2f to 0f, 0.3f to 0.5f, 0.42f to 1
 private val BackdropMaskFocus = listOf(0f to 0f, 0.05f to 0f, 0.18f to 0.5f, 0.33f to 1f, 1f to 1f)
 
 /**
- * Landscape, across the backdrop's own width (62 % of the screen from the right): the reverse of
+ * Landscape, across the backdrop's own width (62 % of the screen from the left, read here from its
+ * inner edge, mirrored when drawn): the reverse of
  * the map's fade over the Canvas (LandMapOverCanvas, in DriveScreen), stop for stop on screen, so
  * map and Canvas always add up to a whole picture, no dark seam between them.
  */
@@ -178,6 +180,8 @@ fun MediaBar(
     media: MediaInfo,
     /** Lower, a smaller cover: the phone across, the speed first. */
     compact: Boolean = false,
+    /** A narrow column (the rail on the left, the phone across): the cover and title, the buttons under them. */
+    stacked: Boolean = false,
     /** A tap off the buttons: the player itself. */
     onOpen: () -> Unit = {},
     onLike: () -> Unit = {},
@@ -196,7 +200,7 @@ fun MediaBar(
     val swipe = remember { Animatable(0f) }
     val threshold = with(LocalDensity.current) { SWIPE_THRESHOLD.toPx() }
     BoxWithConstraints(
-        Modifier.fillMaxWidth().padding(bottom = 10.dp).height(if (compact) 58.dp else 72.dp)
+        Modifier.fillMaxWidth().padding(bottom = 10.dp).height(if (stacked) 112.dp else if (compact) 58.dp else 72.dp)
             // The whole strip presses in and opens the player; a swipe or a button cancels it.
             .tap(shape = RoundedCornerShape(20.dp), sound = UiSound.Kind.OPEN, lift = 0.98f, onClick = onOpen)
             .semantics { contentDescription = "Ouvrir le lecteur" }
@@ -242,7 +246,7 @@ fun MediaBar(
         if (swipe.value != 0f) {
             Text(
                 if (swipe.value < 0) "Suivant ›" else "‹ Précédent",
-                color = Color.White.copy(alpha = if (reveal >= 1f) 0.95f else reveal * 0.5f),
+                color = zen.text.copy(alpha = if (reveal >= 1f) 0.95f else reveal * 0.5f),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(if (swipe.value < 0) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = 18.dp),
@@ -251,44 +255,67 @@ fun MediaBar(
         // Below that width the heart would leave the title almost no room.
         val roomForLike = maxWidth >= 340.dp
 
-        val halo = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.8f), blurRadius = 12f))
-        Row(
-            Modifier.fillMaxSize().graphicsLayer {
-                translationX = swipe.value
-                alpha = 1f - (abs(swipe.value) / (threshold * 2.5f)).coerceIn(0f, 0.6f)
-            }.padding(start = 12.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                val art = if (compact) 40.dp else 52.dp
-                Box(
-                    Modifier.size(width = if (media.video) art * 1.62f else art, height = if (media.video) art * 0.92f else art)
-                        .clip(RoundedCornerShape(10.dp)).background(Color(0xFF2C2C30)),
-                ) {
-                    media.art?.let {
-                        Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    }
-                }
-                Spacer(Modifier.width(if (compact) 10.dp else 12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        media.title,
-                        color = Color.White,
-                        fontSize = if (compact) 15.sp else 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = halo,
-                    )
-                    media.artist?.let { Text(it, color = BarDim, fontSize = if (compact) 12.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = halo) }
+        val halo = TextStyle(shadow = Shadow(zen.halo.copy(alpha = 0.8f), blurRadius = 12f))
+        val text = zen.text
+        val secondary = zen.secondary
+        val placeholder = if (zen.dark) Color(0xFF2C2C30) else Color(0xFFE5E5EA)
+        val cover: @Composable () -> Unit = {
+            val art = if (compact || stacked) 40.dp else 52.dp
+            Box(
+                Modifier.size(width = if (media.video) art * 1.62f else art, height = if (media.video) art * 0.92f else art)
+                    .clip(RoundedCornerShape(10.dp)).background(placeholder),
+            ) {
+                media.art?.let {
+                    Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 }
             }
+        }
+        val words: @Composable (Modifier) -> Unit = { modifier ->
+            Column(modifier) {
+                Text(
+                    media.title,
+                    color = text,
+                    fontSize = if (compact || stacked) 15.sp else 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = halo,
+                )
+                media.artist?.let { Text(it, color = secondary, fontSize = if (compact || stacked) 12.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = halo) }
+            }
+        }
+        val controls: @Composable () -> Unit = {
             val like = media.like
-            if (like != null && roomForLike) HeartButton(like.liked, onLike)
+            if (like != null && (roomForLike || stacked)) HeartButton(like.liked, onLike)
             val control = media.canControl
             if (media.video) SeekButton("−10", "Reculer de 10 secondes") { onSeek(-10_000) } else GlyphButton(Glyph.PREVIOUS, "Précédent", control, onPrevious)
             PlayButton(media.playing, control, onPlayPause)
             if (media.video) SeekButton("+10", "Avancer de 10 secondes") { onSeek(10_000) } else GlyphButton(Glyph.NEXT, "Suivant", control, onNext)
+        }
+        val slide = Modifier.fillMaxSize().graphicsLayer {
+            translationX = swipe.value
+            alpha = 1f - (abs(swipe.value) / (threshold * 2.5f)).coerceIn(0f, 0.6f)
+        }
+        if (stacked) {
+            Column(slide.padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    cover()
+                    Spacer(Modifier.width(10.dp))
+                    words(Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    controls()
+                }
+            }
+        } else {
+            Row(slide.padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                    cover()
+                    Spacer(Modifier.width(if (compact) 10.dp else 12.dp))
+                    words(Modifier.weight(1f))
+                }
+                controls()
+            }
         }
         media.progress?.let { ProgressLine(it, media.playing, Modifier.align(Alignment.BottomStart)) }
     }
@@ -300,7 +327,7 @@ fun MediaBar(
  */
 @Composable
 fun MusicPrompt(compact: Boolean = false, onOpen: () -> Unit) {
-    val halo = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.8f), blurRadius = 12f))
+    val halo = TextStyle(shadow = Shadow(zen.halo.copy(alpha = 0.8f), blurRadius = 12f))
     Row(
         Modifier.fillMaxWidth().padding(bottom = 10.dp).height(if (compact) 58.dp else 72.dp)
             .tap(shape = RoundedCornerShape(20.dp), sound = UiSound.Kind.OPEN, lift = 0.98f, onClick = onOpen)
@@ -310,15 +337,15 @@ fun MusicPrompt(compact: Boolean = false, onOpen: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val art = if (compact) 40.dp else 52.dp
-        Box(Modifier.size(art).clip(RoundedCornerShape(10.dp)).background(Color(0xFF2C2C30)), contentAlignment = Alignment.Center) {
-            Icon(Glyphs.music, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(art * 0.46f))
+        Box(Modifier.size(art).clip(RoundedCornerShape(10.dp)).background(if (zen.dark) Color(0xFF2C2C30) else Color(0xFFE5E5EA)), contentAlignment = Alignment.Center) {
+            Icon(Glyphs.music, contentDescription = null, tint = zen.text.copy(alpha = 0.85f), modifier = Modifier.size(art * 0.46f))
         }
         Spacer(Modifier.width(if (compact) 10.dp else 12.dp))
         Column(Modifier.weight(1f)) {
-            Text("Lance ta musique", color = Color.White, fontSize = if (compact) 15.sp else 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, style = halo)
+            Text("Lance ta musique", color = zen.text, fontSize = if (compact) 15.sp else 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, style = halo)
             Text(
                 "Spotify, Deezer, YouTube Music… touche pour ouvrir",
-                color = BarDim,
+                color = zen.secondary,
                 fontSize = if (compact) 12.sp else 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -339,10 +366,11 @@ private fun ProgressLine(progress: PlaybackProgress, playing: Boolean, modifier:
             now = SystemClock.elapsedRealtime()
         }
     }
+    val line = zen.text
     Box(
         modifier.fillMaxWidth().height(3.dp).drawBehind {
-            drawRect(Color.White.copy(alpha = 0.16f))
-            drawRect(Color.White.copy(alpha = 0.85f), size = Size(size.width * progress.fractionAt(now, playing), size.height))
+            drawRect(line.copy(alpha = 0.16f))
+            drawRect(line.copy(alpha = 0.85f), size = Size(size.width * progress.fractionAt(now, playing), size.height))
         },
     )
 }
@@ -355,7 +383,8 @@ private fun GlyphButton(glyph: Glyph, label: String, enabled: Boolean, onClick: 
             .graphicsLayer { alpha = if (enabled) 1f else 0.35f }.semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(15.dp)) { drawGlyph(glyph, Color.White) }
+        val color = zen.text
+        Canvas(Modifier.size(15.dp)) { drawGlyph(glyph, color) }
     }
 }
 
@@ -366,8 +395,8 @@ private fun SeekButton(text: String, label: String, onClick: () -> Unit) {
         Modifier.size(44.dp).tap(shape = CircleShape, lift = 1.15f, onClick = onClick).clip(CircleShape).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(32.dp).border(1.5.dp, Color.White.copy(alpha = 0.7f), CircleShape), contentAlignment = Alignment.Center) {
-            Text(text, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+        Box(Modifier.size(32.dp).border(1.5.dp, zen.text.copy(alpha = 0.7f), CircleShape), contentAlignment = Alignment.Center) {
+            Text(text, color = zen.text, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -385,11 +414,11 @@ private fun PlayButton(playing: Boolean, enabled: Boolean, onClick: () -> Unit) 
                 shape = CircleShape,
                 sound = if (playing) UiSound.Kind.PAUSE else UiSound.Kind.PLAY,
                 lift = 1.12f,
-                glow = PressShade,
+                glow = if (zen.dark) PressShade else PressLight,
                 onClick = onClick,
             )
             .graphicsLayer { alpha = if (enabled) 1f else 0.35f }
-            .clip(CircleShape).padding(3.dp).background(Color.White, CircleShape)
+            .clip(CircleShape).padding(3.dp).background(zen.prominent, CircleShape)
             .semantics { contentDescription = if (playing) "Pause" else "Lecture" },
         contentAlignment = Alignment.Center,
     ) {
@@ -402,7 +431,8 @@ private fun PlayButton(playing: Boolean, enabled: Boolean, onClick: () -> Unit) 
             contentAlignment = Alignment.Center,
             label = "playGlyph",
         ) { on ->
-            Canvas(Modifier.size(16.dp)) { drawGlyph(if (on) Glyph.PAUSE else Glyph.PLAY, Color.Black) }
+            val glyph = zen.onProminent
+            Canvas(Modifier.size(16.dp)) { drawGlyph(if (on) Glyph.PAUSE else Glyph.PLAY, glyph) }
         }
     }
 }
@@ -425,9 +455,10 @@ private fun HeartButton(liked: Boolean, onClick: () -> Unit) {
             .semantics { contentDescription = if (liked) "Retirer des titres likés" else "Ajouter aux titres likés" },
         contentAlignment = Alignment.Center,
     ) {
+        val outline = zen.text
         Canvas(Modifier.size(19.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
             val heart = heart(size.width, size.height)
-            if (liked) drawPath(heart, Liked) else drawPath(heart, Color.White, style = Stroke(width = 1.8.dp.toPx()))
+            if (liked) drawPath(heart, Liked) else drawPath(heart, outline, style = Stroke(width = 1.8.dp.toPx()))
         }
     }
 }

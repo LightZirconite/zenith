@@ -507,7 +507,9 @@ private struct PipFrame: View {
     let size: CGSize
 
     var body: some View {
+        // Always dark, whatever the app's appearance: a small window over Waze / Maps, read at a glance.
         screen.frame(width: size.width, height: size.height)
+            .environment(\.colorScheme, .dark)
     }
 }
 

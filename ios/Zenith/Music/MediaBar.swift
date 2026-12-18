@@ -3,9 +3,11 @@ import UIKit
 
 /** Colors and sizes of the music card and its backdrop. */
 private enum MusicLook {
-    static let dim = Color(red: 0xB0 / 255, green: 0xB0 / 255, blue: 0xB5 / 255)
+    static let dim = Zen.secondary
     static let liked = Color(red: 0x1E / 255, green: 0xD7 / 255, blue: 0x60 / 255)
-    static let coverWell = Color(red: 0x2C / 255, green: 0x2C / 255, blue: 0x30 / 255)
+    static let coverWell = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0x2C / 255, green: 0x2C / 255, blue: 0x30 / 255, alpha: 1)
+        : UIColor(red: 0xE5 / 255, green: 0xE5 / 255, blue: 0xEA / 255, alpha: 1) })
     static let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
     /** How far the strip must travel for a swipe to change track (about 120 pt of finger). */
     static let swipeThreshold: CGFloat = 72
@@ -25,9 +27,9 @@ private enum MusicLook {
      */
     static let maskFocus: [FadeStop] = [(0, 0), (0.05, 0), (0.18, 0.5), (0.33, 1), (1, 1)]
     /**
-     * Landscape, across the backdrop's own width (62 % of the screen from the right): the reverse
-     * of the map's fade over the Canvas, stop for stop on screen, so map and Canvas always add up to
-     * a whole picture, no dark seam between them.
+     * Landscape, across the backdrop's own width (62 % of the screen from the left, read from its
+     * inner edge and mirrored when drawn): the reverse of the map's fade over the Canvas, stop for
+     * stop on screen, so map and Canvas always add up to a whole picture, no dark seam between them.
      */
     static let landMask: [FadeStop] = [(0, 0), (0.13, 0.45), (0.31, 0.82), (0.45, 1), (1, 1)]
     /** Landscape music mode (85 % of the screen): the reverse of the map's music mode the same way. */
@@ -50,6 +52,8 @@ struct MediaBar: View {
     let media: MediaInfo
     /** Lower, a smaller cover: the phone across, the speed first. */
     var compact = false
+    /** In the landscape rail of a tall screen: the buttons under the title, the card the rail's width. */
+    var stacked = false
 
     @State private var swipe: CGFloat = 0
     @State private var armed = false
@@ -67,7 +71,7 @@ struct MediaBar: View {
             if swipe != 0 {
                 Text(swipe < 0 ? "Suivant ›" : "‹ Précédent")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white.opacity(reveal >= 1 ? 0.95 : reveal * 0.5))
+                    .foregroundStyle(Zen.text.opacity(reveal >= 1 ? 0.95 : reveal * 0.5))
                     .padding(.horizontal, 18)
                     .frame(maxWidth: .infinity, alignment: swipe < 0 ? .trailing : .leading)
             }
@@ -76,7 +80,7 @@ struct MediaBar: View {
                 .opacity(1 - min(0.6, abs(swipe) / (MusicLook.swipeThreshold * 2.5)))
         }
         .frame(maxWidth: .infinity)
-        .frame(height: compact ? 58 : 72)
+        .frame(height: stacked ? 112 : compact ? 58 : 72)
         .overlay(alignment: .bottom) {
             if let progress = media.progress {
                 MediaProgressLine(progress: progress, playing: media.playing)
@@ -104,41 +108,67 @@ struct MediaBar: View {
         .padding(.bottom, 10)
     }
 
+    @ViewBuilder
     private var row: some View {
+        if stacked {
+            VStack(spacing: 4) {
+                words.padding(.horizontal, 12).padding(.top, 10)
+                HStack(spacing: 0) {
+                    if let liked = media.liked { MediaHeartButton(liked: liked) }
+                    Spacer(minLength: 0)
+                    controls
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 6)
+                .padding(.bottom, 4)
+            }
+        } else {
+            HStack(spacing: 0) {
+                words
+                // Below that width the heart would leave the title almost no room.
+                if let liked = media.liked, width >= 340 {
+                    MediaHeartButton(liked: liked)
+                }
+                controls
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 6)
+        }
+    }
+
+    private var controls: some View {
         HStack(spacing: 0) {
-            HStack(spacing: compact ? 10 : 12) {
+            MediaGlyphButton(symbol: "backward.fill", label: "Précédent", enabled: media.canControl) { MusicCenter.shared.previous() }
+            MediaPlayButton(playing: media.playing, enabled: media.canControl)
+            MediaGlyphButton(symbol: "forward.fill", label: "Suivant", enabled: media.canControl) { MusicCenter.shared.next() }
+        }
+    }
+
+    private var words: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: compact || stacked ? 10 : 12) {
                 cover
                 VStack(alignment: .leading, spacing: 2) {
                     Text(media.title)
-                        .font(.system(size: compact ? 15 : 16, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .font(.system(size: compact || stacked ? 15 : 16, weight: .semibold))
+                        .foregroundStyle(Zen.text)
                         .lineLimit(1)
                         .contentTransition(.opacity)
                     if let artist = media.artist {
                         Text(artist)
-                            .font(.system(size: compact ? 12 : 13))
+                            .font(.system(size: compact || stacked ? 12 : 13))
                             .foregroundStyle(MusicLook.dim)
                             .lineLimit(1)
                             .contentTransition(.opacity)
                     }
                 }
-                .shadow(color: .black.opacity(0.8), radius: 6)
+                .shadow(color: Zen.halo.opacity(0.8), radius: 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(.easeInOut(duration: 0.3), value: media.id)
             }
-            .frame(maxHeight: .infinity)
+            .frame(maxHeight: stacked ? nil : .infinity)
             .accessibilityElement(children: .combine)
-
-            // Below that width the heart would leave the title almost no room.
-            if let liked = media.liked, width >= 340 {
-                MediaHeartButton(liked: liked)
-            }
-            MediaGlyphButton(symbol: "backward.fill", label: "Précédent", enabled: media.canControl) { MusicCenter.shared.previous() }
-            MediaPlayButton(playing: media.playing, enabled: media.canControl)
-            MediaGlyphButton(symbol: "forward.fill", label: "Suivant", enabled: media.canControl) { MusicCenter.shared.next() }
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 6)
     }
 
     private var cover: some View {
@@ -152,8 +182,8 @@ struct MediaBar: View {
                 }
             }
             .animation(.easeInOut(duration: 0.35), value: media.art)
-            .frame(width: compact ? 40 : 52, height: compact ? 40 : 52)
-            .clipShape(RoundedRectangle(cornerRadius: compact ? 8 : 10, style: .continuous))
+            .frame(width: compact || stacked ? 40 : 52, height: compact || stacked ? 40 : 52)
+            .clipShape(RoundedRectangle(cornerRadius: compact || stacked ? 8 : 10, style: .continuous))
     }
 
     private var swipeGesture: some Gesture {
@@ -221,19 +251,19 @@ struct MusicPrompt: View {
                 .overlay {
                     Image(systemName: "music.note")
                         .font(.system(size: cover * 0.42, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.85))
+                        .foregroundStyle(Zen.text.opacity(0.85))
                 }
             VStack(alignment: .leading, spacing: 2) {
                 Text("Lance ta musique")
                     .font(.system(size: compact ? 15 : 16, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Zen.text)
                     .lineLimit(1)
                 Text("Spotify ou Apple Music · touche pour ouvrir")
                     .font(.system(size: compact ? 12 : 13))
                     .foregroundStyle(MusicLook.dim)
                     .lineLimit(1)
             }
-            .shadow(color: .black.opacity(0.8), radius: 6)
+            .shadow(color: Zen.halo.opacity(0.8), radius: 6)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 12)
@@ -278,9 +308,9 @@ private struct MediaProgressLine: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 0.25, paused: !playing)) { timeline in
             Canvas { context, size in
-                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white.opacity(0.16)))
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Zen.text.opacity(0.16)))
                 let done = size.width * progress.fraction(at: timeline.date, playing: playing)
-                context.fill(Path(CGRect(x: 0, y: 0, width: done, height: size.height)), with: .color(.white.opacity(0.85)))
+                context.fill(Path(CGRect(x: 0, y: 0, width: done, height: size.height)), with: .color(Zen.text.opacity(0.85)))
             }
         }
         .frame(height: 3)
@@ -298,7 +328,7 @@ private struct MediaGlyphButton: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(Zen.text)
             .opacity(enabled ? 1 : 0.35)
             .frame(width: 44, height: 44)
             .contentShape(Circle())
@@ -314,12 +344,12 @@ private struct MediaPlayButton: View {
 
     var body: some View {
         Circle()
-            .fill(.white)
+            .fill(Zen.prominent)
             .padding(3)
             .overlay {
                 Image(systemName: playing ? "pause.fill" : "play.fill")
                     .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(.black)
+                    .foregroundStyle(Zen.onProminent)
                     // The triangle's weight sits left of its box: nudged to look centered.
                     .offset(x: playing ? 0 : 1.5)
                     .contentTransition(.symbolEffect(.replace))
@@ -346,7 +376,7 @@ private struct MediaHeartButton: View {
     var body: some View {
         Image(systemName: liked ? "heart.fill" : "heart")
             .font(.system(size: 19, weight: .semibold))
-            .foregroundStyle(liked ? MusicLook.liked : .white)
+            .foregroundStyle(liked ? MusicLook.liked : Zen.text)
             .contentTransition(.symbolEffect(.replace))
             .symbolEffect(.bounce, value: liked)
             .animation(.spring(response: 0.3, dampingFraction: 0.5), value: liked)
@@ -371,7 +401,8 @@ struct MusicBackdrop: View {
     let canvas: Bool
     let calm: Bool
     var focus: Double = 0
-    var fromRight: Bool = false
+    /** Landscape: from the left, under the rail and the speed, beside the map. */
+    var fromLeft: Bool = false
 
     /** The file whose first frame is up: the video fades in only then, never onto black. */
     @State private var shownFile: URL? = nil
@@ -404,16 +435,16 @@ struct MusicBackdrop: View {
             LinearGradient(
                 stops: [
                     // Kept light (13/11/2026, the author: "le Canvas n'est pas assez visible").
-                    .init(color: .black.opacity(0.12 - 0.08 * focus), location: 0),
-                    .init(color: .black.opacity(0.24 - 0.12 * focus), location: 0.5),
-                    .init(color: .black.opacity(0.58 - 0.08 * focus), location: 1),
+                    .init(color: Zen.background.opacity(0.12 - 0.08 * focus), location: 0),
+                    .init(color: Zen.background.opacity(0.24 - 0.12 * focus), location: 0.5),
+                    .init(color: Zen.background.opacity(0.58 - 0.08 * focus), location: 1),
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
         }
         .clipped()
-        .backdropFade(focus: focus, fromRight: fromRight)
+        .backdropFade(focus: focus, fromLeft: fromLeft)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -422,12 +453,12 @@ struct MusicBackdrop: View {
 private extension View {
     /**
      * The top fades to transparent (a mask, not a black band): faint high up, whole where the map
-     * has gone. In landscape it comes in from the right instead, beside the map.
+     * has gone. In landscape it comes in from the left instead, beside the map.
      */
     @ViewBuilder
-    func backdropFade(focus: Double, fromRight: Bool) -> some View {
-        if fromRight {
-            horizontalFade(blendStops(MusicLook.landMask, MusicLook.landMaskFocus, focus))
+    func backdropFade(focus: Double, fromLeft: Bool) -> some View {
+        if fromLeft {
+            horizontalFade(mirrored(blendStops(MusicLook.landMask, MusicLook.landMaskFocus, focus)))
         } else {
             verticalFade(blendStops(MusicLook.mask, MusicLook.maskFocus, focus))
         }

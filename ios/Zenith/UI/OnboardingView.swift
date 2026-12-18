@@ -1,11 +1,11 @@
 import SwiftUI
 
-/** The colors of the welcome. */
+/** The colors of the welcome, light or dark with the app. */
 private enum OnboardingPalette {
-    static let surface = Color(.sRGB, red: 0x16 / 255, green: 0x16 / 255, blue: 0x1A / 255, opacity: 0xD9 / 255)
+    static let surface = Zen.group
     static let green = Color(.sRGB, red: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, opacity: 1)
     static let accent = Color(.sRGB, red: 0x0A / 255, green: 0x84 / 255, blue: 0xFF / 255, opacity: 1)
-    static let dim = Color(.sRGB, red: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255, opacity: 1)
+    static let dim = Zen.dim
 }
 
 /** One authorization of the welcome, in the order the big button asks for them. */
@@ -207,10 +207,10 @@ private struct OnboardingProgress: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("\(done) sur \(total)")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(Zen.secondary)
                 .contentTransition(.numericText())
             Capsule()
-                .fill(.white.opacity(0.1))
+                .fill(Zen.text.opacity(0.1))
                 .frame(height: 6)
                 .overlay(alignment: .leading) {
                     GeometryReader { geo in
@@ -243,7 +243,7 @@ private struct OnboardingGoButton: View {
         ZStack {
             Text(label)
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(.black)
+                .foregroundStyle(Zen.onProminent)
                 .multilineTextAlignment(.center)
                 .id(missing)
                 .transition(.asymmetric(
@@ -253,7 +253,7 @@ private struct OnboardingGoButton: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 18)
-        .background(Color.white)
+        .background(Zen.prominent)
         .clipShape(shape)
         .animation(.spring(response: 0.31, dampingFraction: 0.75), value: missing)
         .background {
@@ -320,10 +320,10 @@ private struct OnboardingStepCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Zen.text)
                 Text(text)
                     .font(.system(size: 14))
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(Zen.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /** Colour of each radar type as 0xRRGGBB, shared by the map badges and the screen. */
-private func radarRGB(_ kind: RadarKind) -> UInt32 {
+func radarRGB(_ kind: RadarKind) -> UInt32 {
     switch kind {
     case .redLight: return 0xFF9F0A
     case .sectionStart, .sectionEnd: return 0xBF5AF2

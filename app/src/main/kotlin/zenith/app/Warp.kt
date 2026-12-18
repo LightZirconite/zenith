@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
@@ -157,6 +158,8 @@ fun Starfield(
     comingHome: Boolean = false,
     home: LatLon? = null,
     heardAt: (FlightSound) -> Long? = { null },
+    /** Light appearance: home's sky is a pale day sky; the flight itself is always in dark space. */
+    light: Boolean = false,
 ) {
     val sky = remember { Stars(380, tube = false) }
     val tube = remember { Stars(900, tube = true) }
@@ -239,8 +242,11 @@ fun Starfield(
         }
     }
 
+    // Home by day: a pale sky; Start darkens it into space as the tube forms, and it clears again at home.
+    val day by animateFloatAsState(if (light && phase == FlightPhase.IDLE && backMs < 0f) 1f else 0f, tween(700), label = "day")
     Canvas(modifier) {
         val t = frame / 1e9f
+        if (day > 0.001f) drawSky(day)
         val cx = size.width / 2
         val cy = size.height * HEART_Y
         val scale = min(size.width, size.height) * 0.42f
@@ -249,7 +255,7 @@ fun Starfield(
         val b = Back(backMs)
         // After the flash, the stars give way to the map.
         val fade = if (a.dive <= LANDING) 1f else (1f - (a.dive - LANDING) / (1f - LANDING)).coerceIn(0f, 1f)
-        sky.draw(this, cx, cy, scale, speed * 0.35f, t, fade * (1f - 0.5f * max(tunnel, b.tube)), twinkle = true)
+        sky.draw(this, cx, cy, scale, speed * 0.35f, t, fade * (1f - 0.5f * max(tunnel, b.tube)), twinkle = true, day = day)
         if (tunnel > 0.01f) {
             tubeRings(cx, cy, scale, t, speed, tunnel * fade)
             tube.draw(this, cx, cy, scale, speed, t, fade * tunnel, twinkle = false)
@@ -468,7 +474,7 @@ private class Stars(private val count: Int, private val tube: Boolean) {
         }
     }
 
-    fun draw(scope: DrawScope, cx: Float, cy: Float, scale: Float, speed: Float, t: Float, fade: Float, twinkle: Boolean) = with(scope) {
+    fun draw(scope: DrawScope, cx: Float, cy: Float, scale: Float, speed: Float, t: Float, fade: Float, twinkle: Boolean, day: Float = 0f) = with(scope) {
         if (fade <= 0f) return@with
         val margin = 40f
         for (i in 0 until count) {
@@ -479,11 +485,14 @@ private class Stars(private val count: Int, private val tube: Boolean) {
             val near = (1f - depth / 1.2f).coerceIn(0f, 1f)
             val shine = if (twinkle) 0.65f + 0.35f * sin(t * 2.2f + phase[i]) else 1f
             val alpha = ((0.15f + near * near * 1.1f) * shine * fade).coerceIn(0f, 1f)
-            val color = when (tint[i]) {
+            // By day the stars turn into soft specks of dust drifting over the pale sky.
+            val star = when (tint[i]) {
                 0 -> StarRed
                 1, 2, 3, 4 -> StarBlue
                 else -> Color.White
-            }.copy(alpha = alpha)
+            }
+            val color = (if (day > 0f) lerp(star, DayDust[tint[i].coerceIn(0, 5)], day) else star)
+                .copy(alpha = alpha * (1f - 0.55f * day))
             val width = (0.6f + near * 2.6f) * density
             // The trail: where the star was a moment ago; long at speed, nothing at rest, outward backwards.
             val tailDepth = (depth + speed * 0.05f).coerceIn(depth * 0.3f, 1.4f)
@@ -897,6 +906,7 @@ fun RadarPassWave(progress: Float, flash: Boolean, modifier: Modifier = Modifier
 fun SpaceBackdrop(modifier: Modifier = Modifier) {
     val sky = remember { Stars(260, tube = false) }
     var frame by remember { mutableLongStateOf(0L) }
+    val day = if (zen.dark) 0f else 1f
     LaunchedEffect(Unit) {
         var last = 0L
         while (true) {
@@ -907,24 +917,44 @@ fun SpaceBackdrop(modifier: Modifier = Modifier) {
             }
         }
     }
-    Canvas(modifier.background(Color.Black)) {
+    Canvas(modifier) {
         val t = frame / 1e9f
-        drawRect(
-            Brush.radialGradient(
-                0f to Blue.copy(alpha = 0.12f),
-                1f to Color.Transparent,
-                center = Offset(size.width * 0.15f, size.height * 0.08f),
-                radius = size.maxDimension * 0.6f,
-            ),
-        )
-        drawRect(
-            Brush.radialGradient(
-                0f to Color(0xFF8E5CFF).copy(alpha = 0.08f),
-                1f to Color.Transparent,
-                center = Offset(size.width * 0.9f, size.height * 0.4f),
-                radius = size.maxDimension * 0.5f,
-            ),
-        )
-        sky.draw(this, size.width / 2, size.height * HEART_Y, min(size.width, size.height) * 0.42f, 0.025f, t, 0.7f, twinkle = true)
+        drawSky(day)
+        sky.draw(this, size.width / 2, size.height * HEART_Y, min(size.width, size.height) * 0.42f, 0.025f, t, 0.7f, twinkle = true, day = day)
     }
+}
+
+/** By day: specks of dust in the tints of the stars, greyed. */
+private val DayDust = listOf(
+    Color(0xFFD9786E), Color(0xFF6E8FC8), Color(0xFF6E8FC8), Color(0xFF6E8FC8), Color(0xFF6E8FC8), Color(0xFF7C8494),
+)
+
+/**
+ * The sky behind home and the pages: black space with a faint blue and violet nebula at night
+ * ([day] 0), a pale morning sky with the same glows, softer, by day ([day] 1), blended between.
+ */
+internal fun DrawScope.drawSky(day: Float) {
+    if (day < 1f) drawRect(Color.Black)
+    if (day > 0f) {
+        drawRect(
+            Brush.verticalGradient(0f to Color(0xFFDDE8FA), 0.45f to Color(0xFFEEF1F7), 1f to Color(0xFFF4F4F8)),
+            alpha = day,
+        )
+    }
+    drawRect(
+        Brush.radialGradient(
+            0f to Blue.copy(alpha = 0.12f + 0.06f * day),
+            1f to Color.Transparent,
+            center = Offset(size.width * 0.15f, size.height * 0.08f),
+            radius = size.maxDimension * 0.6f,
+        ),
+    )
+    drawRect(
+        Brush.radialGradient(
+            0f to Color(0xFF8E5CFF).copy(alpha = 0.08f + 0.02f * day),
+            1f to Color.Transparent,
+            center = Offset(size.width * 0.9f, size.height * 0.4f),
+            radius = size.maxDimension * 0.5f,
+        ),
+    )
 }

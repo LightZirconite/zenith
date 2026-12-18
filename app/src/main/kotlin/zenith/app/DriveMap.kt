@@ -75,17 +75,23 @@ fun DriveMap(
     modifier: Modifier = Modifier,
     /** Height fraction where the car arrow sits, from the top. */
     carAt: Double = 0.45,
-    /** Drawn over the map; defaults to the drive screen's long fade into black. */
-    overlay: Brush = DriveFade,
+    /** Width fraction where the car sits, from the left (the phone across: the map's visible part). */
+    carX: Double = 0.5,
+    /** Drawn over the map; defaults to the drive screen's long fade into the background. */
+    overlay: Brush? = null,
     /** Where the phone last was, shown (a pale dot) until the first fix. */
     lastKnown: LatLon? = null,
     /** The beam of the phone's heading around the dot (not in the small window). */
     compass: Boolean = true,
 ) {
     val context = LocalContext.current
+    // Light or dark map, with the app: the style is loaded again when the appearance changes.
+    val dark = zen.dark
+    val bg = zen.bg
     var dot by remember { mutableStateOf(true) }
     val holder = remember { MapHolder().also { h -> h.onLook = { dot = it == Puck.Look.DOT } } }
-    val view = remember { holder.create(context) }
+    val view = remember { holder.create(context, dark) }
+    LaunchedEffect(dark) { holder.appearance(dark) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
     DisposableEffect(lifecycle, view) {
@@ -121,7 +127,7 @@ fun DriveMap(
     }
 
     // Before following: the first camera already puts the car at its place.
-    LaunchedEffect(carAt) { holder.frame(carAt) }
+    LaunchedEffect(carAt, carX) { holder.frame(carAt, carX) }
     LaunchedEffect(snapshot) { snapshot?.let(holder::follow) }
     // "Démarrer": the map opens at once where the phone last was, while the satellites come.
     LaunchedEffect(lastKnown, snapshot == null) { if (snapshot == null) lastKnown?.let(holder::place) }
@@ -167,28 +173,42 @@ fun DriveMap(
 
     Box(modifier) {
         AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(overlay))
+        Box(Modifier.fillMaxSize().background(overlay ?: driveFade(bg)))
     }
 }
 
-/** Long, progressive fade: clear at the top, melting into the black app background below. */
-private val DriveFade = Brush.verticalGradient(
-    0f to Color.Black.copy(alpha = 0.45f),
+/** Long, progressive fade: clear at the top, melting into the app background ([bg]) below. */
+private fun driveFade(bg: Color) = Brush.verticalGradient(
+    0f to bg.copy(alpha = 0.45f),
     0.12f to Color.Transparent,
     0.42f to Color.Transparent,
-    0.62f to Color.Black.copy(alpha = 0.35f),
-    0.8f to Color.Black.copy(alpha = 0.75f),
-    1f to Color.Black,
+    0.62f to bg.copy(alpha = 0.35f),
+    0.8f to bg.copy(alpha = 0.75f),
+    1f to bg,
 )
 
 /** Owns the MapView and its style objects; every call is a no-op until the style is loaded. */
 private class MapHolder {
     private var map: MapLibreMap? = null
     private var carAt = 0.45
+    private var carX = 0.5
+    private var dark = true
+
+    /** The last data shown, kept to show again on a new style (the appearance changed). */
+    private var zonesJson: String? = null
+    private var patrolsJson: String? = null
+    private var aheadJson: String? = null
+
+    /** Radar pins already drawn into the style, by name. */
+    private val pins = HashSet<String>()
+
+    /** Coming back on the car after a look around: the camera flies there, ticks wait until then. */
+    private var flyingUntilMs = 0L
+    private var wasFree = false
+
+    /** Eased with speed: the car lower and the view higher on the open road, to see further ahead. */
+    private var paceNow = 0.0
     private var style: Style? = null
-    private var pendingRadars: String? = null
-    private var pendingZones: String? = null
-    private var pendingPatrols: String? = null
     private var lastCamera: CameraPosition? = null
     private var zoom: Double? = null
     private var density = 1f
@@ -217,7 +237,8 @@ private class MapHolder {
     private var beamNow: Double? = null
     private var beamShown = 0.0
 
-    fun create(context: Context): View = runCatching {
+    fun create(context: Context, dark: Boolean): View = runCatching {
+        this.dark = dark
         density = context.resources.displayMetrics.density
         // Twice dead while opening (native crash, GPU driver): no map on this device.
         if (!MapGuard.tryOpen(context)) return View(context)
@@ -263,9 +284,7 @@ private class MapHolder {
                     true
                 }
                 lastCamera?.let(m::setCameraPosition)
-                m.setStyle(Style.Builder().fromUri(STYLE)) { s ->
-                    runCatching { setUp(s) }.onFailure { Log.w("Zenith", "map style", it) }
-                }
+                loadStyle(m)
             }
         }
     }.getOrElse {
@@ -273,10 +292,26 @@ private class MapHolder {
         View(context)
     }
 
+    private fun loadStyle(m: MapLibreMap) {
+        style = null
+        pins.clear()
+        m.setStyle(Style.Builder().fromUri(if (dark) STYLE_DARK else STYLE_LIGHT)) { s ->
+            runCatching { setUp(s) }.onFailure { Log.w("Zenith", "map style", it) }
+        }
+    }
+
+    /** Light or dark: the other style, with everything shown on it again. */
+    fun appearance(dark: Boolean) {
+        if (dark == this.dark) return
+        this.dark = dark
+        map?.let { m -> runCatching { loadStyle(m) } }
+    }
+
     /** Moves the car to another place in the view (the picture-in-picture making room for the Canvas). */
-    fun frame(at: Double) {
-        if (at == carAt) return
+    fun frame(at: Double, x: Double = carX) {
+        if (at == carAt && x == carX) return
         carAt = at
+        carX = x
         tick(SystemClock.elapsedRealtime(), force = true)
     }
 
@@ -291,7 +326,8 @@ private class MapHolder {
         look = Puck.look(s.speedKmh, s.headingDeg != null, look)
         if (look != was) onLook?.invoke(look)
         glide.fix(s, SystemClock.elapsedRealtime())
-        runCatching { style?.getSourceAs<GeoJsonSource>(SRC_AHEAD)?.setGeoJson(line(s.ahead)) }
+        aheadJson = line(s.ahead)
+        runCatching { style?.getSourceAs<GeoJsonSource>(SRC_AHEAD)?.setGeoJson(aheadJson!!) }
         val m = map ?: return
         val kmh = (s.speedKmh ?: 0).toDouble()
         val speedZoom = 16.3 - ((kmh - 30).coerceIn(0.0, 100.0) / 100.0) * 2.3
@@ -333,16 +369,21 @@ private class MapHolder {
         val dtMs = if (lastTickMs == 0L) 16L else (nowMs - lastTickMs).coerceIn(1L, 200L)
         lastTickMs = nowMs
         val heading = pose.headingDeg ?: bearingNow
-        // Heading eased (about 0.25 s): corners of the road ahead turn the view, never snap it.
+        val kmh = (last?.speedKmh ?: 0).toDouble()
+        // Heading eased: a quarter of a second on the road, slower in town where the GPS heading
+        // wanders at low speed (0.7 s at walking pace): the view turns with the road, never jitters.
+        val turnMs = 250.0 + 450.0 * (1 - ((kmh - 15) / 35).coerceIn(0.0, 1.0))
         bearingNow = when {
             bearingNow == null || heading == null -> heading
             else -> {
                 var d = heading - bearingNow!!
                 if (d > 180) d -= 360
                 if (d < -180) d += 360
-                Geo.normalizeDeg(bearingNow!! + d * (1 - exp(-dtMs / 250.0)))
+                Geo.normalizeDeg(bearingNow!! + d * (1 - exp(-dtMs / turnMs)))
             }
         }
+        // Pace, 0 in town to 1 on the motorway, eased over two seconds.
+        paceNow += (((kmh - 40) / 80).coerceIn(0.0, 1.0) - paceNow) * (1 - exp(-dtMs / 2_000.0))
         // Arrow and dot melt into each other (a quarter of a second); the beam shows only with a
         // fresh compass reading.
         val ease = 1 - exp(-dtMs / 250.0)
@@ -360,50 +401,81 @@ private class MapHolder {
             )
         }
         val m = map ?: return
-        if (SystemClock.elapsedRealtime() < freeUntilMs) return
+        if (SystemClock.elapsedRealtime() < freeUntilMs) {
+            wasFree = true
+            return
+        }
         val target = zoomTarget ?: return
         // Zoom eased over about a second, as the old per-fix ease did.
         val z = zoom?.let { it + (target - it) * (1 - exp(-dtMs / 900.0)) } ?: target
         zoom = z
         val heightPx = m.height.toDouble().takeIf { it > 0 } ?: (300.0 * density)
-        // Zoomed out for a far radar: look more from above.
-        val tilt = 42.0 - ((speedZoomNow - z).coerceIn(0.0, 2.0) / 2.0) * 12.0
+        val widthPx = m.width.toDouble().takeIf { it > 0 } ?: (360.0 * density)
+        // Faster, the view rises (38° in town, 48° on the motorway) and the car sits a little lower,
+        // to see further down the road; zoomed out for a far radar, it looks more from above.
+        val tilt = 38.0 + 10.0 * paceNow - ((speedZoomNow - z).coerceIn(0.0, 2.0) / 2.0) * 12.0
+        val at = (carAt + 0.05 * paceNow).coerceAtMost(0.9)
         val camera = CameraPosition.Builder()
             .target(LatLng(pose.position.lat, pose.position.lon))
             .bearing(bearingNow ?: lastCamera?.bearing ?: 0.0)
             .tilt(tilt)
             .zoom(z)
-            // Padding at the bottom lifts the car above the middle, at the top lowers it below.
-            .padding(0.0, heightPx * (2 * carAt - 1).coerceAtLeast(0.0), 0.0, heightPx * (1 - 2 * carAt).coerceAtLeast(0.0))
+            // Padding at the bottom lifts the car above the middle, at the top lowers it below; on the
+            // left it moves the car right, on the right left.
+            .padding(
+                widthPx * (2 * carX - 1).coerceAtLeast(0.0),
+                heightPx * (2 * at - 1).coerceAtLeast(0.0),
+                widthPx * (1 - 2 * carX).coerceAtLeast(0.0),
+                heightPx * (1 - 2 * at).coerceAtLeast(0.0),
+            )
             .build()
+        // Back from a look around: the camera flies to the car in a second instead of jumping there.
+        if (wasFree) {
+            wasFree = false
+            lastCamera = camera
+            flyingUntilMs = nowMs + RETURN_MS
+            runCatching { m.animateCamera(CameraUpdateFactory.newCameraPosition(camera), RETURN_MS.toInt()) }
+            return
+        }
+        if (nowMs < flyingUntilMs) return
         if (!force && lastCamera == camera) return
         lastCamera = camera
         runCatching { m.moveCamera(CameraUpdateFactory.newCameraPosition(camera)) }
     }
 
+    /** The radars as pins standing on the map (the one alerting larger and in front), a glow on the ground under each. */
     fun showRadars(radars: List<Radar>, active: Set<String>, raining: Boolean, probationary: Boolean) {
+        lastRadars = Triple(radars, active, raining to probationary)
+        val s = style
+        // The alerting one last: drawn over the others.
         val json = collection(
-            radars.map { r ->
+            radars.sortedBy { it.id in active }.map { r ->
                 val limit = SpeedRules.radarLimit(r, raining, probationary)
-                val props = """{"c":"${radarColorHex(r.type)}","l":"${limit ?: ""}","r":${if (r.id in active) 12 else 9}}"""
-                point(r.position, props)
+                val on = r.id in active
+                val name = "pin-${radarColorHex(r.type).drop(1)}-${limit ?: "x"}-${if (on) 1 else 0}"
+                if (s != null && name !in pins) {
+                    runCatching { s.addImage(name, radarPin(radarColorArgb(r.type).toInt(), limit, on, density)) }
+                    pins += name
+                }
+                point(r.position, """{"c":"${radarColorHex(r.type)}","i":"$name","r":${if (on) 14 else 9}}""")
             },
         )
-        val source = style?.getSourceAs<GeoJsonSource>(SRC_RADARS)
-        if (source == null) pendingRadars = json else runCatching { source.setGeoJson(json) }
+        runCatching { s?.getSourceAs<GeoJsonSource>(SRC_RADARS)?.setGeoJson(json) }
     }
+
+    private var lastRadars: Triple<List<Radar>, Set<String>, Pair<Boolean, Boolean>>? = null
 
     fun showZones(zones: List<ControlZone>) {
         val json = collection(zones.map { line(it.points) })
-        val source = style?.getSourceAs<GeoJsonSource>(SRC_ZONES)
-        if (source == null) pendingZones = json else runCatching { source.setGeoJson(json) }
+        zonesJson = json
+        runCatching { style?.getSourceAs<GeoJsonSource>(SRC_ZONES)?.setGeoJson(json) }
     }
 
     /** Roads the radar cars keep driving at this hour: a soft solid orange under the route. */
     fun showPatrols(roads: List<List<LatLon>>) {
         val json = collection(roads.map(::line))
-        val source = style?.getSourceAs<GeoJsonSource>(SRC_PATROLS)
-        if (source == null) pendingPatrols = json else runCatching { source.setGeoJson(json) }
+        patrolsJson = json
+        runCatching { style?.getSourceAs<GeoJsonSource>(SRC_PATROLS)?.setGeoJson(json) }
     }
 
     private fun setUp(s: Style) {
@@ -411,22 +483,22 @@ private class MapHolder {
         s.addImage(PUCK, puck(density))
         s.addImage(DOT, dot(density))
         s.addImage(BEAM, beam(density))
-        s.addSource(GeoJsonSource(SRC_PATROLS, pendingPatrols ?: collection(emptyList())))
+        s.addSource(GeoJsonSource(SRC_PATROLS, patrolsJson ?: collection(emptyList())))
         s.addLayer(
             LineLayer("patrols", SRC_PATROLS).withProperties(
                 PropertyFactory.lineColor(ZONE_COLOR), PropertyFactory.lineWidth(7f), PropertyFactory.lineOpacity(0.38f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
             ),
         )
-        s.addSource(GeoJsonSource(SRC_ZONES, pendingZones ?: collection(emptyList())))
-        s.addSource(GeoJsonSource(SRC_AHEAD, line(emptyList())))
+        s.addSource(GeoJsonSource(SRC_ZONES, zonesJson ?: collection(emptyList())))
+        s.addSource(GeoJsonSource(SRC_AHEAD, aheadJson ?: line(emptyList())))
         s.addLayer(
             LineLayer("zones", SRC_ZONES).withProperties(
                 PropertyFactory.lineColor(ZONE_COLOR), PropertyFactory.lineWidth(4f), PropertyFactory.lineOpacity(0.55f),
                 PropertyFactory.lineDasharray(arrayOf(2f, 1.5f)), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
             ),
         )
-        s.addSource(GeoJsonSource(SRC_RADARS, pendingRadars ?: collection(emptyList())))
+        s.addSource(GeoJsonSource(SRC_RADARS, collection(emptyList())))
         s.addSource(GeoJsonSource(SRC_ME, collection(emptyList())))
         s.addLayer(
             LineLayer("ahead-glow", SRC_AHEAD).withProperties(
@@ -441,23 +513,18 @@ private class MapHolder {
             ),
         )
         val radarColor = Expression.toColor(Expression.get("c"))
+        // Where the radar stands: a soft glow lying on the road, under its pin.
         s.addLayer(
             CircleLayer("radar-halo", SRC_RADARS).withProperties(
-                PropertyFactory.circleColor(radarColor), PropertyFactory.circleOpacity(0.25f),
-                PropertyFactory.circleRadius(Expression.sum(Expression.get("r"), Expression.literal(6))), PropertyFactory.circleBlur(0.6f),
+                PropertyFactory.circleColor(radarColor), PropertyFactory.circleOpacity(0.32f),
+                PropertyFactory.circleRadius(Expression.get("r")), PropertyFactory.circleBlur(0.7f),
+                PropertyFactory.circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_MAP),
             ),
         )
         s.addLayer(
-            CircleLayer("radar", SRC_RADARS).withProperties(
-                PropertyFactory.circleColor("#FFFFFF"), PropertyFactory.circleRadius(Expression.get("r")),
-                PropertyFactory.circleStrokeColor(radarColor), PropertyFactory.circleStrokeWidth(3f),
-            ),
-        )
-        s.addLayer(
-            SymbolLayer("radar-limit", SRC_RADARS).withProperties(
-                PropertyFactory.textField(Expression.get("l")), PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
-                PropertyFactory.textSize(10f), PropertyFactory.textColor("#000000"),
-                PropertyFactory.textAllowOverlap(true), PropertyFactory.textIgnorePlacement(true),
+            SymbolLayer("radar-pin", SRC_RADARS).withProperties(
+                PropertyFactory.iconImage(Expression.get("i")), PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+                PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true),
             ),
         )
         // The beam: where the phone looks, a soft cone lying on the map under the dot.
@@ -494,14 +561,30 @@ private class MapHolder {
             ),
         )
         style = s
-        pendingRadars = null
-        pendingZones = null
-        pendingPatrols = null
+        lastRadars?.let { (radars, active, rules) -> showRadars(radars, active, rules.first, rules.second) }
     }
 
-    /** Darker, calmer roads and black background, so the map melts into the app. */
+    /**
+     * Calmer roads and the app's own background, so the map melts into it: darker on black, or a
+     * soft Apple-like grey with white roads by day.
+     */
     private fun restyle(s: Style) {
-        val colors = mapOf(
+        val colors = if (!dark) {
+            mapOf(
+                "background" to PropertyFactory.backgroundColor("#F2F2F7"),
+                "park" to PropertyFactory.fillColor("#E3EDE0"),
+                "water" to PropertyFactory.fillColor("#BCD3EA"),
+                "landuse_residential" to PropertyFactory.fillColor("#ECECF0"),
+                "building" to PropertyFactory.fillColor("#E2E2E8"),
+                "highway_minor" to PropertyFactory.lineColor("#D7D7DE"),
+                "highway_major_casing" to PropertyFactory.lineColor("#CDCDD5"),
+                "highway_major_inner" to PropertyFactory.lineColor("#FFFFFF"),
+                "highway_major_subtle" to PropertyFactory.lineColor("#DADAE0"),
+                "highway_motorway_casing" to PropertyFactory.lineColor("#C2C2CC"),
+                "highway_motorway_inner" to PropertyFactory.lineColor("#FFFFFF"),
+                "highway_motorway_subtle" to PropertyFactory.lineColor("#D2D2DA"),
+            )
+        } else mapOf(
             "background" to PropertyFactory.backgroundColor("#000000"),
             "water" to PropertyFactory.fillColor("#0B1220"),
             "building" to PropertyFactory.fillColor("#0E0E11"),
@@ -515,7 +598,9 @@ private class MapHolder {
         )
         for ((id, value) in colors) runCatching { s.getLayer(id)?.setProperties(value) }
         for (layer in s.layers) {
-            if (layer.id.startsWith("boundary") || layer.id.startsWith("place_country") || layer.id.startsWith("place_state")) {
+            if (layer.id.startsWith("boundary") || layer.id.startsWith("place_country") || layer.id.startsWith("place_state") ||
+                layer.id.startsWith("label_country") || layer.id.startsWith("label_state")
+            ) {
                 runCatching { layer.setProperties(PropertyFactory.visibility(Property.NONE)) }
             }
         }
@@ -547,6 +632,57 @@ private class MapHolder {
         }
         canvas.drawPath(path, fill)
         canvas.drawPath(path, stroke)
+        return bitmap
+    }
+
+    /**
+     * A radar's pin, standing on the map: a limit sign (white disc, ring in the radar's colour, its
+     * limit inside, or a camera when it has none) on a short pointer down to the road, softly
+     * shadowed; [active] (alerting) a third larger.
+     */
+    private fun radarPin(color: Int, limit: Int?, active: Boolean, density: Float): Bitmap {
+        val k = density * (if (active) 1.3f else 1f)
+        val w = 34 * k
+        val h = 46 * k
+        val bitmap = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val cx = w / 2
+        val r = 13 * k
+        val cy = 3 * k + r
+        val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = 0xFFFFFFFF.toInt()
+            setShadowLayer(3 * k, 0f, 1.2f * k, 0x66000000)
+        }
+        // The pointer, from under the sign down to the road.
+        val pointer = Path().apply {
+            moveTo(cx - r * 0.42f, cy + r * 0.7f)
+            lineTo(cx, h - 2 * k)
+            lineTo(cx + r * 0.42f, cy + r * 0.7f)
+            close()
+        }
+        canvas.drawPath(pointer, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; setShadowLayer(2 * k, 0f, 1f * k, 0x44000000) })
+        canvas.drawCircle(cx, cy, r, shadow)
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = r * 0.24f
+            this.color = color
+        }
+        canvas.drawCircle(cx, cy, r - ring.strokeWidth / 2, ring)
+        if (limit != null) {
+            val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = 0xFF000000.toInt()
+                textAlign = Paint.Align.CENTER
+                textSize = r * (if (limit >= 100) 0.78f else 0.95f)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            }
+            canvas.drawText(limit.toString(), cx, cy - (text.descent() + text.ascent()) / 2, text)
+        } else {
+            // No limit known (red light, level crossing…): a little camera in the radar's colour.
+            val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+            canvas.drawRoundRect(RectF(cx - r * 0.5f, cy - r * 0.3f, cx + r * 0.5f, cy + r * 0.34f), r * 0.12f, r * 0.12f, ink)
+            canvas.drawRect(RectF(cx - r * 0.18f, cy - r * 0.44f, cx + r * 0.18f, cy - r * 0.28f), ink)
+            canvas.drawCircle(cx, cy + r * 0.02f, r * 0.19f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0xFFFFFFFF.toInt() })
+        }
         return bitmap
     }
 
@@ -596,7 +732,11 @@ private class MapHolder {
     private fun log2(x: Double) = ln(x) / ln(2.0)
 
     private companion object {
-        const val STYLE = "https://tiles.openfreemap.org/styles/dark"
+        const val STYLE_DARK = "https://tiles.openfreemap.org/styles/dark"
+        const val STYLE_LIGHT = "https://tiles.openfreemap.org/styles/positron"
+
+        /** Back from a look around: the flight to the car. */
+        const val RETURN_MS = 900L
         const val ACCENT = "#0A84FF"
         const val ZONE_COLOR = "#FF9F0A"
         const val PUCK = "puck"

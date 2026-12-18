@@ -6,11 +6,11 @@ import UIKit
 /**
  * Tilted map at the top of the drive screen (port of DriveMap.kt): arrow for the car on the move, a
  * dot with a beam towards where the phone looks when still (core Puck), road ahead,
- * nearby radars as mini limit signs and control itineraries as an orange dashed line. The camera
+ * nearby radars as pins standing on the road and control itineraries as an orange dashed line. The camera
  * frames the next radar on the road when there is one; dragging or pinching looks around, and the
  * camera comes back on its own 5 s after the gesture ends (momentum included), or at once on a tap.
  * Vector tiles from OpenFreeMap (free, no key), credited on the home screen. Any map failure leaves
- * an empty black box. Callers draw their own shade over it (as Android's `overlay`).
+ * an empty box. Light or dark with the app. Callers draw their own shade over it (as Android's `overlay`).
  */
 struct DriveMap: View {
     let snapshot: Snapshot?
@@ -18,14 +18,17 @@ struct DriveMap: View {
     var zones: [ZoneInfo] = []
     /** Height fraction where the car arrow sits, from the top. */
     var carAt: Double = 0.45
+    /** Width fraction where the car sits, from the left (the phone across: the map's visible part). */
+    var carX: Double = 0.5
     /** Where the phone last was, shown (a pale dot) until the first fix. */
     var lastKnown: GeoPoint? = nil
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         // The signs on the map show the driver's limit: 110 for a 130 radar in the rain, as the alerts say.
         let settings = SettingsStore.shared
-        DriveMapSurface(snapshot: snapshot, lastKnown: lastKnown, radars: radars, zones: zones, patrols: DriveModel.shared.nearbyPatrols, carAt: carAt, rules: LimitRules(raining: settings.raining, probationary: settings.probationary))
-            .background(Color.black)
+        DriveMapSurface(snapshot: snapshot, lastKnown: lastKnown, radars: radars, zones: zones, patrols: DriveModel.shared.nearbyPatrols, carAt: carAt, carX: carX, dark: scheme != .light, rules: LimitRules(raining: settings.raining, probationary: settings.probationary))
+            .background(Zen.background)
     }
 }
 
@@ -37,16 +40,19 @@ private struct DriveMapSurface: UIViewRepresentable {
     let zones: [ZoneInfo]
     let patrols: [RoadLine]
     let carAt: Double
+    let carX: Double
+    let dark: Bool
     let rules: LimitRules
 
     func makeCoordinator() -> DriveMapHolder { DriveMapHolder() }
 
-    func makeUIView(context: Context) -> UIView { context.coordinator.create() }
+    func makeUIView(context: Context) -> UIView { context.coordinator.create(dark: dark) }
 
     func updateUIView(_ uiView: UIView, context: Context) {
         let holder = context.coordinator
         // Before following: the first camera already puts the car at its place.
-        holder.frame(carAt)
+        holder.appearance(dark: dark)
+        holder.frame(carAt, carX)
         if let snapshot {
             holder.show(snapshot)
         } else if let lastKnown {
@@ -78,7 +84,10 @@ private final class DriveMapView: MLNMapView {
 
 /** Owns the map view and its style objects; every call is a no-op for the style until it is loaded. */
 private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecognizerDelegate, CLLocationManagerDelegate {
-    private static let styleURL = "https://tiles.openfreemap.org/styles/dark"
+    private static let styleDark = "https://tiles.openfreemap.org/styles/dark"
+    private static let styleLight = "https://tiles.openfreemap.org/styles/positron"
+    /** Back from a look around: the flight to the car. */
+    private static let returnS: TimeInterval = 0.9
     private static let accent = mapColor(0x0A84FF)
     private static let zoneColor = mapColor(0xFF9F0A)
     private static let puck = "puck"
@@ -102,6 +111,15 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
     private var map: DriveMapView?
     private var style: MLNStyle?
     private var carAt = 0.45
+    private var carX = 0.5
+    private var dark = true
+    /** Radar pins already drawn into the style, by name. */
+    private var pins = Set<String>()
+    /** Coming back on the car after a look around: the camera flies there, frames wait until then. */
+    private var flyingUntil: TimeInterval = 0
+    private var wasFree = false
+    /** Eased with speed: the car lower and the view higher on the open road, to see further ahead. */
+    private var pace = 0.0
     private var zoom: Double?
     private var bearing: Double?
     private var placed = false
@@ -138,10 +156,11 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
 
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    func create() -> UIView {
-        guard let url = URL(string: Self.styleURL) else { return Self.blackBox() }
+    func create(dark: Bool) -> UIView {
+        self.dark = dark
+        guard let url = URL(string: dark ? Self.styleDark : Self.styleLight) else { return Self.blackBox() }
         let map = DriveMapView(frame: .zero, styleURL: url)
-        map.backgroundColor = .black
+        map.backgroundColor = dark ? .black : mapColor(0xF2F2F7)
         map.automaticallyAdjustsContentInset = false
         map.contentInset = .zero
         // Credited on the home screen ("Cartes © OpenFreeMap © OpenStreetMap").
@@ -181,10 +200,21 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
     }
 
     /** Moves the car to another place in the view. */
-    func frame(_ at: Double) {
-        guard at != carAt else { return }
+    func frame(_ at: Double, _ x: Double) {
+        guard at != carAt || x != carX else { return }
         carAt = at
+        carX = x
         tick(force: true)
+    }
+
+    /** Light or dark: the other style, with everything shown on it again once loaded. */
+    func appearance(dark: Bool) {
+        guard dark != self.dark, let map else { return }
+        self.dark = dark
+        style = nil
+        pins.removeAll()
+        map.backgroundColor = dark ? .black : mapColor(0xF2F2F7)
+        if let url = URL(string: dark ? Self.styleDark : Self.styleLight) { map.styleURL = url }
     }
 
     /** A new fix. */
@@ -260,7 +290,7 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         radars = list
         active = ids
         self.rules = rules
-        (style?.source(withIdentifier: Self.srcRadars) as? MLNShapeSource)?.shape = radarShape()
+        (style?.source(withIdentifier: Self.srcRadars) as? MLNShapeSource)?.shape = radarShape(style)
     }
 
     /** Roads the radar cars keep driving at this hour: a soft solid orange under the route. */
@@ -327,19 +357,24 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         guard let pose = glide.at(nowMs: Int64(t * 1000)) else { return }
         let dt = lastTick == 0 ? 0.016 : min(max(t - lastTick, 0.001), 0.2)
         lastTick = t
-        // Heading eased (about 0.25 s): corners of the road ahead turn the view, never snap it.
+        let kmh = Double(last?.speedKmh ?? 0)
+        // Heading eased: a quarter of a second on the road, slower in town where the GPS heading
+        // wanders at low speed (0.7 s at walking pace): the view turns with the road, never jitters.
+        let turn = 0.25 + 0.45 * (1 - min(max((kmh - 15) / 35, 0), 1))
         if let h = pose.headingDeg {
             if let b = bearing {
                 var d = h - b
                 if d > 180 { d -= 360 }
                 if d < -180 { d += 360 }
-                bearing = (b + d * (1 - exp(-dt / 0.25))).truncatingRemainder(dividingBy: 360)
+                bearing = (b + d * (1 - exp(-dt / turn))).truncatingRemainder(dividingBy: 360)
                 if bearing! < 0 { bearing! += 360 }
             } else {
                 bearing = h
             }
         }
         let heading = bearing ?? 0
+        // Pace, 0 in town to 1 on the motorway, eased over two seconds.
+        pace += (min(max((kmh - 40) / 80, 0), 1) - pace) * (1 - exp(-dt / 2))
         // Arrow and dot melt into each other (a quarter of a second); the beam shows only with a
         // fresh compass reading.
         let ease = 1 - exp(-dt / 0.25)
@@ -358,24 +393,41 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
             "b": beamNow ?? 0,
             "bo": beamShown * (provisional ? 0.6 : 1),
         ])
-        guard let map, map.bounds.width > 0, map.bounds.height > 0, now >= freeUntil, let target = zoomTarget else { return }
+        guard let map, map.bounds.width > 0, map.bounds.height > 0 else { return }
+        if t < freeUntil {
+            wasFree = true
+            return
+        }
+        guard let target = zoomTarget else { return }
         // Zoom eased over about a second, as the old per-fix animation did.
         let z = zoom.map { $0 + (target - $0) * (1 - exp(-dt / 0.9)) } ?? target
         zoom = z
-        // Zoomed out for a far radar: look more from above.
-        let tilt = 42 - (min(max(speedZoomNow - z, 0), 2) / 2) * 12
+        // Faster, the view rises (38° in town, 48° on the motorway) and the car sits a little lower,
+        // to see further down the road; zoomed out for a far radar, it looks more from above.
+        let tilt = 38 + 10 * pace - (min(max(speedZoomNow - z, 0), 2) / 2) * 12
+        let at = min(carAt + 0.05 * pace, 0.9)
         let height = Double(map.bounds.height)
-        // Padding at the bottom lifts the car above the middle, at the top lowers it below.
+        let width = Double(map.bounds.width)
+        // Padding at the bottom lifts the car above the middle, at the top lowers it below; on the
+        // left it moves the car right, on the right left.
         let padding = UIEdgeInsets(
-            top: CGFloat(height * max(0, 2 * carAt - 1)),
-            left: 0,
-            bottom: CGFloat(height * max(0, 1 - 2 * carAt)),
-            right: 0
+            top: CGFloat(height * max(0, 2 * at - 1)),
+            left: CGFloat(width * max(0, 2 * carX - 1)),
+            bottom: CGFloat(height * max(0, 1 - 2 * at)),
+            right: CGFloat(width * max(0, 1 - 2 * carX))
         )
         // The same size MapLibre converts the altitude back with.
         let altitude = MLNAltitudeForZoomLevel(z, CGFloat(tilt), pose.position.lat, map.frame.size)
         let camera = MLNMapCamera(lookingAtCenter: pose.position.coordinate, altitude: altitude, pitch: CGFloat(tilt), heading: heading)
         placed = true
+        // Back from a look around: the camera flies to the car in a second instead of jumping there.
+        if wasFree {
+            wasFree = false
+            flyingUntil = t + Self.returnS
+            map.setCamera(camera, withDuration: Self.returnS, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut), edgePadding: padding, completionHandler: nil)
+            return
+        }
+        guard t >= flyingUntil else { return }
         map.setCamera(camera, withDuration: 0, animationTimingFunction: nil, edgePadding: padding, completionHandler: nil)
     }
 
@@ -417,6 +469,7 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
 
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
         guard style.source(withIdentifier: Self.srcMe) == nil else { return }
+        pins.removeAll()
         setUp(style)
         self.style = style
         if let last { follow(last) }
@@ -455,7 +508,7 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         zoneLine.lineJoin = NSExpression(forConstantValue: "round")
         s.addLayer(zoneLine)
 
-        let radarsSource = MLNShapeSource(identifier: Self.srcRadars, shape: radarShape(), options: nil)
+        let radarsSource = MLNShapeSource(identifier: Self.srcRadars, shape: radarShape(s), options: nil)
         let meSource = MLNShapeSource(identifier: Self.srcMe, shape: Self.empty(), options: nil)
         s.addSource(radarsSource)
         s.addSource(meSource)
@@ -477,29 +530,22 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         ahead.lineJoin = NSExpression(forConstantValue: "round")
         s.addLayer(ahead)
 
+        // Where the radar stands: a soft glow lying on the road, under its pin.
         let radarColor = NSExpression(mglJSONObject: ["to-color", ["get", "c"]] as [Any])
         let halo = MLNCircleStyleLayer(identifier: "radar-halo", source: radarsSource)
         halo.circleColor = radarColor
-        halo.circleOpacity = NSExpression(forConstantValue: 0.25)
-        halo.circleRadius = NSExpression(mglJSONObject: ["+", ["get", "r"], 6] as [Any])
-        halo.circleBlur = NSExpression(forConstantValue: 0.6)
+        halo.circleOpacity = NSExpression(forConstantValue: 0.32)
+        halo.circleRadius = NSExpression(mglJSONObject: ["get", "r"] as [Any])
+        halo.circleBlur = NSExpression(forConstantValue: 0.7)
+        halo.circlePitchAlignment = NSExpression(forConstantValue: "map")
         s.addLayer(halo)
 
-        let disc = MLNCircleStyleLayer(identifier: "radar", source: radarsSource)
-        disc.circleColor = NSExpression(forConstantValue: UIColor.white)
-        disc.circleRadius = NSExpression(mglJSONObject: ["get", "r"] as [Any])
-        disc.circleStrokeColor = radarColor
-        disc.circleStrokeWidth = NSExpression(forConstantValue: 3)
-        s.addLayer(disc)
-
-        let limit = MLNSymbolStyleLayer(identifier: "radar-limit", source: radarsSource)
-        limit.text = NSExpression(mglJSONObject: ["get", "l"] as [Any])
-        limit.textFontNames = NSExpression(forConstantValue: ["Noto Sans Bold"])
-        limit.textFontSize = NSExpression(forConstantValue: 10)
-        limit.textColor = NSExpression(forConstantValue: UIColor.black)
-        limit.textAllowsOverlap = NSExpression(forConstantValue: true)
-        limit.textIgnoresPlacement = NSExpression(forConstantValue: true)
-        s.addLayer(limit)
+        let pin = MLNSymbolStyleLayer(identifier: "radar-pin", source: radarsSource)
+        pin.iconImageName = NSExpression(mglJSONObject: ["get", "i"] as [Any])
+        pin.iconAnchor = NSExpression(forConstantValue: "bottom")
+        pin.iconAllowsOverlap = NSExpression(forConstantValue: true)
+        pin.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+        s.addLayer(pin)
 
         // The beam: where the phone looks, a soft cone lying on the map under the dot.
         let beam = MLNSymbolStyleLayer(identifier: "me-beam", source: meSource)
@@ -540,9 +586,26 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         s.addLayer(me)
     }
 
-    /** Darker, calmer roads and a black background, so the map melts into the app. */
+    /**
+     * Calmer roads and the app's own background, so the map melts into it: darker on black, or a
+     * soft Apple-like grey with white roads by day.
+     */
     private func restyle(_ s: MLNStyle) {
-        let colors: [(String, UInt32)] = [
+        let light: [(String, UInt32)] = [
+            ("background", 0xF2F2F7),
+            ("park", 0xE3EDE0),
+            ("water", 0xBCD3EA),
+            ("landuse_residential", 0xECECF0),
+            ("building", 0xE2E2E8),
+            ("highway_minor", 0xD7D7DE),
+            ("highway_major_casing", 0xCDCDD5),
+            ("highway_major_inner", 0xFFFFFF),
+            ("highway_major_subtle", 0xDADAE0),
+            ("highway_motorway_casing", 0xC2C2CC),
+            ("highway_motorway_inner", 0xFFFFFF),
+            ("highway_motorway_subtle", 0xD2D2DA),
+        ]
+        let night: [(String, UInt32)] = [
             ("background", 0x000000),
             ("water", 0x0B1220),
             ("building", 0x0E0E11),
@@ -554,7 +617,7 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
             ("highway_motorway_inner", 0x45454F),
             ("highway_motorway_subtle", 0x45454F),
         ]
-        for (id, rgb) in colors {
+        for (id, rgb) in dark ? night : light {
             guard let found = s.layer(withIdentifier: id) else { continue }
             let color = NSExpression(forConstantValue: mapColor(rgb))
             switch found {
@@ -566,7 +629,8 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         }
         for layer in s.layers {
             let id = layer.identifier
-            if id.hasPrefix("boundary") || id.hasPrefix("place_country") || id.hasPrefix("place_state") {
+            if id.hasPrefix("boundary") || id.hasPrefix("place_country") || id.hasPrefix("place_state") ||
+                id.hasPrefix("label_country") || id.hasPrefix("label_state") {
                 layer.isVisible = false
             }
         }
@@ -574,13 +638,20 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
 
     // MARK: Shapes
 
-    private func radarShape() -> MLNShape {
-        let features: [MLNShape & MLNFeature] = radars.map { r in
-            Self.point(r.position, [
-                "c": radarColorHex(r.kind),
-                "l": rules.limit(r).map(String.init) ?? "",
-                "r": active.contains(r.id) ? 12 : 9,
-            ])
+    /** The radars as pins standing on the map (the one alerting larger and in front), a glow on the ground under each. */
+    private func radarShape(_ s: MLNStyle?) -> MLNShape {
+        // The alerting one last: drawn over the others.
+        let ordered = radars.filter { !active.contains($0.id) } + radars.filter { active.contains($0.id) }
+        let features: [MLNShape & MLNFeature] = ordered.map { r in
+            let limit = rules.limit(r)
+            let on = active.contains(r.id)
+            let hex = radarColorHex(r.kind)
+            let name = "pin-\(hex.dropFirst())-\(limit.map(String.init) ?? "x")-\(on ? 1 : 0)"
+            if let s, !pins.contains(name) {
+                s.setImage(Self.radarPin(color: mapColor(radarRGB(r.kind)), limit: limit, active: on), forName: name)
+                pins.insert(name)
+            }
+            return Self.point(r.position, ["c": hex, "i": name, "r": on ? 14 : 9])
         }
         return MLNShapeCollectionFeature(shapes: features)
     }
@@ -643,6 +714,57 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
 }
 
 extension DriveMapHolder {
+    /**
+     * A radar's pin, standing on the map: a limit sign (white disc, ring in the radar's colour, its
+     * limit inside, or a camera when it has none) on a short pointer down to the road, softly
+     * shadowed; [active] (alerting) a third larger.
+     */
+    fileprivate static func radarPin(color: UIColor, limit: Int?, active: Bool) -> UIImage {
+        let k: CGFloat = active ? 1.3 : 1
+        let w = 34 * k
+        let h = 46 * k
+        return UIGraphicsImageRenderer(size: CGSize(width: w, height: h)).image { context in
+            let cg = context.cgContext
+            let cx = w / 2
+            let r = 13 * k
+            let cy = 3 * k + r
+            // The pointer, from under the sign down to the road.
+            let pointer = UIBezierPath()
+            pointer.move(to: CGPoint(x: cx - r * 0.42, y: cy + r * 0.7))
+            pointer.addLine(to: CGPoint(x: cx, y: h - 2 * k))
+            pointer.addLine(to: CGPoint(x: cx + r * 0.42, y: cy + r * 0.7))
+            pointer.close()
+            cg.saveGState()
+            cg.setShadow(offset: CGSize(width: 0, height: k), blur: 2 * k, color: UIColor.black.withAlphaComponent(0.27).cgColor)
+            color.setFill()
+            pointer.fill()
+            cg.restoreGState()
+            cg.saveGState()
+            cg.setShadow(offset: CGSize(width: 0, height: 1.2 * k), blur: 3 * k, color: UIColor.black.withAlphaComponent(0.4).cgColor)
+            UIColor.white.setFill()
+            cg.fillEllipse(in: CGRect(x: cx - r, y: cy - r, width: 2 * r, height: 2 * r))
+            cg.restoreGState()
+            let ring = r * 0.24
+            color.setStroke()
+            cg.setLineWidth(ring)
+            cg.strokeEllipse(in: CGRect(x: cx - r + ring / 2, y: cy - r + ring / 2, width: 2 * r - ring, height: 2 * r - ring))
+            if let limit {
+                let text = "\(limit)" as NSString
+                let font = UIFont.systemFont(ofSize: r * (limit >= 100 ? 0.78 : 0.95), weight: .bold)
+                let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.black]
+                let size = text.size(withAttributes: attributes)
+                text.draw(at: CGPoint(x: cx - size.width / 2, y: cy - size.height / 2), withAttributes: attributes)
+            } else {
+                // No limit known (red light, level crossing…): a little camera in the radar's colour.
+                color.setFill()
+                UIBezierPath(roundedRect: CGRect(x: cx - r * 0.5, y: cy - r * 0.3, width: r, height: r * 0.64), cornerRadius: r * 0.12).fill()
+                UIBezierPath(rect: CGRect(x: cx - r * 0.18, y: cy - r * 0.44, width: r * 0.36, height: r * 0.16)).fill()
+                UIColor.white.setFill()
+                cg.fillEllipse(in: CGRect(x: cx - r * 0.19, y: cy + r * 0.02 - r * 0.19, width: r * 0.38, height: r * 0.38))
+            }
+        }
+    }
+
     /** The still position: a blue dot in a white ring, softly shadowed. */
     fileprivate static func dotImage() -> UIImage {
         let side: CGFloat = 26
@@ -683,10 +805,14 @@ extension DriveMapHolder {
 
 /** 0xRRGGBB as an opaque colour, for the style. */
 private func mapColor(_ rgb: UInt32) -> UIColor {
+    mapColor(rgb, alpha: 1)
+}
+
+private func mapColor(_ rgb: UInt32, alpha: CGFloat) -> UIColor {
     UIColor(
         red: CGFloat((rgb >> 16) & 0xFF) / 255,
         green: CGFloat((rgb >> 8) & 0xFF) / 255,
         blue: CGFloat(rgb & 0xFF) / 255,
-        alpha: 1
+        alpha: alpha
     )
 }

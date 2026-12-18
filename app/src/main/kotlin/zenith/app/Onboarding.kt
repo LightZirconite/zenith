@@ -205,10 +205,8 @@ data class Permissions(
     }
 }
 
-private val Surface = Color(0xD916161A)
 private val Green = Color(0xFF30D158)
 private val Accent = Color(0xFF0A84FF)
-private val Dim = Color(0xFF8E8E93)
 
 /**
  * Every permission Zenith needs, each with the reason in plain words, so none of Android's prompts
@@ -271,7 +269,7 @@ fun Onboarding(
                     "Android va afficher ses propres fenêtres : voici pourquoi chacune est là. Certaines sont peut-être déjà " +
                     "cochées : ton appareil les donne d'office (ou n'a pas l'écran pour les régler)."
             },
-            color = Dim,
+            color = zen.dim,
             fontSize = 16.sp,
             modifier = Modifier.cascade(order++),
         )
@@ -392,9 +390,9 @@ private fun Progress(done: Int, total: Int, modifier: Modifier = Modifier) {
     val k by animateFloatAsState(done / total.toFloat(), spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessLow), label = "progress")
     val color by animateColorAsState(if (done == total) Green else Accent, tween(600), label = "progressColor")
     Column(modifier) {
-        Text("$done sur $total", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text("$done sur $total", color = zen.text.copy(alpha = 0.6f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.1f))) {
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(zen.text.copy(alpha = 0.1f))) {
             Box(
                 Modifier.fillMaxHeight().fillMaxWidth(k.coerceIn(0f, 1f)).clip(RoundedCornerShape(50))
                     .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.6f), color))),
@@ -427,10 +425,10 @@ private fun GoButton(missing: Int, onClick: () -> Unit) {
                 shape = RoundedCornerShape(18.dp),
                 sound = if (ready) UiSound.Kind.SUCCESS else UiSound.Kind.OPEN,
                 lift = 1.04f,
-                glow = PressShade,
+                glow = if (zen.dark) PressShade else PressLight,
                 onClick = onClick,
             )
-            .clip(RoundedCornerShape(18.dp)).background(Color.White).padding(vertical = 18.dp),
+            .clip(RoundedCornerShape(18.dp)).background(zen.prominent).padding(vertical = 18.dp),
     ) {
         AnimatedContent(
             missing,
@@ -446,7 +444,7 @@ private fun GoButton(missing: Int, onClick: () -> Unit) {
                     1 -> "Continuer · dernière autorisation"
                     else -> "Continuer · encore $left"
                 },
-                color = Color.Black,
+                color = zen.onProminent,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
@@ -482,15 +480,15 @@ private fun Step(
     Row(
         modifier.fillMaxWidth().padding(bottom = 12.dp)
             .tap(enabled = !granted, shape = RoundedCornerShape(22.dp), sound = UiSound.Kind.OPEN, lift = 0.98f, onClick = onClick)
-            .glass(RoundedCornerShape(22.dp), Surface)
+            .glass(RoundedCornerShape(22.dp), zen.group)
             .drawBehind { drawRect(Brush.horizontalGradient(listOf(Color.Transparent, edge), startX = size.width * 0.5f)) }
             .padding(18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = zen.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
-            Text(text, color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp)
+            Text(text, color = zen.text.copy(alpha = 0.75f), fontSize = 14.sp)
             alternative?.let { (label, act) ->
                 Text(
                     label,
@@ -546,7 +544,7 @@ private fun InviteButton(label: String, fill: Color?, textColor: Color, sound: U
     val shape = RoundedCornerShape(18.dp)
     Box(
         Modifier.fillMaxWidth().padding(top = 10.dp)
-            .tap(shape = shape, sound = sound, lift = 1.04f, glow = if (fill != null) PressShade else PressLight, onClick = onClick)
+            .tap(shape = shape, sound = sound, lift = 1.04f, glow = if (fill == null) zen.press else if (fill == zen.prominent && !zen.dark) PressLight else PressShade, onClick = onClick)
             .then(if (fill != null) Modifier.clip(shape).background(fill) else Modifier.glass(shape))
             .padding(vertical = 15.dp),
         contentAlignment = Alignment.Center,
@@ -578,7 +576,7 @@ fun UpdateBlockedWindow(visible: Boolean, version: String, onSettings: () -> Uni
             exit = slideOutVertically(tween(300)) { it / 3 } + scaleOut(tween(300), targetScale = 0.95f) + fadeOut(tween(250)),
         ) {
             Column(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), Surface).sheen()
+                Modifier.widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), zen.group).sheen()
                     .verticalScroll(rememberScrollState()).padding(20.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -586,13 +584,13 @@ fun UpdateBlockedWindow(visible: Boolean, version: String, onSettings: () -> Uni
                         Text("!", color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.width(12.dp))
-                    Text("Mise à jour bloquée", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text("Mise à jour bloquée", color = zen.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
                     "La version $version est prête, mais le téléphone a refusé de l'installer. Sur Samsung, c'est le " +
                         "« Blocage automatique » : il bloque les applis venues d'ailleurs que les stores.",
-                    color = Color.White.copy(alpha = 0.8f),
+                    color = zen.text.copy(alpha = 0.8f),
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
                 )
@@ -600,7 +598,7 @@ fun UpdateBlockedWindow(visible: Boolean, version: String, onSettings: () -> Uni
                 Text(
                     "Touche « Ouvrir le Blocage automatique » (sinon : Paramètres › Sécurité et confidentialité › " +
                         "Blocage automatique), désactive-le avec ton code, reviens ici et touche Réessayer.",
-                    color = Color.White.copy(alpha = 0.8f),
+                    color = zen.text.copy(alpha = 0.8f),
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
                 )
@@ -608,15 +606,15 @@ fun UpdateBlockedWindow(visible: Boolean, version: String, onSettings: () -> Uni
                 Text(
                     "Pour ne plus jamais avoir à le refaire : sur le même écran, coupe aussi l'option qui le réactive " +
                         "tout seul au bout de 30 minutes. Les mises à jour de Zenith s'installeront ensuite toutes seules.",
-                    color = Color.White,
+                    color = zen.text,
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(8.dp))
-                InviteButton("Ouvrir le Blocage automatique", Color.White, Color.Black, UiSound.Kind.OPEN, onSettings)
+                InviteButton("Ouvrir le Blocage automatique", zen.prominent, zen.onProminent, UiSound.Kind.OPEN, onSettings)
                 InviteButton("Réessayer", Color(0xFF30D158), Color.Black, UiSound.Kind.SUCCESS, onRetry)
-                InviteButton("Plus tard", null, Color.White.copy(alpha = 0.85f), UiSound.Kind.CLOSE, onLater)
+                InviteButton("Plus tard", null, zen.text.copy(alpha = 0.85f), UiSound.Kind.CLOSE, onLater)
             }
         }
     }
@@ -649,7 +647,7 @@ fun WhatsNewWindow(state: WhatsNewState, visible: Boolean, onClose: () -> Unit) 
             exit = slideOutVertically(tween(300)) { it / 3 } + scaleOut(tween(300), targetScale = 0.95f) + fadeOut(tween(250)),
         ) {
             Column(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), Surface).sheen()
+                Modifier.widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), zen.group).sheen()
                     .verticalScroll(rememberScrollState()).padding(20.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -658,35 +656,35 @@ fun WhatsNewWindow(state: WhatsNewState, visible: Boolean, onClose: () -> Unit) 
                     }
                     Spacer(Modifier.width(12.dp))
                     Column {
-                        Text("Nouveautés", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("Nouveautés", color = zen.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         (shown as? WhatsNewState.Shown)?.let {
-                            Text("Version ${it.version}", color = Dim, fontSize = 13.sp)
+                            Text("Version ${it.version}", color = zen.dim, fontSize = 13.sp)
                         }
                     }
                 }
                 when (val s = shown) {
                     is WhatsNewState.Shown -> s.sections.forEach { section ->
                         Spacer(Modifier.height(14.dp))
-                        Text(section.title.uppercase(), color = Dim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
+                        Text(section.title.uppercase(), color = zen.dim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
                         section.items.forEach { item ->
                             Row(Modifier.padding(top = 7.dp)) {
                                 Text("•", color = Color(0xFF0A84FF), fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                 Spacer(Modifier.width(9.dp))
-                                Text(item, color = Color.White.copy(alpha = 0.88f), fontSize = 15.sp, lineHeight = 20.sp)
+                                Text(item, color = zen.text.copy(alpha = 0.88f), fontSize = 15.sp, lineHeight = 20.sp)
                             }
                         }
                     }
                     is WhatsNewState.Failed -> {
                         Spacer(Modifier.height(12.dp))
-                        Text(s.message, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp, lineHeight = 20.sp)
+                        Text(s.message, color = zen.text.copy(alpha = 0.8f), fontSize = 15.sp, lineHeight = 20.sp)
                     }
                     else -> {
                         Spacer(Modifier.height(12.dp))
-                        Text("Lecture des nouveautés…", color = Dim, fontSize = 15.sp)
+                        Text("Lecture des nouveautés…", color = zen.dim, fontSize = 15.sp)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                InviteButton("Super", Color.White, Color.Black, UiSound.Kind.CLOSE, onClose)
+                InviteButton("Super", zen.prominent, zen.onProminent, UiSound.Kind.CLOSE, onClose)
             }
         }
     }

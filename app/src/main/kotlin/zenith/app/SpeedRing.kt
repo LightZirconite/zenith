@@ -52,7 +52,8 @@ fun SpeedRing(
     val tick by animateFloatAsState(tickAt ?: 0f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessVeryLow), label = "ringTick")
     val tickAlpha by animateFloatAsState(if (tickAt == null) 0f else 1f, tween(400), label = "ringTickAlpha")
     val over = speedKmh != null && limitKmh != null && speedKmh > limitKmh
-    val tickColor by animateColorAsState(if (over) Color.White else RingRed, label = "ringTickColor")
+    val tickColor by animateColorAsState(if (over) zen.text else RingRed, label = "ringTickColor")
+    val track = zen.text.copy(alpha = 0.10f)
     Box(Modifier.width(size).height(size * (268f / 260f))) {
         Canvas(Modifier.width(size).height(size)) {
             val k = this.size.width / 260f
@@ -61,7 +62,7 @@ fun SpeedRing(
             val stroke = Stroke(6f * k, cap = StrokeCap.Round)
             val topLeft = Offset(c.x - r, c.y - r)
             val box = Size(r * 2, r * 2)
-            drawArc(Color.White.copy(alpha = 0.10f), Gauge.START_DEG, Gauge.SWEEP_DEG, false, topLeft, box, style = stroke)
+            drawArc(track, Gauge.START_DEG, Gauge.SWEEP_DEG, false, topLeft, box, style = stroke)
             if (fill > 0.002f) drawArc(color, Gauge.START_DEG, Gauge.SWEEP_DEG * fill, false, topLeft, box, style = stroke)
             if (tickAlpha > 0f) {
                 val a = Math.toRadians((Gauge.START_DEG + Gauge.SWEEP_DEG * tick).toDouble())
