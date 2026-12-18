@@ -12,6 +12,7 @@
 Usage:
   build_radars.py osm <france.osm.pbf> <osm_radars.json>     weekly, from the OSM extract
   build_radars.py merge <osm_radars.json> <lufop.json|-> <radars.json> [official.json] [--france manifest.json --abroad radars_abroad.json]
+      [--osm-abroad osm_abroad.json]   the same "osm" step run on the neighbouring countries' extracts (data.yml, monthly)
   build_radars.py check <previous radars.json|-> <radars.json> [--france manifest.json] [--abroad radars_abroad.json --previous-abroad previous.json]
       fails if more than 10 % of radars (or of radars with a limit) vanished, 20 % of a kind, of the itineraries or abroad
 
@@ -24,7 +25,8 @@ Which way a radar measures: "dir" is the traffic's heading when it is sure (an O
 relation, or a camera's look confirmed or turned round by the official "from A to B"), "toward" the
 rough heading of that official text alone, "axis" the line an OSM camera looks along when nothing
 says which way the traffic goes (OSM maps where the camera looks: a camera that flashes faces looks
-against the traffic).
+against the traffic). A turret radar (and its urban version) can measure both ways of its road
+whatever the official text names: it never gets "dir" nor "toward", only the "axis" of its camera.
 
 official.json caches the last good copy of both official sources: when one is down, the merge uses
 its cached copy instead of losing it (the file is rewritten with whatever was fetched fresh). A source
@@ -54,6 +56,10 @@ OFFICIAL_TYPES = {
     "ETF": "FIXED", "ETT": "FIXED", "ETU": "FIXED", "ETD": "DISCRIMINANT",
     "ETFR": "RED_LIGHT", "ETPN": "LEVEL_CROSSING", "ETVM": "SECTION_END",
 }
+# Turret radars (ETT) and their urban version (ETU) measure approaching and receding traffic, on both
+# sides of the road where it allows it; the official text still names one way. In doubt, both ways
+# alert (the author's rule): see directions().
+BOTH_WAYS_CODES = ("ETT", "ETU")
 SR_TYPES = {
     "fixes": "FIXED", "urbain": "FIXED", "discriminants": "DISCRIMINANT", "feux": "RED_LIGHT",
     "niveaux": "LEVEL_CROSSING", "troncons": "SECTION_END",
@@ -239,7 +245,10 @@ def official():
             pos = (float(lat), float(lon))
         except ValueError:
             continue
-        out.append({"id": f"fr-{rid}", "pos": pos, "type": OFFICIAL_TYPES.get(kind, "FIXED"), "limit": limit_kmh(vma), "src": ["gouv"]})
+        radar = {"id": f"fr-{rid}", "pos": pos, "type": OFFICIAL_TYPES.get(kind, "FIXED"), "limit": limit_kmh(vma), "src": ["gouv"]}
+        if kind in BOTH_WAYS_CODES:
+            radar["both"] = True
+        out.append(radar)
     return out, latest["url"]
 
 
@@ -789,10 +798,19 @@ def directions(radars):
     - no camera direction: the text alone ("toward");
     - no text: a relation's direction is the traffic's already; a camera's look is kept as a line
       without a way ("axis": both ways of the roads along it are alerted, never a crossing road).
-    A relation the text contradicts keeps no direction at all (both ways alerted)."""
+    A relation the text contradicts keeps no direction at all (both ways alerted). A turret radar
+    ("both", from the official list's type) measures both ways whatever the text says: the line of
+    its camera at most."""
     tally = Counter()
     for r in radars:
         d, said, sure = r.get("dir"), r.get("said"), r.get("dir_sure")
+        if r.get("both") and r["type"] in ("FIXED", "DISCRIMINANT"):
+            # A turret: the line of its camera when one is mapped, never a single way.
+            r["dir"] = None
+            if d is not None:
+                r["axis"] = round(d % 180, 1)
+            tally["radar tourelle ou urbain : les deux sens"] += 1
+            continue
         if d is None:
             if said is not None:
                 r["toward"] = said
@@ -994,6 +1012,7 @@ def main():
     france_path = flag(args, "--france")
     abroad_out = flag(args, "--abroad")
     previous_abroad = flag(args, "--previous-abroad")
+    osm_abroad = flag(args, "--osm-abroad")
     tiles = france_tiles(france_path) if france_path else None
     if france_path and tiles is None:
         # Without it, radars.json would take all of Europe, and the check would compare everything.
@@ -1004,7 +1023,8 @@ def main():
         elements, places = osm_elements(sys.argv[2])
         items, sections = osm_items(elements)
         with open(sys.argv[3], "w", encoding="utf-8") as f:
-            json.dump({"items": items, "sections": sections, "places": places}, f, separators=(",", ":"), ensure_ascii=False)
+            json.dump({"generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                       "items": items, "sections": sections, "places": places}, f, separators=(",", ":"), ensure_ascii=False)
         print(f"OSM : {len(items)} radars ({sum(1 for i in items if i.get('sure'))} avec le sens des voitures, "
               f"{sum(1 for i in items if i['dir'] is not None and not i.get('sure'))} avec le regard de la caméra), "
               f"{len(sections)} tronçons, {len(places)} villes et villages")
@@ -1012,6 +1032,15 @@ def main():
         osm = json.load(open(sys.argv[2]))
         items = [{**i, "pos": tuple(i["pos"]), "limit": limit_kmh(i["limit"])} for i in osm["items"]]
         sections = [{**x, "from": tuple(x["from"]), "to": tuple(x["to"])} for x in osm["sections"]]
+        if osm_abroad and os.path.exists(osm_abroad):
+            # The neighbours' cameras, same step on their extracts; a border camera is in both.
+            more = json.load(open(osm_abroad))
+            known = {i["id"] for i in items if "id" in i}
+            added = [{**i, "pos": tuple(i["pos"]), "limit": limit_kmh(i["limit"])} for i in more["items"] if i.get("id") not in known]
+            known = {x["id"] for x in sections if "id" in x}
+            sections += [{**x, "from": tuple(x["from"]), "to": tuple(x["to"])} for x in more["sections"] if x.get("id") not in known]
+            items += added
+            print(f"OSM des pays voisins ({more.get('generated', '?')}) : {len(added)} radars de plus")
         gouv, gouv_url, sr, zones = official_sources(sys.argv[5] if len(sys.argv) > 5 else None)
         if "places" not in osm:
             print("::warning::osm_radars.json d'avant le répertoire des villes : sens des radars laissés tels quels jusqu'au prochain data.yml")

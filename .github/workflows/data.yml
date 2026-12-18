@@ -1,7 +1,7 @@
 name: data
 
 # Weekly: rebuilds the speed-limit road tiles and the OSM radar extract from the France OSM
-# extract, then radars.json. Everything is an asset of the "data" release (never marked latest,
+# extract, then radars.json; monthly, the neighbouring countries' OSM cameras (job "abroad"). Everything is an asset of the "data" release (never marked latest,
 # so the APK link keeps pointing to the app release). radars.yml refreshes radars.json daily.
 # Built-up areas (landuse) are kept in the extract: roads without a limit get 50 / 80 from them
 # where it is clear (see build_roads.py), and the log checks that rule against the tagged roads.
@@ -54,9 +54,36 @@ jobs:
       - name: OSM radars
         run: python pipeline/build_radars.py osm drive.osm.pbf out/osm_radars.json
 
+      # Where and when the private radar cars keep driving (build_patrols.py), from the official
+      # measurements: hundreds of megabytes, read again only when the dataset changes. Best
+      # effort: nothing here may cost the week's tiles. On any failure the previous result is
+      # kept; without one, the tiles are written without their "patrols" lists.
+      - name: Radar cars
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=()
+          assets=$(scripts/release_assets.sh data) || assets=""
+          if grep -qx patrols.json.gz <<< "$assets"; then
+            if gh release download data -p patrols.json.gz -O out/patrols_previous.json.gz; then
+              previous=(--previous out/patrols_previous.json.gz)
+            fi
+          fi
+          if ! timeout 60m python pipeline/build_patrols.py fetch out/patrols.json.gz "${previous[@]}"; then
+            rm -f out/patrols.json.gz
+            if [ ${#previous[@]} -gt 0 ]; then
+              echo "::warning::Voitures radar : fichiers officiels illisibles ou injoignables, le résultat précédent est gardé."
+              cp out/patrols_previous.json.gz out/patrols.json.gz
+            else
+              echo "::warning::Voitures radar : fichiers officiels illisibles ou injoignables, tuiles écrites sans leurs routes."
+            fi
+          fi
+
       - name: Road tiles
         run: |
-          python pipeline/build_roads.py drive.osm.pbf out/tiles
+          patrols=()
+          if [ -s out/patrols.json.gz ]; then patrols=(--patrols out/patrols.json.gz); fi
+          python pipeline/build_roads.py drive.osm.pbf out/tiles "${patrols[@]}"
           python - <<'PY'
           import json, os, datetime
           tiles = sorted(os.listdir("out/tiles"))
@@ -84,6 +111,78 @@ jobs:
           gh release upload data out/osm_radars.json --clobber
           ls out/tiles/*.json.gz | xargs -n 50 gh release upload data --clobber
           gh release upload data out/manifest.json --clobber
+          if [ -s out/patrols.json.gz ]; then gh release upload data out/patrols.json.gz --clobber; fi
+
+  # The neighbouring countries' speed cameras, from their OSM extracts: once a month (their
+  # extracts weigh twice France's), on its own so that nothing here can cost the week's tiles or
+  # radars. All the countries or nothing: a file missing one country would make the next merge lose
+  # its radars, and the publication check would then refuse everything, France included. The radars
+  # chain merges the new file at its next pass.
+  abroad:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    concurrency:
+      group: data-abroad
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      COUNTRIES: belgium luxembourg netherlands germany switzerland austria italy monaco spain andorra portugal
+    steps:
+      - name: Main only
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::data ne tourne que sur main (lancé sur $GITHUB_REF_NAME) : rien n'est publié."
+          exit 1
+      - uses: actions/checkout@v7
+      - name: Due
+        id: due
+        run: |
+          mkdir -p out
+          assets=$(scripts/release_assets.sh data)
+          if grep -qx osm_abroad.json <<< "$assets"; then
+            gh release download data -p osm_abroad.json -O out/previous.json
+            age=$(python3 -c 'import json, datetime as d; g = json.load(open("out/previous.json")).get("generated"); print((d.datetime.now(d.timezone.utc) - d.datetime.fromisoformat(g)).days if g else 999)')
+          else
+            age=999
+          fi
+          echo "Radars des pays voisins : $age jour(s)."
+          if [ "$age" -ge 28 ]; then echo "run=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-python@v7
+        if: steps.due.outputs.run == 'true'
+        with:
+          python-version: "3.13"
+      - name: Tools
+        if: steps.due.outputs.run == 'true'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
+          pip install -q -r pipeline/requirements.txt
+      - name: Extracts
+        if: steps.due.outputs.run == 'true'
+        run: |
+          for country in $COUNTRIES; do
+            curl -sSL --fail --retry 8 --retry-delay 90 --retry-all-errors --connect-timeout 30 -o country.osm.pbf "https://download.geofabrik.de/europe/$country-latest.osm.pbf"
+            # Cameras and enforcement relations, with the nodes and ways they refer to.
+            osmium tags-filter country.osm.pbf n/highway=speed_camera r/type=enforcement -o "cameras-$country.osm.pbf"
+            rm country.osm.pbf
+            ls -la "cameras-$country.osm.pbf"
+          done
+          osmium merge cameras-*.osm.pbf -o abroad.osm.pbf
+      - name: OSM radars
+        if: steps.due.outputs.run == 'true'
+        run: python pipeline/build_radars.py osm abroad.osm.pbf out/osm_abroad.json
+      - name: Publish
+        if: steps.due.outputs.run == 'true'
+        run: |
+          # Never a file much smaller than the one it replaces (an extract cut short, a tag filter gone wrong).
+          python3 - <<'PY'
+          import json, os, sys
+          new = len(json.load(open("out/osm_abroad.json"))["items"])
+          old = len(json.load(open("out/previous.json"))["items"]) if os.path.exists("out/previous.json") else 0
+          print(f"Radars OSM des pays voisins : {old} → {new}")
+          if new < 1000 or new < old * 0.8:
+              sys.exit("::error::osm_abroad.json trop petit : l'ancien fichier reste")
+          PY
+          gh release upload data out/osm_abroad.json --clobber
 
   # After the tiles, from what they published: a merge without any official source must not cost
   # the week's road tiles. Shared with radars.yml (both publish radars.json and official.json); if
@@ -109,11 +208,13 @@ jobs:
           # A listing that fails stops the job (retried first), never taken for "nothing there".
           assets=$(scripts/release_assets.sh data)
           gh release download data -p osm_radars.json -p manifest.json -D out
+          if grep -qx osm_abroad.json <<< "$assets"; then gh release download data -p osm_abroad.json -D out; fi
           if grep -qx radars.json <<< "$assets"; then gh release download data -p radars.json -O out/previous_radars.json; fi
           if grep -qx radars_abroad.json <<< "$assets"; then gh release download data -p radars_abroad.json -O out/previous_abroad.json; fi
           if grep -qx official.json <<< "$assets"; then gh release download data -p official.json -D out; fi
           pipeline/lufop_db.sh fetch out/lufop.json
-          python pipeline/build_radars.py merge out/osm_radars.json out/lufop.json out/radars.json out/official.json --france out/manifest.json --abroad out/radars_abroad.json
+          python pipeline/build_radars.py merge out/osm_radars.json out/lufop.json out/radars.json out/official.json --france out/manifest.json --abroad out/radars_abroad.json \
+            --osm-abroad out/osm_abroad.json
 
       - name: Publish radars
         if: hashFiles('out/radars.json') != ''

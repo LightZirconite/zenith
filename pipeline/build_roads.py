@@ -29,7 +29,12 @@ sign: the 50 then starts and ends where the real sign stands, not on the ~110 m 
 Each run checks that rule against the roads whose limit is tagged (two-way roads of the same
 classes), by road class ("--check" prints only that, without writing tiles).
 
-Usage: build_roads.py <extract.osm.pbf> <out_dir> [--check]
+With "--patrols patrols.json.gz" (build_patrols.py: where and when the private radar cars keep
+driving), the segments that run on the cars' measurement points are written to each tile's
+"patrols" list as [segment id, slots]: bit b (0 to 7) of slots for the 3-hour block b of the day,
+bit 8 + d for the week day d (Monday first), Paris time.
+
+Usage: build_roads.py <extract.osm.pbf> <out_dir> [--check] [--patrols <patrols.json.gz>]
 """
 import gzip
 import json
@@ -362,6 +367,7 @@ class TileWriter:
         self.out_dir = out_dir
         self.files = {}
         self.hazards = {}
+        self.patrols = {}
         self.count = 0
 
     def write(self, segment, coords):
@@ -392,12 +398,18 @@ class TileWriter:
         for key in self.last_keys:
             self.hazards.setdefault(key, []).append(row)
 
+    def patrol(self, row):
+        """The radar cars' slots of the segment just written, in every tile that segment went to."""
+        for key in self.last_keys:
+            self.patrols.setdefault(key, []).append(row)
+
     def close(self):
         for key, f in self.files.items():
             f.write("\n]")
-            rows = self.hazards.get(key)
-            if rows:
-                f.write(',"hazards":[\n' + ",\n".join(json.dumps(r, separators=(",", ":")) for r in rows) + "\n]")
+            for name, lists in (("hazards", self.hazards), ("patrols", self.patrols)):
+                rows = lists.get(key)
+                if rows:
+                    f.write(f',"{name}":[\n' + ",\n".join(json.dumps(r, separators=(",", ":")) for r in rows) + "\n]")
             f.write("}\n")
             f.close()
 
@@ -405,8 +417,11 @@ class TileWriter:
 class SegmentBuilder(osmium.SimpleHandler):
     """Pass 2: splits ways at junctions (and built-up edges) and writes segments to tiles."""
 
-    def __init__(self, junction, place, writer, check=None, hazards=None, town_signs=None, arms=None):
+    def __init__(self, junction, place, writer, check=None, hazards=None, town_signs=None, arms=None, patrols=None):
         super().__init__()
+        self.patrols = patrols  # build_patrols.PatrolGrid, or None
+        self.patrol_segments = 0
+        self.patrol_m = 0.0
         self.hazards = hazards or {}
         self.arms = arms or {}
         self.handled = set()  # hazard nodes met on a way already written
@@ -509,6 +524,13 @@ class SegmentBuilder(osmium.SimpleHandler):
                     [seg_id, part[0][0], part[-1][0], oneway, seg_fwd, seg_bwd, seg_src, CLASS_INDEX[highway], name, coords],
                     coords,
                 )
+                slots = self.patrols.mask_of(coords) if self.patrols else 0
+                if slots:
+                    self.writer.patrol([seg_id, slots])
+                    self.patrol_segments += 1
+                    self.patrol_m += sum(
+                        metres(coords[i:i + 2], coords[i + 2:i + 4]) for i in range(0, len(coords) - 2, 2)
+                    )
                 # A hazard node shared by two pieces goes to the first one only (the last node of
                 # a piece is the first of the next, except at the end of the way).
                 for n in range(start, k + 1 if k == len(nodes) - 1 else k):
@@ -525,6 +547,14 @@ class SegmentBuilder(osmium.SimpleHandler):
 def main():
     pbf, out_dir = sys.argv[1], sys.argv[2]
     only_check = "--check" in sys.argv[3:]
+    patrols = None
+    if "--patrols" in sys.argv[3:] and not only_check:
+        from build_patrols import PatrolGrid
+        try:
+            patrols = PatrolGrid(sys.argv[sys.argv.index("--patrols") + 1])
+            print(f"voitures radar : {len(patrols.cells)} cellules régulières, {len(patrols.fine)} points de mesure")
+        except (OSError, ValueError, KeyError) as e:  # never at the cost of the week's tiles
+            print(f"::warning::Voitures radar : fichier illisible ({e}), tuiles écrites sans leurs routes.")
     # Hazard nodes first: pass 1 counts the roads leaving each of them.
     hazards = HazardNodes()
     if not only_check:
@@ -542,7 +572,7 @@ def main():
     if not only_check:
         os.makedirs(out_dir, exist_ok=True)
         writer = TileWriter(out_dir)
-    builder = SegmentBuilder(counter.junction, place, writer, check, hazards.kinds, hazards.town_signs, counter.arms)
+    builder = SegmentBuilder(counter.junction, place, writer, check, hazards.kinds, hazards.town_signs, counter.arms, patrols)
     builder.apply_file(pbf, locations=True, idx="flex_mem")
     if writer:
         writer.close()
@@ -550,6 +580,8 @@ def main():
         print("dangers sur les routes : " + ", ".join(f"{n} {name}" for n, name in zip(builder.hazard_counts, HAZARD_NAMES))
               + f" ({len(hazards.kinds)} nœuds balisés dans l'extrait)")
         print(f"panneaux d'agglomération : {len(hazards.town_signs)} dans l'extrait, {builder.snapped} routes calées dessus")
+        if patrols:
+            print(f"routes des voitures radar : {builder.patrol_segments} segments, {builder.patrol_m / 1000:.0f} km")
     check.report()
 
 
