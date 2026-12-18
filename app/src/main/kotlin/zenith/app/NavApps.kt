@@ -6,8 +6,8 @@ import android.content.Intent
 /** A navigation app Zenith runs behind (Waze, Google Maps). */
 data class NavApp(val label: String, val packageName: String) {
     fun launch(context: Context) {
-        val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return
-        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return UiSound.failed()
+        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { UiSound.failed() }
     }
 
     companion object {

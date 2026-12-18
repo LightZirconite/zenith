@@ -211,8 +211,13 @@ private struct LiquidTap<S: Shape>: ViewModifier {
                 memo.longFired = false
                 return
             }
-            if let sound { UiSound.play(sound) }
-            action()
+            // The sound comes once the action has worked (UiSound.attempt): an app that is not
+            // there, a screen iOS refused, stays silent with a short "no".
+            if UiSound.attempt(action) {
+                if let sound { UiSound.play(sound) }
+            } else {
+                UiSound.refused()
+            }
         } label: {
             content
         }
@@ -236,8 +241,7 @@ private struct LiquidTap<S: Shape>: ViewModifier {
             LongPressGesture(minimumDuration: 0.5).onEnded { _ in
                 guard let onLongPress else { return }
                 memo.longFired = true
-                UiSound.play(.open, long: true)
-                onLongPress()
+                if UiSound.attempt(onLongPress) { UiSound.play(.open, long: true) } else { UiSound.refused() }
             },
             including: onLongPress == nil ? .subviews : .all
         )

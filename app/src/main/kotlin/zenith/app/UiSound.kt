@@ -53,10 +53,6 @@ object UiSound {
         TICK,
         SWIPE,
 
-        /** The music takes the screen (a swell rising) or gives it back (falling). */
-        MUSIC_UP,
-        MUSIC_DOWN,
-
         /** The map comes back on the car. */
         RECENTER,
 
@@ -105,6 +101,29 @@ object UiSound {
     }
 
     /** [kind]'s sound (setting on) and the touch's tick on [view]; [long] for a long press. */
+    /** Set by a tap's action that did not happen (app missing, screen refused): see [attempt]. */
+    private var failed = false
+
+    /** Called from inside a tap's action when it did not happen: that tap plays no sound. */
+    fun failed() {
+        failed = true
+    }
+
+    /**
+     * Runs a tap's [action] and says whether it worked: its sound plays only then (the author:
+     * "joués uniquement une fois que l'action a fonctionné"). Main thread.
+     */
+    fun attempt(action: () -> Unit): Boolean {
+        failed = false
+        action()
+        return !failed.also { failed = false }
+    }
+
+    /** An action that did not happen: a short "no" under the finger, without a sound. */
+    fun refused(view: View?) {
+        if (Build.VERSION.SDK_INT >= 30) view?.let { runCatching { it.performHapticFeedback(HapticFeedbackConstants.REJECT) } }
+    }
+
     fun play(kind: Kind, view: View? = null, long: Boolean = false) {
         view?.let { runCatching { it.performHapticFeedback(if (long) HapticFeedbackConstants.LONG_PRESS else haptic(kind)) } }
         if (!UserSettings.state.value.uiSounds) return
@@ -141,8 +160,6 @@ object UiSound {
         Kind.PAUSE -> pcm(0.2f) { t -> 0.48f * pop(t, 820f, 500f, 0.04f) }
         Kind.TICK -> pcm(0.05f) { t -> 0.3f * pop(t, 1_500f, 1_250f, 0.007f) }
         Kind.SWIPE -> breath(0.26f, 300f, 700f, 0.5f, tone = 0.1f)
-        Kind.MUSIC_UP -> breath(0.42f, 260f, 620f, 0.4f)
-        Kind.MUSIC_DOWN -> breath(0.42f, 620f, 260f, 0.4f)
         Kind.RECENTER -> pcm(0.28f) { t -> 0.3f * pop(t, 700f, 560f, 0.03f) + 0.3f * pop(t - 0.06f, 700f, 840f, 0.04f) }
         Kind.SILENT -> null
     }

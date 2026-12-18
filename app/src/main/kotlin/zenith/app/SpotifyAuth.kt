@@ -86,8 +86,8 @@ object SpotifyAuth {
     /** Opens Spotify's sign-in page in the browser; the account is connected when it comes back here. */
     fun connect(context: Context) {
         init(context)
-        val p = prefs ?: return
-        if (!_state.value.configured) return
+        val p = prefs ?: return UiSound.failed()
+        if (!_state.value.configured) return UiSound.failed()
         val verifier = randomString(64)
         val state = randomString(24)
         // Kept on disk: Android may close Zenith while the driver signs in.
@@ -107,7 +107,10 @@ object SpotifyAuth {
             context.startActivity(
                 Intent(Intent.ACTION_VIEW, Uri.parse("https://accounts.spotify.com/authorize?$query")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
-        }.onFailure { Log.w("Zenith", "spotify sign-in", it) }
+        }.onFailure {
+            Log.w("Zenith", "spotify sign-in", it)
+            UiSound.failed()
+        }
     }
 
     /** The browser came back to `zenith://spotify-callback`. */

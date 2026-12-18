@@ -267,17 +267,17 @@ fun Modifier.tap(
         interactionSource = interaction,
         indication = LiquidPress(shape, lift, glow),
         enabled = enabled,
+        // The sound comes once the action has worked ([UiSound.attempt]): a missing app, a screen
+        // Android refused, stays silent with a short "no" under the finger.
         onLongClick = onLongClick?.let { long ->
             {
-                UiSound.play(UiSound.Kind.OPEN, view, long = true)
-                long()
+                if (UiSound.attempt(long)) UiSound.play(UiSound.Kind.OPEN, view, long = true) else UiSound.refused(view)
             }
         },
         // The long press's buzz comes from UiSound, with its sound: not twice.
         hapticFeedbackEnabled = false,
         onClick = {
-            sound?.let { UiSound.play(it, view) }
-            onClick()
+            if (UiSound.attempt(onClick)) sound?.let { UiSound.play(it, view) } else UiSound.refused(view)
         },
     )
 }

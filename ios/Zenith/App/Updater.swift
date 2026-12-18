@@ -57,14 +57,14 @@ final class Updater {
         guard let ipa = downloadURL,
               var parts = URLComponents(string: "sidestore://install") else { return }
         parts.queryItems = [URLQueryItem(name: "url", value: ipa.absoluteString)]
-        if let url = parts.url { UIApplication.shared.open(url) }
+        if let url = parts.url { UiSound.open(url) }
     }
 
     /** Adds Zenith's source to SideStore (once, from the settings). */
     func addSource() {
         guard var parts = URLComponents(string: "sidestore://source") else { return }
         parts.queryItems = [URLQueryItem(name: "url", value: Self.sourceURL.absoluteString)]
-        if let url = parts.url { UIApplication.shared.open(url) }
+        if let url = parts.url { UiSound.open(url) }
     }
 
     private static func fetch(currentBuild: Int) async -> (UpdateState, URL?) {

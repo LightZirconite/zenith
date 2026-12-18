@@ -26,8 +26,6 @@ enum UiSound {
         case play, pause
         /** A swipe on the music card armed: a tiny tick. Let go: air moving past. */
         case tick, swipe
-        /** The music takes the screen (a swell rising) or gives it back (falling). */
-        case musicUp, musicDown
         /** The map comes back on the car. */
         case recenter
         /** Start and Stop: only the touch, the flight has its own sounds. */
@@ -60,6 +58,39 @@ enum UiSound {
                     if let player = UiSound.makePlayer(data) { UiSound.pools[kind] = [player] }
                 }
             }
+        }
+    }
+
+    /** Set by a tap's action that did not happen, or whose answer comes later: see [attempt]. */
+    private static var held = false
+
+    /** Called from inside a tap's action when it did not happen: that tap plays no sound. */
+    static func failed() { held = true }
+
+    /**
+     * Runs a tap's [action] and says whether it worked: its sound plays only then (the author:
+     * "joués uniquement une fois que l'action a fonctionné"). Main thread.
+     */
+    static func attempt(_ action: () -> Void) -> Bool {
+        held = false
+        action()
+        defer { held = false }
+        return !held
+    }
+
+    /** An action that did not happen: a short "no" under the finger, without a sound. */
+    static func refused() {
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+    }
+
+    /**
+     * Opens [url] in another app from a tap: iOS answers later, so the tap stays silent and
+     * [sound] plays once iOS says the app opened (nothing installed for it: a short "no").
+     */
+    static func open(_ url: URL, sound: Kind = .open) {
+        held = true
+        UIApplication.shared.open(url) { opened in
+            if opened { play(sound) } else { refused() }
         }
     }
 
@@ -149,10 +180,6 @@ enum UiSound {
             return pcm(0.05) { t in 0.3 * pop(t, 1_500, 1_250, 0.007) }
         case .swipe:
             return breath(0.26, 300, 700, 0.5, tone: 0.1)
-        case .musicUp:
-            return breath(0.42, 260, 620, 0.4)
-        case .musicDown:
-            return breath(0.42, 620, 260, 0.4)
         case .recenter:
             return pcm(0.28) { t in 0.3 * pop(t, 700, 560, 0.03) + 0.3 * pop(t - 0.06, 700, 840, 0.04) }
         case .silent:

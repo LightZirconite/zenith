@@ -104,7 +104,7 @@ final class Permissions: NSObject, CLLocationManagerDelegate {
 
     /** Zenith's page in the iOS settings. */
     func openSettings() {
-        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        if let url = URL(string: UIApplication.openSettingsURLString) { UiSound.open(url) }
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
