@@ -93,6 +93,8 @@ class DriveService : Service(), LocationListener {
     /** When the receiver last gave any fix (time since boot, main thread); 0 before the first one. */
     @Volatile
     private var lastSignalMs = 0L
+    /** The speed shown at the last fix: a stopped car waits longer before "GPS perdu" ([GpsLoss]). */
+    private var lastSignalKmh: Int? = null
     private val gpsVoice = GpsLossVoice()
 
     /**
@@ -103,6 +105,47 @@ class DriveService : Service(), LocationListener {
     private var awake: PowerManager.WakeLock? = null
     /** The location provider in use, and whether it was turned off on the phone. */
     private var provider: String? = null
+
+    /**
+     * Indoors the satellite chip goes quiet while the phone still knows where it is: while the GPS
+     * is silent, the network position is listened to, only to know the phone is not lost
+     * ([GpsLoss], stopped car). Never fed to the drive (a position to 100 m announces no radar).
+     */
+    private val rough = RoughListener()
+    @Volatile
+    private var lastRoughMs = 0L
+    @Volatile
+    private var roughOn = false
+
+    private inner class RoughListener : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            lastRoughMs = SystemClock.elapsedRealtime()
+        }
+
+        // Android 10 and older call these (no default bodies before Android 11).
+        @Deprecated("Called by Android 10 and older only")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+        override fun onProviderEnabled(provider: String) = Unit
+        override fun onProviderDisabled(provider: String) = Unit
+    }
+
+    /** The network position on while the GPS is silent, off as soon as it speaks again. */
+    @Synchronized
+    private fun listenRough(on: Boolean) {
+        if (on == roughOn) return
+        val manager = getSystemService(LocationManager::class.java) ?: return
+        if (on) {
+            if (provider == LocationManager.NETWORK_PROVIDER) return
+            val ok = runCatching {
+                if (LocationManager.NETWORK_PROVIDER !in manager.allProviders) return
+                manager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, ROUGH_EVERY_MS, 0f, rough, Looper.getMainLooper())
+            }.isSuccess
+            roughOn = ok
+        } else {
+            runCatching { manager.removeUpdates(rough) }
+            roughOn = false
+        }
+    }
     @Volatile
     private var locationOff = false
     private var lastNotified: Triple<Int?, Int?, String?>? = null
@@ -288,9 +331,12 @@ class DriveService : Service(), LocationListener {
                     }
                 }
                 val signal = lastSignalMs
+                // GPS quiet for a few seconds: ask the network where the phone is meanwhile.
+                if (signal > 0 && now - signal > ROUGH_AFTER_MS) listenRough(true)
+                val roughAge = lastRoughMs.takeIf { it > 0 }?.let { now - it }
                 val outage = when {
                     locationOff -> GpsOutage.OFF
-                    signal > 0 && GpsLoss.lost(now - signal, coasting) -> GpsOutage.LOST
+                    signal > 0 && GpsLoss.lost(now - signal, coasting, lastSignalKmh, roughAge) -> GpsOutage.LOST
                     else -> null
                 }
                 showOutage(outage)
@@ -441,9 +487,12 @@ class DriveService : Service(), LocationListener {
         val fix = location.toFix()
         lastSignalMs = SystemClock.elapsedRealtime()
         locationOff = false
+        if (roughOn) listenRough(false)
         if (DriveState.gpsOutage.value != null) showOutage(null)
         // The big number first, from this very fix: no wait for the road horizon on the drive thread.
-        DriveState.liveSpeed(liveSpeed.update(fix, (DriveState.snapshot.value?.speedKmh ?: 0) / 3.6))
+        val shown = liveSpeed.update(fix, (DriveState.snapshot.value?.speedKmh ?: 0) / 3.6)
+        lastSignalKmh = shown
+        DriveState.liveSpeed(shown)
         // The receiver may give several fixes a second: the rest of the drive (map matching, alerts,
         // GPX, parking) keeps its pace of about one a second, which its rules are tuned for.
         // A clock that jumped back (receiver reset) restarts the pace rather than blocking it.
@@ -547,6 +596,7 @@ class DriveService : Service(), LocationListener {
         restoreVolume()
         if (started) {
             if (!demo) runCatching { getSystemService(LocationManager::class.java).removeUpdates(this) }
+            listenRough(false)
             runCatching { gpsStatus?.stop() }
             val trip = recorder
             // After the pending fixes, on the drive thread that owns the recorder. A step that was
@@ -670,6 +720,9 @@ class DriveService : Service(), LocationListener {
         private const val ACTION_MOTION = "zenith.app.MOTION"
         /** The drive's own pace through the pipeline, whatever the receiver's rate. */
         private const val PIPELINE_EVERY_MS = 900L
+        /** GPS silent this long: the network position is asked for meanwhile ([listenRough]). */
+        private const val ROUGH_AFTER_MS = 4_000L
+        private const val ROUGH_EVERY_MS = 3_000L
         private const val ACTION_MOTION_EXIT = "zenith.app.MOTION_EXIT"
         private const val ACTION_RESHOW = "zenith.app.RESHOW"
         private const val WEATHER_EVERY_MS = 10 * 60_000L

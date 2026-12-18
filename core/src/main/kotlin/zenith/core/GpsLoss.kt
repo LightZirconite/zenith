@@ -1,16 +1,40 @@
 package zenith.core
 
 /**
- * When the screen must stop showing the last speed as if it were live: no fix for [AFTER_MS] and
- * no estimated position either (a tunnel is coasted along the road for a while, see
- * DrivingSession.coast). The driver then reads "GPS perdu" instead of a frozen number, and knows
- * no radar can be announced until the signal is back.
+ * When the screen must stop showing the last speed as if it were live. A few seconds without a fix
+ * are normal (a bridge, tall buildings, a phone indoors while parked: iOS and Android then send
+ * fewer fixes) and say nothing: the arrow keeps gliding, a tunnel is coasted along the road
+ * (DrivingSession.coast), the last speed stays. Only a silence that lasts is a loss: [MOVING_AFTER_MS]
+ * when the car was moving, [STILL_AFTER_MS] when it was stopped (nothing to miss at a standstill).
+ * The driver then reads "GPS perdu" instead of a frozen number, and knows no radar can be announced.
+ * Indoors the satellite chip often goes quiet while the phone still knows where it is (Wi-Fi, cell
+ * towers): stopped, such a rough position ([ROUGH_FRESH_MS]) means nothing is lost. Moving, it does
+ * not count: a position to 100 m announces no radar.
  */
 object GpsLoss {
-    const val AFTER_MS = 5_000L
+    /** Moving at the last fix: lost after this long without a fix nor an estimate… */
+    const val MOVING_AFTER_MS = 15_000L
 
-    /** [silenceMs] since the last fix; [coasting]: the position is still being estimated. */
-    fun lost(silenceMs: Long, coasting: Boolean): Boolean = silenceMs >= AFTER_MS && !coasting
+    /** …stopped or slow at the last fix: after this long. */
+    const val STILL_AFTER_MS = 60_000L
+
+    /** Under this speed at the last fix the car counts as stopped. */
+    const val STILL_UNDER_KMH = 10
+
+    /** A rough (network) position this recent keeps a stopped car from "GPS perdu". */
+    const val ROUGH_FRESH_MS = 20_000L
+
+    /**
+     * [silenceMs] since the last fix; [coasting]: the position is still being estimated;
+     * [lastSpeedKmh] the speed of the last fix (unknown: moving, the safe side); [roughAgeMs] since
+     * the last rough position from the network (none: null).
+     */
+    fun lost(silenceMs: Long, coasting: Boolean, lastSpeedKmh: Int? = null, roughAgeMs: Long? = null): Boolean {
+        if (coasting) return false
+        val still = lastSpeedKmh != null && lastSpeedKmh < STILL_UNDER_KMH
+        if (still && roughAgeMs != null && roughAgeMs < ROUGH_FRESH_MS) return false
+        return silenceMs >= if (still) STILL_AFTER_MS else MOVING_AFTER_MS
+    }
 }
 
 /**

@@ -43,6 +43,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private var resumed = false
     /** When the receiver last gave a fix; nil before the first one. */
     private var lastSignal: Date?
+    /** The speed shown at the last fix (-1 unknown): a stopped car waits longer before "GPS perdu" (core GpsLoss). */
+    private var lastSignalKmh: Int32 = -1
     /** Location turned off, or Zenith's permission taken back, during the drive. */
     private var locationOff = false
     /** When the running drive was last marked alive in UserDefaults (resumed after a kill, see start). */
@@ -109,6 +111,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         self.resumed = resumed != nil
         ending = false
         lastSignal = nil
+        lastSignalKmh = -1
         locationOff = false
         Bridge.shared.gpsVoiceReset()
         generation += 1
@@ -443,7 +446,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         guard running, origin != .demo else { return }
         if locationOff {
             setOutage(.off)
-        } else if let last = lastSignal, Bridge.shared.gpsLost(silenceMs: Int64(Date().timeIntervalSince(last) * 1000), coasting: coasting) {
+        } else if let last = lastSignal, Bridge.shared.gpsLost(silenceMs: Int64(Date().timeIntervalSince(last) * 1000), coasting: coasting, lastSpeedKmh: lastSignalKmh) {
             setOutage(.lost)
         } else {
             setOutage(nil)
@@ -486,6 +489,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         // The big number first, from this very fix: no wait for the road horizon on the drive queue.
         let shown = Bridge.shared.liveSpeed(stabilizer: liveSpeed, fix: fix, filteredMps: Double(model.snapshot?.speedKmh ?? 0) / 3.6)
         model.setLiveSpeed(shown >= 0 ? Int(shown) : nil)
+        lastSignalKmh = shown
         // The receiver may give several fixes a second: the rest keeps its pace of about one a second.
         // A clock that jumped back restarts the pace rather than blocking it.
         let sinceLast = timeMs - lastPipelineFixMs

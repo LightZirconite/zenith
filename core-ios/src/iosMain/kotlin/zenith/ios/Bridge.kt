@@ -210,7 +210,8 @@ object Bridge {
         v.onFix(nowMs, speedKmh.takeIf { it >= 0 }, roadClass)
 
     /** No fix for [silenceMs] and no estimated position: the screen says "GPS perdu" (see GpsLoss). */
-    fun gpsLost(silenceMs: Long, coasting: Boolean): Boolean = GpsLoss.lost(silenceMs, coasting)
+    fun gpsLost(silenceMs: Long, coasting: Boolean, lastSpeedKmh: Int): Boolean =
+        GpsLoss.lost(silenceMs, coasting, lastSpeedKmh.takeIf { it >= 0 })
 
     private var gpsVoice = GpsLossVoice()
 
