@@ -62,7 +62,7 @@ Zenith ne vient pas de l'App Store : il s'installe avec [SideStore](https://side
 
 Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tournent ensemble : Waze devant, Zenith en fond.
 
-- **Les radars d'abord** : Zenith rassemble chaque jour toutes les sources gratuites (liste officielle, carte de la Sécurité routière, OpenStreetMap, Lufop), les fusionne et retire les doublons. Pas besoin d'attendre qu'un autre conducteur signale un radar.
+- **Les radars d'abord** : Zenith rassemble chaque jour toutes les sources gratuites (liste officielle, carte de la Sécurité routière, OpenStreetMap en France et chez les voisins, Lufop, mesures publiées des voitures radar), les fusionne et retire les doublons. Pas besoin d'attendre qu'un autre conducteur signale un radar.
 - **Seulement ta route** : un radar sur une route parallèle ou une sortie que tu ne prends pas ne sonne pas. Garé ou à la maison, rien ne sonne.
 - **Des alertes faites pour ça** : voix courte, bips qui s'accélèrent si tu es trop vite, « Ralentis » quand il est temps de freiner, moyenne en direct sur les tronçons. Elle ne parle que quand c'est utile (vraiment trop vite, sur une limite sûre), et tu peux ne garder que les radars.
 - **Libre et sans rien en échange** : code ouvert, aucune publicité, aucun compte, ta position ne quitte jamais le téléphone.
@@ -72,11 +72,13 @@ Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tourn
 
 - Ta vitesse et la limitation de la route, en grand
 - Radars fixes, feux rouges, tronçons et itinéraires de contrôle, uniquement sur ta route
-- Alertes vocales en français et bips qui s'accélèrent si tu roules trop vite ; la musique baisse en douceur, sans s'arrêter
+- Radars autonomes possibles : les endroits où il en est parfois posé un, annoncés comme possibles
+- Voitures radar privées : personne ne sait où elles roulent aujourd'hui, mais Zenith te prévient sur les routes et aux heures où elles ont roulé le plus souvent (mesures publiées par l'État)
+- Alertes vocales en français et bips qui s'accélèrent si tu roules trop vite ; la musique se met en pause le temps de l'alerte (ou baisse seulement, au choix)
 - Moyenne en direct sur les radars tronçons
 - Dangers de la route sur ta route : passages à niveau, virages dangereux et enfants signalés dans OpenStreetMap
-- Tu choisis ce qui est annoncé : les radars toujours, le reste à la carte (excès de vitesse, bips de danger, résultat au passage, itinéraires de contrôle, dangers de la route) ; « trop vite » à partir de la vitesse où un radar flashe, marge déduite (ou dès 3 km/h si tu préfères)
-- Petite carte pour te situer, et un décollage dans les étoiles vers la Terre le temps de trouver le GPS
+- Tu choisis ce qui est annoncé : les radars toujours, le reste à la carte (excès de vitesse, bips de danger, résultat au passage, itinéraires de contrôle, dangers de la route, radars autonomes possibles, voitures radar) ; « trop vite » à partir de la vitesse où un radar flashe, marge déduite (ou dès 3 km/h si tu préfères)
+- Petite carte pour te situer ; si tu l'actives, un décollage dans les étoiles vers la Terre le temps de trouver le GPS
 - Petite fenêtre par-dessus Waze ou Maps ; sur iPhone aussi l'Activité en direct (écran verrouillé, Dynamic Island)
 - Musique à l'écran (Android : Spotify, YouTube, Deezer… ; iPhone : Spotify et Apple Music), avec le Canvas Spotify qui prend plus de place à l'arrêt ; glisse pour changer de titre
 - Démarre seul quand tu roules (et sur Android quand l'une de tes voitures se connecte, ou dès que l'autoradio s'allume), s'arrête seul une fois garé
@@ -105,7 +107,7 @@ Au premier lancement, Zenith explique chaque autorisation et un seul bouton « C
 
 Zenith est sous licence [GPL-3.0](LICENSE) : libre et gratuit pour toujours. Tout le monde peut lire, modifier et partager le code, et contribuer. En échange, toute version modifiée qui est distribuée doit rester sous GPL-3.0, avec son code source ouvert : personne ne peut en tirer une application fermée.
 
-Les données gardent leur propre licence : cartes et routes © OpenStreetMap (ODbL), tuiles OpenFreeMap, radars data.gouv.fr (Licence Ouverte), Lufop (base non redistribuée, chiffrée).
+Les données gardent leur propre licence : cartes et routes © OpenStreetMap (ODbL), tuiles OpenFreeMap, radars et mesures des voitures radar data.gouv.fr (Licence Ouverte, ministère de l'Intérieur), Lufop (base non redistribuée, chiffrée).
 
 ## Contribuer
 
