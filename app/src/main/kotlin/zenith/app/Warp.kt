@@ -504,8 +504,9 @@ private class Stars(private val count: Int, private val tube: Boolean) {
  * arrival: a deep tone swelling at the lock-on, the rush of the jump ending in a round deep boom
  * and a warm chord as the map appears. At the end of a drive, the way back: a soft breath falling
  * away and the chord of home. The music
- * steps aside for the flight: it slides down and pauses at Start, plays again low under the boom's
- * chord and rises back to where it was; it only ducks under the way back.
+ * steps aside for the flight: it slides down at Start and stays low (never paused: many players,
+ * YouTube first, did not start again afterwards), stays low under the boom's chord, then rises back
+ * to where it was; it ducks a moment under the way back too.
  */
 class WarpSound(context: Context) {
     private val attributes = AudioAttributes.Builder()
@@ -581,19 +582,17 @@ class WarpSound(context: Context) {
         return momentStartNs + (momentLagNs ?: 0L)
     }
 
-    /** At Start: the music slides down, then pauses for the flight. */
+    /** At Start: the music slides down and stays low under the flight. */
     fun musicAway() {
         if (musicAway) return
         musicAway = true
-        music.acquire(pause = true)
+        music.acquire()
     }
 
-    /** At the boom: the music plays again, low under the warm chord, then rises to where it was. */
+    /** At the boom: the music stays low under the warm chord a moment, then rises to where it was. */
     suspend fun musicBack() {
         if (!musicAway) return
         musicAway = false
-        music.acquire()
-        music.release(pause = true, holdMs = 0)
         // Cut short or not, the music always ends up back at its level.
         try {
             delay(MUSIC_RISE_MS)

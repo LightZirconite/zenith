@@ -37,7 +37,7 @@ class AudioDucker(context: Context) {
     /** Spotify on another device was asked to go down: it comes back with the focus. */
     private var remoteDucked = false
 
-    /** [pause]: the music must stop rather than duck (spoken alerts, setting; the start of a drive). */
+    /** [pause]: the music must stop rather than duck (spoken alerts, when the driver asked for it). */
     @Synchronized
     fun acquire(pause: Boolean = false) {
         holders++
@@ -143,7 +143,7 @@ class AudioDucker(context: Context) {
     private fun focus(gain: Int) = AudioFocusRequest.Builder(gain).setAudioAttributes(attributes).build()
 
     companion object {
-        private const val HOLD_MS = 1_500L
+        private const val HOLD_MS = 900L
 
         /** Android's own duck ramp takes about half a second: the pause waits for the bottom of it. */
         private const val FADE_MS = 650L
