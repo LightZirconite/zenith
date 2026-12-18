@@ -8,6 +8,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
 import android.os.SystemClock
 import android.util.Log
 import android.view.View
@@ -17,7 +20,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -44,7 +49,9 @@ import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import zenith.core.ControlZone
 import zenith.core.Geo
+import zenith.core.Compass
 import zenith.core.Glide
+import zenith.core.Puck
 import zenith.core.DriveSnapshot
 import zenith.core.LatLon
 import zenith.core.Radar
@@ -53,7 +60,8 @@ import kotlin.math.exp
 import kotlin.math.ln
 
 /**
- * Tilted map at the top of the drive screen: arrow for the car, road ahead, nearby radars as mini
+ * Tilted map at the top of the drive screen: arrow for the car on the move, a dot with a beam
+ * towards where the phone looks when still (core [Puck]), road ahead, nearby radars as mini
  * limit signs and control itineraries as an orange dashed line. The camera frames the next radar on
  * the road when there is one; dragging or pinching looks around, and the camera comes back on its
  * own after a few seconds. Also drawn on the picture-in-picture window.
@@ -69,9 +77,14 @@ fun DriveMap(
     carAt: Double = 0.45,
     /** Drawn over the map; defaults to the drive screen's long fade into black. */
     overlay: Brush = DriveFade,
+    /** Where the phone last was, shown (a pale dot) until the first fix. */
+    lastKnown: LatLon? = null,
+    /** The beam of the phone's heading around the dot (not in the small window). */
+    compass: Boolean = true,
 ) {
     val context = LocalContext.current
-    val holder = remember { MapHolder() }
+    var dot by remember { mutableStateOf(true) }
+    val holder = remember { MapHolder().also { h -> h.onLook = { dot = it == Puck.Look.DOT } } }
     val view = remember { holder.create(context) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
@@ -110,6 +123,27 @@ fun DriveMap(
     // Before following: the first camera already puts the car at its place.
     LaunchedEffect(carAt) { holder.frame(carAt) }
     LaunchedEffect(snapshot) { snapshot?.let(holder::follow) }
+    // "Démarrer": the map opens at once where the phone last was, while the satellites come.
+    LaunchedEffect(lastKnown, snapshot == null) { if (snapshot == null) lastKnown?.let(holder::place) }
+    // Still: the beam follows the phone, only while the dot shows on a visible screen.
+    val heading = remember { PhoneHeading(context) { holder.compass(it, SystemClock.elapsedRealtime()) } }
+    val beamWanted = compass && dot
+    DisposableEffect(lifecycle, beamWanted) {
+        val at = { snapshot?.position ?: lastKnown }
+        if (beamWanted && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) heading.start(at())
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> if (beamWanted) heading.start(at())
+                Lifecycle.Event.ON_STOP -> heading.stop()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            heading.stop()
+        }
+    }
     // Between two fixes the car moves on smoothly (Glide), at about 30 frames a second.
     LaunchedEffect(holder) {
         var lastMs = 0L
@@ -168,6 +202,20 @@ private class MapHolder {
     private var speedZoomNow = 16.3
     private var bearingNow: Double? = null
     private var lastTickMs = 0L
+
+    /** Arrow on the move, dot when still (core [Puck]); told to the screen, which runs the compass. */
+    var onLook: ((Puck.Look) -> Unit)? = null
+    private var look = Puck.Look.DOT
+
+    /** Only the phone's last known position so far: the dot is pale. */
+    private var provisional = false
+
+    /** 1 = the dot, 0 = the arrow, eased between the two. */
+    private var dotness = 1.0
+    private var beamTarget: Double? = null
+    private var beamAtMs = 0L
+    private var beamNow: Double? = null
+    private var beamShown = 0.0
 
     fun create(context: Context): View = runCatching {
         density = context.resources.displayMetrics.density
@@ -238,6 +286,10 @@ private class MapHolder {
      */
     fun follow(s: DriveSnapshot) {
         last = s
+        provisional = false
+        val was = look
+        look = Puck.look(s.speedKmh, s.headingDeg != null, look)
+        if (look != was) onLook?.invoke(look)
         glide.fix(s, SystemClock.elapsedRealtime())
         runCatching { style?.getSourceAs<GeoJsonSource>(SRC_AHEAD)?.setGeoJson(line(s.ahead)) }
         val m = map ?: return
@@ -255,6 +307,21 @@ private class MapHolder {
         zoomTarget = minOf(speedZoom, fitZoom ?: speedZoom).coerceIn(12.5, 17.0)
         speedZoomNow = speedZoom
         tick(SystemClock.elapsedRealtime(), force = true)
+    }
+
+    /** No fix yet: the phone's last known position, until the first fix moves the dot. */
+    fun place(p: LatLon) {
+        if (last != null) return
+        provisional = true
+        glide.fix(p, null, null, emptyList(), SystemClock.elapsedRealtime())
+        if (zoomTarget == null) zoomTarget = speedZoomNow
+        tick(SystemClock.elapsedRealtime(), force = true)
+    }
+
+    /** Which way the phone looks, true north. */
+    fun compass(deg: Double, nowMs: Long) {
+        beamTarget = deg
+        beamAtMs = nowMs
     }
 
     /**
@@ -276,8 +343,21 @@ private class MapHolder {
                 Geo.normalizeDeg(bearingNow!! + d * (1 - exp(-dtMs / 250.0)))
             }
         }
+        // Arrow and dot melt into each other (a quarter of a second); the beam shows only with a
+        // fresh compass reading.
+        val ease = 1 - exp(-dtMs / 250.0)
+        dotness += ((if (look == Puck.Look.DOT) 1.0 else 0.0) - dotness) * ease
+        beamTarget?.let { beamNow = Compass.ease(beamNow, it, dtMs) }
+        val beamFresh = beamTarget != null && nowMs - beamAtMs < BEAM_STALE_MS
+        beamShown += ((if (beamFresh) dotness else 0.0) - beamShown) * ease
+        val dotAlpha = dotness * (if (provisional) 0.55 else 1.0)
         runCatching {
-            style?.getSourceAs<GeoJsonSource>(SRC_ME)?.setGeoJson(point(pose.position, """{"h":${bearingNow ?: 0.0}}"""))
+            style?.getSourceAs<GeoJsonSource>(SRC_ME)?.setGeoJson(
+                point(
+                    pose.position,
+                    """{"h":${bearingNow ?: 0.0},"a":${1 - dotness},"d":$dotAlpha,"b":${beamNow ?: 0.0},"bo":${beamShown * (if (provisional) 0.6 else 1.0)}}""",
+                ),
+            )
         }
         val m = map ?: return
         if (SystemClock.elapsedRealtime() < freeUntilMs) return
@@ -329,6 +409,8 @@ private class MapHolder {
     private fun setUp(s: Style) {
         restyle(s)
         s.addImage(PUCK, puck(density))
+        s.addImage(DOT, dot(density))
+        s.addImage(BEAM, beam(density))
         s.addSource(GeoJsonSource(SRC_PATROLS, pendingPatrols ?: collection(emptyList())))
         s.addLayer(
             LineLayer("patrols", SRC_PATROLS).withProperties(
@@ -378,16 +460,34 @@ private class MapHolder {
                 PropertyFactory.textAllowOverlap(true), PropertyFactory.textIgnorePlacement(true),
             ),
         )
+        // The beam: where the phone looks, a soft cone lying on the map under the dot.
+        s.addLayer(
+            SymbolLayer("me-beam", SRC_ME).withProperties(
+                PropertyFactory.iconImage(BEAM), PropertyFactory.iconRotate(Expression.get("b")),
+                PropertyFactory.iconOpacity(Expression.get("bo")),
+                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
+                PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true),
+            ),
+        )
         s.addLayer(
             CircleLayer("me-glow", SRC_ME).withProperties(
                 PropertyFactory.circleColor(ACCENT), PropertyFactory.circleRadius(22f), PropertyFactory.circleOpacity(0.22f),
                 PropertyFactory.circleBlur(1f), PropertyFactory.circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_MAP),
             ),
         )
+        s.addLayer(
+            SymbolLayer("me-dot", SRC_ME).withProperties(
+                PropertyFactory.iconImage(DOT), PropertyFactory.iconOpacity(Expression.get("d")),
+                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
+                PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true),
+            ),
+        )
         // Navigation arrow lying flat on the road, pointing the travel direction.
         s.addLayer(
             SymbolLayer("me", SRC_ME).withProperties(
                 PropertyFactory.iconImage(PUCK), PropertyFactory.iconRotate(Expression.get("h")),
+                PropertyFactory.iconOpacity(Expression.get("a")),
                 PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
                 PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
                 PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true),
@@ -450,6 +550,40 @@ private class MapHolder {
         return bitmap
     }
 
+    /** The still position: a blue dot in a white ring, softly shadowed. */
+    private fun dot(density: Float): Bitmap {
+        val size = (26 * density).toInt()
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val c = size / 2f
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt()
+            setShadowLayer(size * 0.12f, 0f, 0f, 0x88000000.toInt())
+        }
+        canvas.drawCircle(c, c, size * 0.36f, ring)
+        canvas.drawCircle(c, c, size * 0.27f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0A84FF.toInt() })
+        return bitmap
+    }
+
+    /** The beam pointing up from the middle: a 60° cone of blue light fading outwards. */
+    private fun beam(density: Float): Bitmap {
+        val size = (120 * density).toInt()
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val c = size / 2f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                c, c, c,
+                intArrayOf(0x990A84FF.toInt(), 0x550A84FF, 0x000A84FF),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        // Up is -90° on the canvas: the cone from -120° to -60°.
+        canvas.drawArc(RectF(0f, 0f, size.toFloat(), size.toFloat()), -120f, 60f, true, paint)
+        return bitmap
+    }
+
     private fun point(p: LatLon, props: String) =
         """{"type":"Feature","properties":$props,"geometry":{"type":"Point","coordinates":[${p.lon},${p.lat}]}}"""
 
@@ -466,6 +600,11 @@ private class MapHolder {
         const val ACCENT = "#0A84FF"
         const val ZONE_COLOR = "#FF9F0A"
         const val PUCK = "puck"
+        const val DOT = "dot"
+        const val BEAM = "beam"
+
+        /** No compass reading for this long: the beam fades away. */
+        const val BEAM_STALE_MS = 2_000L
         const val SRC_ME = "me"
         const val SRC_AHEAD = "ahead"
         const val SRC_RADARS = "radars"

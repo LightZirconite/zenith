@@ -42,6 +42,7 @@ import zenith.core.DriveSnapshot
 import zenith.core.DriveVolume
 import zenith.core.DrivingSession
 import zenith.core.GpsFix
+import zenith.core.Puck
 import zenith.core.GpsLoss
 import zenith.core.GpsLossVoice
 import zenith.core.RoadNetwork
@@ -298,11 +299,18 @@ class DriveService : Service(), LocationListener {
             }
         }
         val manager = getSystemService(LocationManager::class.java)
-        // Road tiles around the last known position load while the GPS gets its first fix.
+        // Road tiles around the last known position load while the GPS gets its first fix, and the
+        // map shows it at once (a dot), as the big map apps do; the alerts wait for a real fix.
         runCatching {
             listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
-                .firstNotNullOfOrNull { manager.getLastKnownLocation(it) }
-        }.getOrNull()?.let { live.ensureTiles(LatLon(it.latitude, it.longitude)) }
+                .mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
+                .maxByOrNull { it.elapsedRealtimeNanos }
+        }.getOrNull()?.let {
+            val p = LatLon(it.latitude, it.longitude)
+            live.ensureTiles(p)
+            val ageMs = (SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) / 1_000_000
+            if (Puck.lastKnownUsable(ageMs)) DriveState.lastKnown(p)
+        }
         gpsStatus = GpsStatusWatcher(manager, DriveState::satellites).also { runCatching { it.start() } }
         // As fast as the receiver goes (1 Hz on most phones, more on some): the speed follows the car.
         // A device without a GPS chip (some head units) falls back to what it has, never crashes.

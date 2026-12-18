@@ -106,7 +106,11 @@ struct DriveScreen: View {
     /** The demo has no GPS: its satellites lock by themselves during the flight. */
     private var sky: GpsInfo { model.demo ? GpsInfo(used: flight.demoLocked, visible: 9) : model.gps }
 
-    private var showMap: Bool { model.running && hasFix && flight.landed }
+    /**
+     * From "Démarrer" the map shows where the phone last was while the satellites come (a pale
+     * dot), as the big map apps do; the alerts wait for the first real fix.
+     */
+    private var showMap: Bool { model.running && (hasFix || model.lastKnown != nil) && flight.landed }
 
     private var homeView: HomeView {
         !model.running ? .idle : !flight.landed ? .flight : .drive
@@ -1064,7 +1068,7 @@ extension DriveScreen {
                 }
                 // The car where it always was on screen, the map now taller; in landscape a little
                 // low, to see far ahead in the short height.
-                DriveMap(snapshot: snapshot, radars: radars, zones: zones, carAt: landscape ? 0.62 : 0.28 / Double(Fades.mapHeight))
+                DriveMap(snapshot: snapshot, radars: radars, zones: zones, carAt: landscape ? 0.62 : 0.28 / Double(Fades.mapHeight), lastKnown: model.lastKnown)
                     .overlay {
                         LinearGradient(stops: shade, startPoint: .top, endPoint: .bottom)
                             .allowsHitTesting(false)

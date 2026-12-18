@@ -6,6 +6,7 @@ import zenith.core.CanvasAnswer
 import zenith.core.CanvasSearch
 import zenith.core.CanvasService
 import zenith.core.Cockpit
+import zenith.core.Compass
 import zenith.core.DangerBeeps
 import zenith.core.DemoDrive
 import zenith.core.DemoScenario
@@ -24,6 +25,7 @@ import zenith.core.Loudness
 import zenith.core.ParkDetector
 import zenith.core.PlayerChoice
 import zenith.core.PlayerSession
+import zenith.core.Puck
 import zenith.core.RadarData
 import zenith.core.RadarIndex
 import zenith.core.RadarPack
@@ -275,6 +277,17 @@ object Bridge {
         Cockpit.music(speedKmh.takeIf { it >= 0 }, canvasFirst, alerting)
 
     fun cruising(speedKmh: Int, was: Boolean): Boolean = Cockpit.cruising(speedKmh.takeIf { it >= 0 }, was)
+
+    /** The position on the map is an arrow (true) or a dot with the phone's beam (Puck). */
+    fun puckArrow(speedKmh: Int, headingKnown: Boolean, wasArrow: Boolean): Boolean =
+        Puck.look(speedKmh.takeIf { it >= 0 }, headingKnown, if (wasArrow) Puck.Look.ARROW else Puck.Look.DOT) == Puck.Look.ARROW
+
+    /** The phone's last known position, [ageMs] old, stands in until the first fix. */
+    fun lastKnownUsable(ageMs: Long): Boolean = Puck.lastKnownUsable(ageMs)
+
+    /** The beam's heading eased toward [target] (Compass.ease); [from] -1 when none yet. */
+    fun compassEase(from: Double, target: Double, dtMs: Long): Double =
+        Compass.ease(from.takeIf { it >= 0 }, target, dtMs)
 
     /** Volume level to set for a drive (0 to [max] steps), -1 when already high enough. */
     fun raiseVolumeTo(current: Int, max: Int): Int = DriveVolume.raiseTo(current, max) ?: -1

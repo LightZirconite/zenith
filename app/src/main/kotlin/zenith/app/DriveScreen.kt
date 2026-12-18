@@ -406,7 +406,10 @@ fun DriveScreen(
         }
     }
 
-    val showMap = running && hasFix && landed
+    // From "Démarrer" the map shows where the phone last was while the satellites come (a pale dot),
+    // as the big map apps do; the alerts wait for the first real fix.
+    val lastKnown by DriveState.lastKnown.collectAsState()
+    val showMap = running && (hasFix || lastKnown != null) && landed
     // Music mode: the Canvas keeps most of the screen (the setting, the default), rising a little more
     // when stopped; with the map first, it rises only when slow. An alert, a section or a road
     // hazard always brings the map back.
@@ -557,6 +560,7 @@ fun DriveScreen(
                     // The car where it always was on screen, the map now taller; in landscape a
                     // little low, to see far ahead in the short height.
                     carAt = if (landscape) 0.62 else 0.28 / MAP_HEIGHT,
+                    lastKnown = lastKnown,
                     overlay = when {
                         landscape -> LandMapShade
                         media != null -> MapOverMusic

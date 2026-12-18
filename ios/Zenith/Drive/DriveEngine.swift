@@ -372,8 +372,16 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             m.allowsBackgroundLocationUpdates = true
             m.showsBackgroundLocationIndicator = true
         }
-        // Road tiles around the last known position load while the GPS gets its first fix.
-        if let last = m.location { live.ensureTiles(lat: last.coordinate.latitude, lon: last.coordinate.longitude) }
+        // Road tiles around the last known position load while the GPS gets its first fix, and the
+        // map shows it at once (a pale dot), as the big map apps do; the alerts wait for a real fix.
+        if let last = m.location {
+            live.ensureTiles(lat: last.coordinate.latitude, lon: last.coordinate.longitude)
+            let ageMs = Int64(max(0, -last.timestamp.timeIntervalSinceNow) * 1000)
+            if Cockpit.lastKnownUsable(ageMs: ageMs) {
+                let p = GeoPoint(lat: last.coordinate.latitude, lon: last.coordinate.longitude)
+                DispatchQueue.main.async { DriveModel.shared.setLastKnown(p) }
+            }
+        }
         manager = m
         // Keeps the updates going in the background, even with the "while using" permission.
         backgroundActivity = CLBackgroundActivitySession()

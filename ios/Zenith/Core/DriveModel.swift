@@ -89,6 +89,11 @@ final class DriveModel {
     private(set) var nearbyRoads: [RoadLine] = []
     /** Roads around the car that the radar cars keep driving at this hour: drawn orange on the maps. */
     private(set) var nearbyPatrols: [RoadLine] = []
+    /**
+     * Where the phone last was, shown on the map from "Démarrer" while the GPS searches (never given
+     * to the alerts); nil once the first fix has come.
+     */
+    private(set) var lastKnown: GeoPoint?
     /** Speed straight from each fix, before the road horizon: the big number. Nil in the demo. */
     private(set) var liveSpeed: Int?
     /** The position is missing during the drive (nil while fixes come): no speed is shown then. */
@@ -118,6 +123,7 @@ final class DriveModel {
         self.origin = origin
         liveSpeed = nil
         gpsOutage = nil
+        lastKnown = nil
         firstSight = nil
         lastTrip = nil
         running = true
@@ -125,6 +131,7 @@ final class DriveModel {
 
     func update(_ s: Snapshot) {
         snapshot = s
+        if lastKnown != nil { lastKnown = nil }
         if let alert = s.alerts.first {
             if var seen = firstSight, seen.id == alert.radar.id {
                 if alert.distanceM > seen.distanceM {
@@ -137,6 +144,11 @@ final class DriveModel {
         }
         gps.accuracyM = s.accuracyM
         gps.lastFix = Date()
+    }
+
+    /** Only before the first fix of the drive. */
+    func setLastKnown(_ p: GeoPoint) {
+        if running && snapshot == nil { lastKnown = p }
     }
 
     func setLiveSpeed(_ kmh: Int?) {
@@ -176,6 +188,7 @@ final class DriveModel {
         firstSight = nil
         running = false
         snapshot = nil
+        lastKnown = nil
         liveSpeed = nil
         gpsOutage = nil
         demo = false

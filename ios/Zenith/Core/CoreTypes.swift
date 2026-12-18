@@ -330,6 +330,11 @@ final class CarGlide {
                                headingDeg: s.headingDeg ?? -1, ahead: flat, nowMs: nowMs)
     }
 
+    /** No fix yet: the phone's last known position, standing still. */
+    func place(_ p: GeoPoint, nowMs: Int64) {
+        Bridge.shared.glideFix(g: core, lat: p.lat, lon: p.lon, speedKmh: -1, headingDeg: -1, ahead: [], nowMs: nowMs)
+    }
+
     /** The arrow now: position and heading (nil unknown); nil before the first fix. */
     func at(nowMs: Int64) -> (position: GeoPoint, headingDeg: Double?)? {
         guard let g = Bridge.shared.glideAt(g: core, nowMs: nowMs) else { return nil }

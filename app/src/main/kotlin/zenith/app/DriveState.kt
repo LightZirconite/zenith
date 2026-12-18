@@ -49,6 +49,7 @@ object DriveState {
     private val _liveSpeed = MutableStateFlow<Int?>(null)
     private val _gpsOutage = MutableStateFlow<GpsOutage?>(null)
     private val _lastTrip = MutableStateFlow<TripSummary?>(null)
+    private val _lastKnown = MutableStateFlow<LatLon?>(null)
     @Volatile
     private var trip = TripStats()
 
@@ -75,6 +76,12 @@ object DriveState {
     /** The position is missing during the drive (null while fixes come): no speed is shown then. */
     val gpsOutage: StateFlow<GpsOutage?> = _gpsOutage
 
+    /**
+     * Where the phone last was, shown on the map from "Démarrer" while the GPS searches (never
+     * given to the alerts); null once the first fix has come.
+     */
+    val lastKnown: StateFlow<LatLon?> = _lastKnown
+
     /** The running drive is the hidden simulated one. */
     val demo: StateFlow<Boolean> = _demo
 
@@ -95,6 +102,7 @@ object DriveState {
         _origin.value = origin
         _liveSpeed.value = null
         _gpsOutage.value = null
+        _lastKnown.value = null
         trip = TripStats()
         _lastTrip.value = null
         _running.value = true
@@ -104,8 +112,14 @@ object DriveState {
     internal fun update(snapshot: DriveSnapshot) {
         if (!_running.value) return
         _snapshot.value = snapshot
+        _lastKnown.value = null
         trip.add(snapshot.timeMs, snapshot.position, snapshot.speedKmh, snapshot.events.count { it is AlertEvent.Passed })
         _gps.update { it.copy(accuracyM = snapshot.gpsAccuracyM) }
+    }
+
+    /** Only before the first fix of the drive. */
+    internal fun lastKnown(position: LatLon) {
+        if (_running.value && _snapshot.value == null) _lastKnown.value = position
     }
 
     internal fun liveSpeed(kmh: Int?) {
@@ -133,6 +147,7 @@ object DriveState {
         if (_running.value) _lastTrip.value = trip.summary()
         _running.value = false
         _snapshot.value = null
+        _lastKnown.value = null
         _liveSpeed.value = null
         _gpsOutage.value = null
         _demo.value = false

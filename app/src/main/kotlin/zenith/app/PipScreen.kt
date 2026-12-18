@@ -120,6 +120,7 @@ fun PipScreen(
             ),
             // Split: the car rides in the part of the map that stays.
             carAt = 0.5,
+            compass = false,
             overlay = PipMapShade,
         )
         Box(Modifier.fillMaxSize().background(PipBottomShade))

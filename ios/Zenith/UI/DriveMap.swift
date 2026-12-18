@@ -1,9 +1,11 @@
+import CoreLocation
 import MapLibre
 import SwiftUI
 import UIKit
 
 /**
- * Tilted map at the top of the drive screen (port of DriveMap.kt): arrow for the car, road ahead,
+ * Tilted map at the top of the drive screen (port of DriveMap.kt): arrow for the car on the move, a
+ * dot with a beam towards where the phone looks when still (core Puck), road ahead,
  * nearby radars as mini limit signs and control itineraries as an orange dashed line. The camera
  * frames the next radar on the road when there is one; dragging or pinching looks around, and the
  * camera comes back on its own 5 s after the gesture ends (momentum included), or at once on a tap.
@@ -16,11 +18,13 @@ struct DriveMap: View {
     var zones: [ZoneInfo] = []
     /** Height fraction where the car arrow sits, from the top. */
     var carAt: Double = 0.45
+    /** Where the phone last was, shown (a pale dot) until the first fix. */
+    var lastKnown: GeoPoint? = nil
 
     var body: some View {
         // The signs on the map show the driver's limit: 110 for a 130 radar in the rain, as the alerts say.
         let settings = SettingsStore.shared
-        DriveMapSurface(snapshot: snapshot, radars: radars, zones: zones, patrols: DriveModel.shared.nearbyPatrols, carAt: carAt, rules: LimitRules(raining: settings.raining, probationary: settings.probationary))
+        DriveMapSurface(snapshot: snapshot, lastKnown: lastKnown, radars: radars, zones: zones, patrols: DriveModel.shared.nearbyPatrols, carAt: carAt, rules: LimitRules(raining: settings.raining, probationary: settings.probationary))
             .background(Color.black)
     }
 }
@@ -28,6 +32,7 @@ struct DriveMap: View {
 /** Hosts the MapLibre view; every change goes through [DriveMapHolder], which skips what is unchanged. */
 private struct DriveMapSurface: UIViewRepresentable {
     let snapshot: Snapshot?
+    let lastKnown: GeoPoint?
     let radars: [RadarInfo]
     let zones: [ZoneInfo]
     let patrols: [RoadLine]
@@ -42,7 +47,12 @@ private struct DriveMapSurface: UIViewRepresentable {
         let holder = context.coordinator
         // Before following: the first camera already puts the car at its place.
         holder.frame(carAt)
-        if let snapshot { holder.show(snapshot) }
+        if let snapshot {
+            holder.show(snapshot)
+        } else if let lastKnown {
+            // "Démarrer": the map opens at once where the phone last was, while the satellites come.
+            holder.place(lastKnown)
+        }
         holder.showRadars(radars, active: Set(snapshot?.alerts.map { $0.radar.id } ?? []), rules: rules)
         holder.showZones(zones)
         holder.showPatrols(patrols)
@@ -67,11 +77,15 @@ private final class DriveMapView: MLNMapView {
 }
 
 /** Owns the map view and its style objects; every call is a no-op for the style until it is loaded. */
-private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecognizerDelegate {
+private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecognizerDelegate, CLLocationManagerDelegate {
     private static let styleURL = "https://tiles.openfreemap.org/styles/dark"
     private static let accent = mapColor(0x0A84FF)
     private static let zoneColor = mapColor(0xFF9F0A)
     private static let puck = "puck"
+    private static let dot = "dot"
+    private static let beam = "beam"
+    /** No compass reading for this long: the beam fades away. */
+    private static let beamStale: TimeInterval = 2
     private static let srcMe = "me"
     private static let srcAhead = "ahead"
     private static let srcRadars = "radars"
@@ -103,6 +117,21 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
     private var zones: [ZoneInfo] = []
     private var patrols: [RoadLine] = []
 
+    /** Arrow on the move, dot when still (core Puck). */
+    private var arrow = false
+    /** Only the phone's last known position so far: the dot is pale. */
+    private var provisional = false
+    private var placedAt: GeoPoint?
+    /** 1 = the dot, 0 = the arrow, eased between the two. */
+    private var dotness = 1.0
+    /** Which way the phone looks (true north), only while the dot shows on a visible screen. */
+    private var compass: CLLocationManager?
+    private var beamTarget: Double?
+    private var beamAt: TimeInterval = 0
+    private var beamNow: Double?
+    private var beamShown = 0.0
+    private var inBackground = false
+
     /** The driver is looking around: the camera stops following until then. */
     private var freeUntil: TimeInterval = 0
     private var gesture = false
@@ -133,10 +162,16 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         map.addGestureRecognizer(tap)
         map.onResize = { [weak self] in self?.resized() }
         self.map = map
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(wentAway), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(cameBack), name: UIApplication.willEnterForegroundNotification, object: nil)
+        updateCompass()
         return map
     }
 
     func release() {
+        NotificationCenter.default.removeObserver(self)
+        stopCompass()
         link?.invalidate()
         link = nil
         map?.delegate = nil
@@ -156,6 +191,68 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
     func show(_ s: Snapshot) {
         guard s != last else { return }
         follow(s)
+    }
+
+    /** No fix yet: the phone's last known position, until the first fix moves the dot. */
+    func place(_ p: GeoPoint) {
+        guard last == nil, p != placedAt else { return }
+        placedAt = p
+        provisional = true
+        glide.place(p, nowMs: Int64(now * 1000))
+        if zoomTarget == nil { zoomTarget = speedZoomNow }
+        startTicking()
+        tick(force: true)
+    }
+
+    // MARK: Compass
+
+    /** The beam's compass runs only while the dot shows, the map is on screen and the app in front. */
+    private func updateCompass() {
+        let wanted = !arrow && map != nil && !inBackground && CLLocationManager.headingAvailable()
+        if wanted && compass == nil {
+            let m = CLLocationManager()
+            m.delegate = self
+            m.headingFilter = 2
+            m.headingOrientation = headingOrientation()
+            m.startUpdatingHeading()
+            compass = m
+        } else if !wanted {
+            stopCompass()
+        }
+    }
+
+    private func stopCompass() {
+        compass?.stopUpdatingHeading()
+        compass?.delegate = nil
+        compass = nil
+    }
+
+    /** iOS turns the heading to the screen's way (landscape): the top of the picture. */
+    private func headingOrientation() -> CLDeviceOrientation {
+        switch map?.window?.windowScene?.effectiveGeometry.interfaceOrientation {
+        case .landscapeLeft: return .landscapeRight
+        case .landscapeRight: return .landscapeLeft
+        case .portraitUpsideDown: return .portraitUpsideDown
+        default: return .portrait
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
+        guard newHeading.headingAccuracy >= 0 else { return }
+        beamTarget = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
+        beamAt = now
+    }
+
+    func locationManagerShouldDisplayHeadingCalibration(_ manager: CLLocationManager) -> Bool { false }
+
+    @objc private func wentAway() {
+        inBackground = true
+        updateCompass()
+    }
+
+    @objc private func cameBack() {
+        inBackground = false
+        updateCompass()
     }
 
     func showRadars(_ list: [RadarInfo], active ids: Set<String>, rules: LimitRules) {
@@ -185,6 +282,10 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
      */
     private func follow(_ s: Snapshot) {
         last = s
+        provisional = false
+        let was = arrow
+        arrow = Cockpit.puckArrow(speedKmh: s.speedKmh, headingKnown: s.headingDeg != nil, wasArrow: arrow)
+        if arrow != was { updateCompass() }
         glide.fix(s, nowMs: Int64(now * 1000))
         (style?.source(withIdentifier: Self.srcAhead) as? MLNShapeSource)?.shape = (Self.line(s.ahead) as MLNShape?) ?? Self.empty()
         if let map, map.bounds.height > 0 {
@@ -239,7 +340,24 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
             }
         }
         let heading = bearing ?? 0
-        (style?.source(withIdentifier: Self.srcMe) as? MLNShapeSource)?.shape = Self.point(pose.position, ["h": heading])
+        // Arrow and dot melt into each other (a quarter of a second); the beam shows only with a
+        // fresh compass reading.
+        let ease = 1 - exp(-dt / 0.25)
+        dotness += ((arrow ? 0 : 1) - dotness) * ease
+        if let target = beamTarget { beamNow = Cockpit.compassEase(from: beamNow, target: target, dtMs: Int64(dt * 1000)) }
+        let fresh = beamTarget != nil && t - beamAt < Self.beamStale
+        beamShown += ((fresh ? dotness : 0) - beamShown) * ease
+        if let compass, map?.window != nil {
+            let o = headingOrientation()
+            if compass.headingOrientation != o { compass.headingOrientation = o }
+        }
+        (style?.source(withIdentifier: Self.srcMe) as? MLNShapeSource)?.shape = Self.point(pose.position, [
+            "h": heading,
+            "a": 1 - dotness,
+            "d": dotness * (provisional ? 0.55 : 1),
+            "b": beamNow ?? 0,
+            "bo": beamShown * (provisional ? 0.6 : 1),
+        ])
         guard let map, map.bounds.width > 0, map.bounds.height > 0, now >= freeUntil, let target = zoomTarget else { return }
         // Zoom eased over about a second, as the old per-fix animation did.
         let z = zoom.map { $0 + (target - $0) * (1 - exp(-dt / 0.9)) } ?? target
@@ -312,6 +430,8 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
     private func setUp(_ s: MLNStyle) {
         restyle(s)
         s.setImage(Self.puckImage(), forName: Self.puck)
+        s.setImage(Self.dotImage(), forName: Self.dot)
+        s.setImage(Self.beamImage(), forName: Self.beam)
 
         let patrolsSource = MLNShapeSource(identifier: Self.srcPatrols, shape: patrolShape(), options: nil)
         s.addSource(patrolsSource)
@@ -381,6 +501,17 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         limit.textIgnoresPlacement = NSExpression(forConstantValue: true)
         s.addLayer(limit)
 
+        // The beam: where the phone looks, a soft cone lying on the map under the dot.
+        let beam = MLNSymbolStyleLayer(identifier: "me-beam", source: meSource)
+        beam.iconImageName = NSExpression(forConstantValue: Self.beam)
+        beam.iconRotation = NSExpression(mglJSONObject: ["get", "b"] as [Any])
+        beam.iconOpacity = NSExpression(mglJSONObject: ["get", "bo"] as [Any])
+        beam.iconRotationAlignment = NSExpression(forConstantValue: "map")
+        beam.iconPitchAlignment = NSExpression(forConstantValue: "map")
+        beam.iconAllowsOverlap = NSExpression(forConstantValue: true)
+        beam.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+        s.addLayer(beam)
+
         let meGlow = MLNCircleStyleLayer(identifier: "me-glow", source: meSource)
         meGlow.circleColor = NSExpression(forConstantValue: Self.accent)
         meGlow.circleRadius = NSExpression(forConstantValue: 22)
@@ -389,9 +520,18 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         meGlow.circlePitchAlignment = NSExpression(forConstantValue: "map")
         s.addLayer(meGlow)
 
+        let dot = MLNSymbolStyleLayer(identifier: "me-dot", source: meSource)
+        dot.iconImageName = NSExpression(forConstantValue: Self.dot)
+        dot.iconOpacity = NSExpression(mglJSONObject: ["get", "d"] as [Any])
+        dot.iconPitchAlignment = NSExpression(forConstantValue: "map")
+        dot.iconAllowsOverlap = NSExpression(forConstantValue: true)
+        dot.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+        s.addLayer(dot)
+
         // Navigation arrow lying flat on the road, pointing the travel direction.
         let me = MLNSymbolStyleLayer(identifier: "me", source: meSource)
         me.iconImageName = NSExpression(forConstantValue: Self.puck)
+        me.iconOpacity = NSExpression(mglJSONObject: ["get", "a"] as [Any])
         me.iconRotation = NSExpression(mglJSONObject: ["get", "h"] as [Any])
         me.iconRotationAlignment = NSExpression(forConstantValue: "map")
         me.iconPitchAlignment = NSExpression(forConstantValue: "map")
@@ -498,6 +638,45 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
             path.lineWidth = side * 0.07
             UIColor.white.setStroke()
             path.stroke()
+        }
+    }
+}
+
+extension DriveMapHolder {
+    /** The still position: a blue dot in a white ring, softly shadowed. */
+    fileprivate static func dotImage() -> UIImage {
+        let side: CGFloat = 26
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
+            let cg = context.cgContext
+            let c = side / 2
+            cg.saveGState()
+            cg.setShadow(offset: .zero, blur: side * 0.12, color: UIColor.black.withAlphaComponent(0.53).cgColor)
+            UIColor.white.setFill()
+            cg.fillEllipse(in: CGRect(x: c - side * 0.36, y: c - side * 0.36, width: side * 0.72, height: side * 0.72))
+            cg.restoreGState()
+            mapColor(0x0A84FF).setFill()
+            cg.fillEllipse(in: CGRect(x: c - side * 0.27, y: c - side * 0.27, width: side * 0.54, height: side * 0.54))
+        }
+    }
+
+    /** The beam pointing up from the middle: a 60° cone of blue light fading outwards. */
+    fileprivate static func beamImage() -> UIImage {
+        let side: CGFloat = 120
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
+            let cg = context.cgContext
+            let c = CGPoint(x: side / 2, y: side / 2)
+            let cone = UIBezierPath()
+            cone.move(to: c)
+            // Up is -90°: the cone from -120° to -60°.
+            cone.addArc(withCenter: c, radius: side / 2, startAngle: -.pi * 2 / 3, endAngle: -.pi / 3, clockwise: true)
+            cone.close()
+            cg.addPath(cone.cgPath)
+            cg.clip()
+            let blue = mapColor(0x0A84FF)
+            let colors = [blue.withAlphaComponent(0.6).cgColor, blue.withAlphaComponent(0.33).cgColor, blue.withAlphaComponent(0).cgColor] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 0.45, 1]) {
+                cg.drawRadialGradient(gradient, startCenter: c, startRadius: 0, endCenter: c, endRadius: side / 2, options: [])
+            }
         }
     }
 }

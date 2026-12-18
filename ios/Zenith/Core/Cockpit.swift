@@ -22,6 +22,21 @@ enum Cockpit {
         Bridge.shared.cruising(speedKmh: Int32(speedKmh ?? -1), was: was)
     }
 
+    /** The position on the map: an arrow on the move, a dot with the phone's beam when still (core Puck). */
+    static func puckArrow(speedKmh: Int?, headingKnown: Bool, wasArrow: Bool) -> Bool {
+        Bridge.shared.puckArrow(speedKmh: Int32(speedKmh ?? -1), headingKnown: headingKnown, wasArrow: wasArrow)
+    }
+
+    /** The phone's last known position, [ageMs] old, can stand in until the first fix (core Puck). */
+    static func lastKnownUsable(ageMs: Int64) -> Bool {
+        Bridge.shared.lastKnownUsable(ageMs: ageMs)
+    }
+
+    /** The beam's heading eased toward [target] the short way round (core Compass.ease). */
+    static func compassEase(from: Double?, target: Double, dtMs: Int64) -> Double {
+        Bridge.shared.compassEase(from: from ?? -1, target: target, dtMs: dtMs)
+    }
+
     /** Gain from 0 to 1 for an interface sound at this output volume (0 to 1): loud volumes turn it down (core/Loudness.kt). */
     static func uiGain(volume: Float) -> Float {
         Bridge.shared.uiGain(volume: Int32((volume * 16).rounded()), max: 16)
