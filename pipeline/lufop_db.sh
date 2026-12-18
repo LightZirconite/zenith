@@ -3,11 +3,16 @@
 # in two copies: lufop.json.enc.bak is uploaded first, then lufop.json.enc. An upload that fails half
 # way (gh --clobber deletes the old asset before sending the new one) always leaves a copy at least
 # as new as the other: fetch takes the backup when the main asset is missing or unreadable.
-#   lufop_db.sh fetch   <lufop.json>   download + decrypt; nothing if the release has no base yet
+#   lufop_db.sh fetch   <lufop.json>   download + decrypt; nothing if the release has no base yet. A copy
+#                                      is kept beside it (<lufop.json>.fetched, never uploaded) for publish.
 #   lufop_db.sh publish <lufop.json>   encrypt + upload both copies, then drop any old plaintext copy.
 #                                      A base under 90 % of the published radars (Lufop answering empty
 #                                      lists?) is not published: the published one is kept, in <lufop.json>
 #                                      too, with the new call log (those calls were spent all the same).
+#                                      When the published base cannot be read back, the copy fetched at
+#                                      the start of the job stands for it: it is the one online (only
+#                                      radars.yml publishes the base, one run at a time), and stopping
+#                                      would lose this run's call log (next runs would overspend the quota).
 # Needs GH_TOKEN and LUFOP_DB_KEY. A base that exists must be read: any failure stops the job,
 # otherwise the harvest would restart from zero (its call log lost: quota overspent) and overwrite
 # the accumulated base.
@@ -43,7 +48,7 @@ read_copy() {
 }
 
 # The published base into $1 (the main copy, else the backup); returns 1 when the release has none,
-# stops the job when one is listed but none can be read.
+# 2 when one is listed but none can be read.
 published() {
   local out=$1 name
   for name in "$enc" "$bak"; do
@@ -55,12 +60,10 @@ published() {
     fi
     echo "::warning::$name illisible"
   done
-  if has "$enc" || has "$bak"; then
-    echo "::error::base Lufop présente sur la release mais illisible : rien n'est touché"
-    exit 1
-  fi
+  if has "$enc" || has "$bak"; then return 2; fi
   return 1
 }
+unreadable() { echo "::error::base Lufop présente sur la release mais illisible : rien n'est touché"; exit 1; }
 
 upload() {
   local attempt
@@ -74,7 +77,11 @@ upload() {
 
 case $mode in
   fetch)
-    if published "$path"; then
+    status=0
+    published "$path" || status=$?
+    if [ "$status" = 2 ]; then unreadable; fi
+    if [ "$status" = 0 ]; then
+      cp "$path" "$path.fetched"
       echo "base Lufop : $(radars "$path") radars"
     elif has lufop.json; then
       # Migration from the former plaintext base.
@@ -88,7 +95,15 @@ case $mode in
     need_key
     [ -f "$path" ] || { echo "pas de base Lufop à publier"; exit 0; }
     count=$(radars "$path")
-    if published "$tmp/published.json"; then
+    status=0
+    published "$tmp/published.json" || status=$?
+    if [ "$status" = 2 ]; then
+      [ -f "$path.fetched" ] || unreadable
+      echo "::warning::base publiée illisible : comparée à celle lue au début du job"
+      cp "$path.fetched" "$tmp/published.json"
+      status=0
+    fi
+    if [ "$status" = 0 ]; then
       before=$(radars "$tmp/published.json")
       if [ $((count * 10)) -lt $((before * 9)) ]; then
         echo "::warning::la base Lufop passerait de $before à $count radars (moins de 90 %) : radars publiés gardés"

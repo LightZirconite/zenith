@@ -29,6 +29,13 @@ jobs:
       # The author's Spotify app, for the Spotify sign-in (empty: the app says it is absent).
       SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID }}
     steps:
+      # Run by hand on a work branch, this would publish its APK as "latest", which phones install by
+      # themselves: only main publishes (no release without the author's say). A branch: build-apk.
+      - name: Main only
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::release ne publie que depuis main (lancée sur $GITHUB_REF_NAME) : rien n'est publié. Pour compiler une branche : build-apk."
+          exit 1
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v5
         with:

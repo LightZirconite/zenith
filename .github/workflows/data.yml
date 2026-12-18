@@ -5,6 +5,8 @@ name: data
 # so the APK link keeps pointing to the app release). radars.yml refreshes radars.json daily.
 # Built-up areas (landuse) are kept in the extract: roads without a limit get 50 / 80 from them
 # where it is clear (see build_roads.py), and the log checks that rule against the tagged roads.
+# Only on main (radars.yml starts it there): run by hand on another branch, it would publish the
+# data release with code nobody has reviewed, so it stops at once.
 on:
   schedule:
     - cron: "0 3 * * 1"
@@ -25,6 +27,11 @@ jobs:
       group: data-tiles
       cancel-in-progress: false
     steps:
+      - name: Main only
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::data ne tourne que sur main (lancé sur $GITHUB_REF_NAME) : rien n'est publié."
+          exit 1
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
@@ -121,8 +128,9 @@ jobs:
   # whatever came of the jobs above.
   alive:
     needs: [build, radars]
-    if: always()
+    if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Radars chain alive
         env:
@@ -131,7 +139,13 @@ jobs:
         run: |
           # A run left "queued" for ever by GitHub, without any job, does not count (see radars.yml).
           alive='select(.status != "completed") | select(.status == "in_progress" or ((.createdAt | fromdateiso8601) > (now - 10800)))'
-          # gh with retries: a transient API error must not leave the chain stopped.
-          retry() { for attempt in 1 2 3 4 5; do "$@" && return 0; [ "$attempt" = 5 ] || sleep $((30 * attempt)); done; return 1; }
-          busy=$(retry gh run list --workflow radars.yml --limit 10 --json status,createdAt -q "[.[] | $alive] | length")
-          if [ "$busy" = "0" ]; then echo "Chaîne radars arrêtée : relancée."; retry gh workflow run radars.yml --ref main -f chained=true; fi
+          # gh with retries, each try cut after 60 s: a transient API error must not leave the chain stopped.
+          retry() { for attempt in 1 2 3 4 5; do timeout 60 "$@" && return 0; [ "$attempt" = 5 ] || sleep $((30 * attempt)); done; return 1; }
+          # Unknown (API down): relaunched anyway; a chain started twice stops one of its runs at its own
+          # check (radars.yml, "newer run"), a chain left stopped would stay so.
+          busy=$(retry gh run list --workflow radars.yml --limit 10 --json status,createdAt -q "[.[] | $alive] | length") \
+            || { echo "::warning::exécutions de radars.yml illisibles : chaîne relancée par précaution."; busy=0; }
+          if [ "$busy" = "0" ]; then
+            echo "Chaîne radars arrêtée : relancée."
+            retry gh workflow run radars.yml --ref main -f chained=true || { echo "::error::chaîne radars pas relancée"; exit 1; }
+          fi

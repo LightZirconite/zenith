@@ -6,6 +6,16 @@ France is covered by search circles. Each run visits the least recently visited 
 ones, so dense areas end up fully covered. Radars are merged into the stored database: new ones
 added, seen ones refreshed, and ones missing twice in a row from a fully-read circle dropped.
 
+An answer far below what a circle used to give is the source failing, not news (Lufop answering
+empty lists would otherwise empty the base a few circles a run, under the publication guards,
+which only compare with the previous run): when the base knows at least DROP_MIN_COUNT radars in
+the circle and fewer than half of them come back, the call counts as failed (the circle waits
+RETRY_S and the run stops), nothing is counted missing, and the time of that first low answer is
+kept ("low"). The drop is accepted when a read at least CONFIRM_S later still lacks over half of
+them (an outage shorter than that costs nothing); any normal answer in between clears it. Measured
+on the known radars rather than on the last count, so the never-read children of a split circle
+are protected too.
+
 Quota: the database keeps the time of every call of the last 24 hours, and the calls of any
 24-hour window never exceed <budget> (so neither does any calendar day, whatever the number of
 runs). The workflow runs several times a day at irregular times; each run spends a random share
@@ -50,6 +60,8 @@ FRANCE_REFRESH_S = 7 * DAY_S
 ABROAD_REFRESH_S = 30 * DAY_S
 EMPTY_REFRESH_S = 180 * DAY_S
 RETRY_S = DAY_S  # a circle whose call failed waits this long: an error never pins the next runs to it
+DROP_MIN_COUNT = 10  # known radars in a circle from which losing half of them must be confirmed (module doc)
+CONFIRM_S = 3 * DAY_S  # …by a read this long after the first low answer
 RADIUS_KM = 45.0
 MIN_RADIUS_KM = 2.0
 USER_AGENT = "Zenith/0.1 (https://github.com/LightZirconite/zenith)"
@@ -229,8 +241,36 @@ def main():
             cell["failed"] = now
             print(f"arrêt après {used} requêtes : {e}")
             break
+        saturated = len(results) >= MAX_RESULTS and cell["r"] > MIN_RADIUS_KM
+        # Radars we know inside the circle but not returned: probably gone, if the circle was fully read.
+        # Only those believed there (not missed already) say whether the answer is plausible.
+        returned = {radar_id(r) for r in results if "lat" in r and "lng" in r}
+        gone, inside, lost = [], 0, 0
+        if not saturated:
+            for rid, entry in db["radars"].items():
+                try:
+                    if distance_km(cell["lat"], cell["lon"], float(entry["lat"]), float(entry["lng"])) >= cell["r"] * 0.95:
+                        continue
+                except (TypeError, ValueError):
+                    continue
+                if rid not in returned:
+                    gone.append(rid)
+                if not entry.get("missing"):
+                    inside += 1
+                    lost += rid not in returned
+        if inside >= DROP_MIN_COUNT and lost * 2 > inside:
+            low = cell.setdefault("low", now)
+            where = f"zone {cell['lat']},{cell['lon']} ({cell['r']:g} km)"
+            if now - low < CONFIRM_S:
+                # Stopped like any failed call: if the source is down, the rest of the share is kept.
+                cell["failed"] = now
+                print(f"{where} : {lost} des {inside} radars connus absents de la réponse, réponse ignorée (panne de Lufop ? "
+                      f"acceptée si elle se confirme dans {CONFIRM_S // DAY_S} jours) ; arrêt après {used} requêtes")
+                break
+            print(f"{where} : {lost} des {inside} radars connus absents, baisse confirmée, acceptée")
         used += 1
         cell.pop("failed", None)
+        cell.pop("low", None)
         cell["last"] = now
         cell["count"] = len(results)
         for r in results:
@@ -247,27 +287,19 @@ def main():
             else:
                 entry["first"] = db["radars"][rid].get("first", now)
             db["radars"][rid] = entry
-        if len(results) >= MAX_RESULTS and cell["r"] > MIN_RADIUS_KM:
+        if saturated:
             db["cells"].remove(cell)
             children = split(cell)
             for c in children:
                 c["fr"] = touches_france(c, france) if france else cell.get("fr", True)
             db["cells"].extend(children)
             continue
-        # Fully read circle: radars we know inside it but not returned are probably gone.
-        returned = {radar_id(r) for r in results if "lat" in r and "lng" in r}
-        for rid, entry in list(db["radars"].items()):
-            if rid in returned:
-                continue
-            try:
-                inside = distance_km(cell["lat"], cell["lon"], float(entry["lat"]), float(entry["lng"])) < cell["r"] * 0.95
-            except (TypeError, ValueError):
-                continue
-            if inside:
-                entry["missing"] = entry.get("missing", 0) + 1
-                if entry["missing"] >= 2:
-                    del db["radars"][rid]
-                    dropped += 1
+        for rid in gone:
+            entry = db["radars"][rid]
+            entry["missing"] = entry.get("missing", 0) + 1
+            if entry["missing"] >= 2:
+                del db["radars"][rid]
+                dropped += 1
     save(db, path)
     fr = [c for c in db["cells"] if c.get("fr", True)]
     abroad = [c for c in db["cells"] if not c.get("fr", True)]
