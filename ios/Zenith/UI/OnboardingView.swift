@@ -11,12 +11,16 @@ private enum OnboardingPalette {
 /** One authorization of the welcome, in the order the big button asks for them. */
 private enum OnboardingStep: CaseIterable {
     case location, notifications, motion, appleMusic
+
+    /** Apple Music is recommended: it never holds the driver back (Permissions.missing). */
+    var required: Bool { self != .appleMusic }
 }
 
 /**
  * Every authorization Zenith needs, each with the reason in plain words, so none of iOS's prompts
- * comes as a surprise (port of Onboarding.kt). All are required: the screen comes back whenever one
- * is missing (outside a drive), and lets the driver through only once everything is granted. A bar
+ * comes as a surprise (port of Onboarding.kt). All are required but Apple Music (recommended, as
+ * Android's music access): the screen comes back whenever a required one is missing (outside a
+ * drive), and lets the driver through only once every required one is granted. A bar
  * fills as they come, each granted step lights up with a check and a ring of light, and the one big
  * button walks through the missing ones before turning into a glowing "C'est parti".
  */
@@ -38,14 +42,14 @@ struct OnboardingView: View {
 
     var body: some View {
         let missing = permissions.missing
-        let total = steps.count
+        let total = steps.filter(\.required).count
         LargeTitlePage(
             title: returning ? "Autorisations" : "Bienvenue",
             bottom: {
                 OnboardingGoButton(missing: missing) {
                     if missing == 0 {
                         onDone()
-                    } else if let next = steps.first(where: { !granted($0) }) {
+                    } else if let next = steps.first(where: { $0.required && !granted($0) }) {
                         ask(next)
                     }
                 }
@@ -146,7 +150,7 @@ struct OnboardingView: View {
         case .location: return "Position précise"
         case .notifications: return "Notifications"
         case .motion: return "Démarrage en roulant"
-        case .appleMusic: return "Apple Music"
+        case .appleMusic: return "Apple Music · conseillé"
         }
     }
 

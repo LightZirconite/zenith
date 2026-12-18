@@ -6,8 +6,9 @@ import UIKit
 import UserNotifications
 
 /**
- * The authorizations Zenith asks for, as on Android (all required, explained before iOS's own
- * prompt): position (then "Toujours"), notifications, motion (start while riding), Apple Music.
+ * The authorizations Zenith asks for, as on Android (explained before iOS's own prompt): position
+ * (then "Toujours"), notifications, motion (start while riding), all required; Apple Music only
+ * recommended, like Android's music access.
  * [refresh] reads them again (at launch and each return to the app). Main thread.
  */
 @Observable
@@ -36,14 +37,13 @@ final class Permissions: NSObject, CLLocationManagerDelegate {
     /** Everything granted (the drive screen opens); the motion start counts only when wanted. */
     var allGranted: Bool { missing == 0 }
 
-    /** How many authorizations are still missing. */
+    /** How many required authorizations are still missing; Apple Music is recommended, it never counts. */
     var missing: Int {
         var n = 0
         if location != .always { n += 1 }
         if !notifications { n += 1 }
         // A device without motion coprocessor (some iPads) cannot give it: never blocks the welcome.
         if SettingsStore.shared.motionWanted && CMMotionActivityManager.isActivityAvailable() && !motion { n += 1 }
-        if !appleMusic { n += 1 }
         return n
     }
 
