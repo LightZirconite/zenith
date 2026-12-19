@@ -110,7 +110,7 @@ final class SettingsStore {
         raiseVolume = bool("raise_volume", true)
         autoStop = bool("auto_stop", true)
         autoStart = bool("auto_start", true)
-        if d.object(forKey: "auto_start_invite") == nil { d.set(!autoStart, forKey: "auto_start_invite") }
+        if d.object(forKey: "auto_start_invite") == nil { d.set(!bool("auto_start", true), forKey: "auto_start_invite") }
         autoStartInvite = d.bool(forKey: "auto_start_invite")
         autoPauseSince = (d.object(forKey: "auto_pause_since") as? NSNumber)?.int64Value ?? 0
         motionQuietSince = (d.object(forKey: "motion_quiet_since") as? NSNumber)?.int64Value ?? 0
