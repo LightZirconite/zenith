@@ -3,6 +3,8 @@ package zenith.app
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -20,7 +22,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,12 +32,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,10 +72,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import zenith.core.Cockpit
+import zenith.core.DriveSnapshot
 import zenith.core.PlaybackProgress
 import kotlin.math.abs
 
@@ -93,7 +99,16 @@ private enum class Glyph { PREVIOUS, PLAY, PAUSE, NEXT }
  * back further. [focus] (music mode, 0 to 1) brings it up the screen, brighter.
  */
 @Composable
-fun MusicBackdrop(media: MediaInfo, canvas: Boolean, calm: Boolean, focus: Float = 0f, modifier: Modifier = Modifier, fromRight: Boolean = false) {
+fun MusicBackdrop(
+    media: MediaInfo,
+    canvas: Boolean,
+    calm: Boolean,
+    focus: Float = 0f,
+    modifier: Modifier = Modifier,
+    fromRight: Boolean = false,
+    /** Landscape, the music's page (0 to 1): no fade at all, the video has the whole panel. */
+    whole: Float = 0f,
+) {
     val video = rememberCanvas(media, canvas)
     var videoShown by remember(video) { mutableStateOf(false) }
     var videoFailed by remember(video) { mutableStateOf(false) }
@@ -103,7 +118,7 @@ fun MusicBackdrop(media: MediaInfo, canvas: Boolean, calm: Boolean, focus: Float
     // The top fades to transparent (a mask, not a black band): faint high up, whole where the map has gone.
     // In landscape it comes in from the right instead, under the speed, beside the map.
     val veil = zen.bg
-    val mask = if (fromRight) Modifier.horizontalFade(blendStops(LandBackdropMask, LandBackdropMaskFocus, focus))
+    val mask = if (fromRight) Modifier.horizontalFade(blendStops(blendStops(LandBackdropMask, LandBackdropMaskFocus, focus), LandBackdropWhole, whole))
     else Modifier.verticalFade(blendStops(BackdropMask, BackdropMaskFocus, focus))
     Box(modifier.then(mask)) {
         // Blurred cover: a tiny copy upscaled is already soft, the blur (Android 12+) smooths it out.
@@ -164,13 +179,17 @@ private val LandBackdropMask = listOf(0f to 0f, 0.13f to 0.45f, 0.31f to 0.82f, 
 /** Landscape music mode (85 % of the scene): the reverse of LandMapInMusicMode the same way. */
 private val LandBackdropMaskFocus = listOf(0f to 0f, 0.07f to 0f, 0.227f to 0.55f, 0.38f to 0.88f, 0.6f to 1f)
 
+/** Landscape, the music's page: the backdrop whole (as many stops as the masks above, to blend with them). */
+private val LandBackdropWhole = listOf(0f to 1f, 0.1f to 1f, 0.25f to 1f, 0.5f to 1f, 1f to 1f)
+
 /**
  * Music controls under the alerts, for any player (Spotify, YouTube, Deezer…): cover, title,
  * artist and the buttons a driver needs, on a translucent strip over [MusicBackdrop]. The heart
  * (Spotify) shows when the strip is wide enough; a thin line at the bottom follows the track. A
- * tap anywhere off the buttons opens the player, the whole strip pressing in. [compact] (the phone
- * across): lower, a smaller cover. A video
- * (YouTube) shows its thumbnail wide. Swiping the strip changes track like on a
+ * tap anywhere off the buttons opens the player, the whole strip pressing in. Its [form] follows
+ * the moment ([Cockpit.Scene]): big when stopped (title, artist, heart, progress, large buttons),
+ * a low strip on the road (no cover: the Canvas is the picture), one line when fast or near a
+ * radar. A video's buttons go ten seconds back or forward. Swiping the strip changes track like on a
  * phone's lock screen: to the left the next one, to the right the previous one. Never by
  * accident: only a long, clearly sideways swipe counts, a tick and a label tell when it will,
  * coming back before letting go cancels it, and a second change waits a second.
@@ -178,8 +197,8 @@ private val LandBackdropMaskFocus = listOf(0f to 0f, 0.07f to 0f, 0.227f to 0.55
 @Composable
 fun MediaBar(
     media: MediaInfo,
-    /** Lower, a smaller cover: the phone across, the speed first. */
-    compact: Boolean = false,
+    /** How much of it shows, by the moment. */
+    form: Cockpit.Player = Cockpit.Player.SLIM,
     /** A tap off the buttons: the player itself. */
     onOpen: () -> Unit = {},
     onLike: () -> Unit = {},
@@ -197,12 +216,32 @@ fun MediaBar(
     val canSwipe by rememberUpdatedState(media.canControl)
     val swipe = remember { Animatable(0f) }
     val threshold = with(LocalDensity.current) { SWIPE_THRESHOLD.toPx() }
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().padding(bottom = 10.dp).height(if (compact) 58.dp else 72.dp)
+    val settle = spring<Dp>(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow)
+    val height by animateDpAsState(
+        when (form) {
+            Cockpit.Player.BIG -> BIG_PLAYER_HEIGHT
+            Cockpit.Player.SLIM -> 58.dp
+            Cockpit.Player.MINI -> 44.dp
+        },
+        settle,
+        label = "playerHeight",
+    )
+    val corner by animateDpAsState(
+        when (form) {
+            Cockpit.Player.BIG -> 28.dp
+            Cockpit.Player.SLIM -> 20.dp
+            Cockpit.Player.MINI -> 22.dp
+        },
+        settle,
+        label = "playerCorner",
+    )
+    val shape = RoundedCornerShape(corner)
+    Box(
+        Modifier.fillMaxWidth().padding(bottom = 10.dp).height(height)
             // The whole strip presses in and opens the player; a swipe or a button cancels it.
-            .tap(shape = RoundedCornerShape(20.dp), sound = UiSound.Kind.OPEN, lift = 0.98f, onClick = onOpen)
+            .tap(shape = shape, sound = UiSound.Kind.OPEN, lift = 0.98f, onClick = onOpen)
             .semantics { contentDescription = "Ouvrir le lecteur" }
-            .glass(RoundedCornerShape(20.dp))
+            .glass(shape)
             .pointerInput(Unit) {
                 var drift = 0f
                 var armed = false
@@ -250,59 +289,159 @@ fun MediaBar(
                 modifier = Modifier.align(if (swipe.value < 0) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = 18.dp),
             )
         }
-        // Below that width the heart would leave the title almost no room.
-        val roomForLike = maxWidth >= 340.dp
-
         val halo = TextStyle(shadow = Shadow(zen.halo.copy(alpha = 0.8f), blurRadius = 12f))
         val text = zen.text
         val secondary = zen.secondary
-        val placeholder = if (zen.dark) Color(0xFF2C2C30) else Color(0xFFE5E5EA)
-        val cover: @Composable () -> Unit = {
-            val art = if (compact) 40.dp else 52.dp
-            Box(
-                Modifier.size(width = if (media.video) art * 1.62f else art, height = if (media.video) art * 0.92f else art)
-                    .clip(RoundedCornerShape(10.dp)).background(placeholder),
-            ) {
-                media.art?.let {
-                    Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                }
-            }
-        }
-        val words: @Composable (Modifier) -> Unit = { modifier ->
-            Column(modifier) {
-                Text(
-                    media.title,
-                    color = text,
-                    fontSize = if (compact) 15.sp else 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = halo,
-                )
-                media.artist?.let { Text(it, color = secondary, fontSize = if (compact) 12.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = halo) }
-            }
-        }
-        val controls: @Composable () -> Unit = {
-            val like = media.like
-            if (like != null && roomForLike) HeartButton(like.liked, onLike)
-            val control = media.canControl
-            if (media.video) SeekButton("−10", "Reculer de 10 secondes") { onSeek(-10_000) } else GlyphButton(Glyph.PREVIOUS, "Précédent", control, onPrevious)
-            PlayButton(media.playing, control, onPlayPause)
-            if (media.video) SeekButton("+10", "Avancer de 10 secondes") { onSeek(10_000) } else GlyphButton(Glyph.NEXT, "Suivant", control, onNext)
-        }
+        val control = media.canControl
         val slide = Modifier.fillMaxSize().graphicsLayer {
             translationX = swipe.value
             alpha = 1f - (abs(swipe.value) / (threshold * 2.5f)).coerceIn(0f, 0.6f)
         }
-        Row(slide.padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                cover()
-                Spacer(Modifier.width(if (compact) 10.dp else 12.dp))
-                words(Modifier.weight(1f))
-            }
-            controls()
+        // Previous and next; a video goes ten seconds back or forward instead.
+        val back: @Composable () -> Unit = {
+            if (media.video) SeekButton("−10", "Reculer de 10 secondes") { onSeek(-10_000) } else GlyphButton(Glyph.PREVIOUS, "Précédent", control, onPrevious)
         }
-        media.progress?.let { ProgressLine(it, media.playing, Modifier.align(Alignment.BottomStart)) }
+        val forward: @Composable () -> Unit = {
+            if (media.video) SeekButton("+10", "Avancer de 10 secondes") { onSeek(10_000) } else GlyphButton(Glyph.NEXT, "Suivant", control, onNext)
+        }
+        Crossfade(form, slide, animationSpec = tween(260), label = "playerForm") { shown ->
+            when (shown) {
+                Cockpit.Player.BIG -> Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(media.title, color = text, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = halo)
+                            Text(media.artist ?: " ", color = secondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = halo)
+                        }
+                        media.like?.let { HeartButton(it.liked, onLike) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    ProgressLine(media.progress, media.playing, Modifier.padding(end = 8.dp).clip(CircleShape), thick = true)
+                    Spacer(Modifier.weight(1f))
+                    Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                        back()
+                        PlayButton(media.playing, control, onPlayPause, size = 56.dp)
+                        forward()
+                    }
+                }
+                Cockpit.Player.SLIM -> Row(Modifier.fillMaxSize().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(media.title, color = text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = halo)
+                        media.artist?.let { Text(it, color = secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = halo) }
+                    }
+                    back()
+                    PlayButton(media.playing, control, onPlayPause, size = 44.dp)
+                    forward()
+                }
+                Cockpit.Player.MINI -> Row(Modifier.fillMaxSize().padding(start = 16.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        media.artist?.let { "${media.title} · $it" } ?: media.title,
+                        color = text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = halo,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlyphButton(if (media.playing) Glyph.PAUSE else Glyph.PLAY, if (media.playing) "Pause" else "Lecture", control, onPlayPause, sound = if (media.playing) UiSound.Kind.PAUSE else UiSound.Kind.PLAY)
+                    forward()
+                }
+            }
+        }
+        // The thin line along the bottom edge; the big player has its own bar.
+        if (form == Cockpit.Player.SLIM) ProgressLine(media.progress, media.playing, Modifier.align(Alignment.BottomStart))
+    }
+}
+
+/** The big player's height: a little lower than first drawn (the author: "un poil trop gros"). */
+private val BIG_PLAYER_HEIGHT = 148.dp
+
+/**
+ * Landscape: the music's own page, over the Canvas that has the whole panel. The title big, the
+ * artist, the progress and the buttons at the bottom; the speed and the limit kept small in the top
+ * right corner; "‹ Carte" at the top left comes back to the map (so does the cover in the dock).
+ */
+@Composable
+fun MusicPage(
+    media: MediaInfo,
+    snapshot: DriveSnapshot?,
+    onBack: () -> Unit,
+    onOpen: () -> Unit,
+    onLike: () -> Unit,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onSeek: (Long) -> Unit,
+) {
+    val halo = TextStyle(shadow = Shadow(zen.halo.copy(alpha = 0.8f), blurRadius = 16f))
+    val bg = zen.bg
+    val control = media.canControl
+    val pill = RoundedCornerShape(50)
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to bg.copy(alpha = 0.25f), 0.3f to Color.Transparent, 0.5f to Color.Transparent, 1f to bg.copy(alpha = 0.7f)))) {
+        Box(
+            Modifier.align(Alignment.TopStart).padding(14.dp).height(42.dp)
+                .tap(shape = pill, sound = UiSound.Kind.CLOSE, onClick = onBack).glass(pill).padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("‹ Carte", color = zen.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        }
+        // The speed stays in sight, small: the page is for the music, the road goes on.
+        val live by DriveState.liveSpeed.collectAsState()
+        val speed = live ?: snapshot?.speedKmh
+        val limit = snapshot?.limitKmh
+        Row(
+            Modifier.align(Alignment.TopEnd).padding(14.dp).height(42.dp).glass(pill).padding(start = 14.dp, end = if (limit != null) 5.dp else 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                speed?.toString() ?: "--",
+                color = speedColor(speed, limit, zen.text),
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
+            Text(" km/h", color = zen.dim, fontSize = 12.sp)
+            if (limit != null) {
+                Spacer(Modifier.width(10.dp))
+                LimitSign(limit, uncertain = snapshot?.limitSource.isGuess(), size = 32.dp, rain = rainBadge(snapshot))
+            }
+        }
+        Column(
+            Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 28.dp, vertical = 18.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(
+                    Modifier.weight(1f).tap(shape = RoundedCornerShape(12.dp), sound = UiSound.Kind.OPEN, lift = 0.98f, onClick = onOpen)
+                        .semantics { contentDescription = "Ouvrir le lecteur" },
+                ) {
+                    Text(media.title, color = zen.text, fontSize = 28.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = halo)
+                    Text(media.artist ?: " ", color = zen.secondary, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = halo)
+                }
+                media.like?.let { HeartButton(it.liked, onLike) }
+            }
+            Spacer(Modifier.height(12.dp))
+            ProgressLine(media.progress, media.playing, Modifier.clip(CircleShape), thick = true)
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(30.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                if (media.video) SeekButton("−10", "Reculer de 10 secondes") { onSeek(-10_000) } else GlyphButton(Glyph.PREVIOUS, "Précédent", control, onPrevious, size = 19.dp)
+                PlayButton(media.playing, control, onPlayPause, size = 64.dp)
+                if (media.video) SeekButton("+10", "Avancer de 10 secondes") { onSeek(10_000) } else GlyphButton(Glyph.NEXT, "Suivant", control, onNext, size = 19.dp)
+            }
+        }
+    }
+}
+
+/** Under the cover in the landscape dock: the next track, one touch, without opening anything. */
+@Composable
+fun DockNext(width: Dp, enabled: Boolean, onClick: () -> Unit) {
+    val pill = RoundedCornerShape(50)
+    Box(
+        Modifier.size(width = width, height = 30.dp).tap(enabled = enabled, shape = pill, lift = 1.1f, onClick = onClick).glass(pill)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.35f }.semantics { contentDescription = "Titre suivant" },
+        contentAlignment = Alignment.Center,
+    ) {
+        val color = zen.text
+        Canvas(Modifier.size(12.dp)) { drawGlyph(Glyph.NEXT, color) }
     }
 }
 
@@ -345,9 +484,12 @@ fun MusicPrompt(compact: Boolean = false, onOpen: () -> Unit) {
     }
 }
 
-/** Thin line along the bottom edge; redrawn four times a second while playing, never recomposed. */
+/**
+ * Thin line along the bottom edge ([thick]: the bar of the big player); redrawn four times a
+ * second while playing, never recomposed. No [progress] (radio, live): the empty track alone.
+ */
 @Composable
-private fun ProgressLine(progress: PlaybackProgress, playing: Boolean, modifier: Modifier) {
+private fun ProgressLine(progress: PlaybackProgress?, playing: Boolean, modifier: Modifier, thick: Boolean = false) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(progress, playing) {
         now = SystemClock.elapsedRealtime()
@@ -358,23 +500,31 @@ private fun ProgressLine(progress: PlaybackProgress, playing: Boolean, modifier:
     }
     val line = zen.text
     Box(
-        modifier.fillMaxWidth().height(3.dp).drawBehind {
+        modifier.fillMaxWidth().height(if (thick) 4.dp else 3.dp).drawBehind {
             drawRect(line.copy(alpha = 0.16f))
-            drawRect(line.copy(alpha = 0.85f), size = Size(size.width * progress.fractionAt(now, playing), size.height))
+            if (progress != null) drawRect(line.copy(alpha = 0.85f), size = Size(size.width * progress.fractionAt(now, playing), size.height))
         },
     )
 }
 
 /** Big touch target, small drawn glyph: no icon library needed. Dimmed when the player takes no command. */
 @Composable
-private fun GlyphButton(glyph: Glyph, label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun GlyphButton(
+    glyph: Glyph,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    sound: UiSound.Kind = UiSound.Kind.TAP,
+    /** The drawing's size; the touch target stays 44. */
+    size: Dp = 15.dp,
+) {
     Box(
-        Modifier.size(44.dp).tap(enabled = enabled, shape = CircleShape, lift = 1.15f, onClick = onClick).clip(CircleShape)
+        Modifier.size(44.dp).tap(enabled = enabled, shape = CircleShape, sound = sound, lift = 1.15f, onClick = onClick).clip(CircleShape)
             .graphicsLayer { alpha = if (enabled) 1f else 0.35f }.semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
         val color = zen.text
-        Canvas(Modifier.size(15.dp)) { drawGlyph(glyph, color) }
+        Canvas(Modifier.size(size)) { drawGlyph(glyph, color) }
     }
 }
 
@@ -396,9 +546,9 @@ private fun SeekButton(text: String, label: String, onClick: () -> Unit) {
  * Dimmed when the player takes no command.
  */
 @Composable
-private fun PlayButton(playing: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun PlayButton(playing: Boolean, enabled: Boolean, onClick: () -> Unit, size: Dp = 48.dp) {
     Box(
-        Modifier.size(48.dp)
+        Modifier.size(size)
             .tap(
                 enabled = enabled,
                 shape = CircleShape,
@@ -422,7 +572,7 @@ private fun PlayButton(playing: Boolean, enabled: Boolean, onClick: () -> Unit) 
             label = "playGlyph",
         ) { on ->
             val glyph = zen.onProminent
-            Canvas(Modifier.size(16.dp)) { drawGlyph(if (on) Glyph.PAUSE else Glyph.PLAY, glyph) }
+            Canvas(Modifier.size(size / 3)) { drawGlyph(if (on) Glyph.PAUSE else Glyph.PLAY, glyph) }
         }
     }
 }

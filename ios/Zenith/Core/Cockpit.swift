@@ -17,7 +17,39 @@ enum Cockpit {
         return !s.alerts.isEmpty || s.section != nil || s.hazard != nil
     }
 
-    /** Moving on: the buttons get smaller and the shortcuts fold away; [was] the state so far. */
+    /** The moment the drive screen is laid out for (core Cockpit.Scene, same order). */
+    enum Scene: Int {
+        case stopped = 0
+        case road = 1
+        case fast = 2
+        case alert = 3
+
+        /** The speed ring's width in that moment, on a phone 390 wide. */
+        var ring: CGFloat { CGFloat(Bridge.shared.sceneRing(scene: Int32(rawValue))) }
+
+        /** How much of the music player shows in that moment. */
+        var player: Player { Player(rawValue: Int(Bridge.shared.scenePlayer(scene: Int32(rawValue)))) ?? .slim }
+
+        /** The whole bar of actions (the apps round Stop), else a small Stop alone. */
+        var fullActions: Bool { Bridge.shared.sceneFullActions(scene: Int32(rawValue)) }
+    }
+
+    /** How much of the music player shows (core Cockpit.Player, same order). */
+    enum Player: Int {
+        /** Title, artist, heart, progress and big buttons: there is time to touch it. */
+        case big = 0
+        /** One low strip: title, artist, the three buttons. */
+        case slim = 1
+        /** One line: the title, pause, next. */
+        case mini = 2
+    }
+
+    /** The moment by the speed and what is ahead; [was] the one so far. Unknown speed: nothing moves. */
+    static func scene(speedKmh: Int?, alerting: Bool, was: Scene) -> Scene {
+        Scene(rawValue: Int(Bridge.shared.scene(speedKmh: Int32(speedKmh ?? -1), alerting: alerting, was: Int32(was.rawValue)))) ?? was
+    }
+
+    /** Moving on: Stop steps back in the landscape dock; [was] the state so far. */
     static func cruising(speedKmh: Int?, was: Bool) -> Bool {
         Bridge.shared.cruising(speedKmh: Int32(speedKmh ?? -1), was: was)
     }

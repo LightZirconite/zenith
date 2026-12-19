@@ -1,25 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Status bar / notification icon: the logo's speedometer, white, centered on its own bounds.
-     The drawing spans x 26.5–81.5 and y 26.5–69.5 in the 108 logo grid (strokes included): a 58×58
-     viewport around its center (54, 48) keeps it centered and fills the status bar slot. -->
+<!-- Status bar / notification icon: the logo's two arcs in white, filling the 24 slot. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="58"
-    android:viewportHeight="58">
-    <group android:translateX="-25" android:translateY="-19">
-        <path
-            android:pathData="M33.22,66 A24,24 0 1,1 74.78,66"
-            android:strokeWidth="7"
-            android:strokeColor="#FFFFFF"
-            android:strokeLineCap="round" />
-        <path
-            android:pathData="M54,54 L62.5,40.9"
-            android:strokeWidth="6.5"
-            android:strokeColor="#FFFFFF"
-            android:strokeLineCap="round" />
-        <path
-            android:pathData="M49,54 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0"
-            android:fillColor="#FFFFFF" />
-    </group>
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M6.20,18.90 A8.2,8.2 0 0,1 17.61,7.12"
+        android:strokeWidth="3.2"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M20.18,12.59 A8.2,8.2 0 0,1 17.80,18.90"
+        android:strokeWidth="3.2"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
 </vector>

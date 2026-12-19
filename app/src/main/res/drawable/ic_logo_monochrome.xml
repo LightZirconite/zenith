@@ -1,30 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Zenith logo in one colour (themed icons): the same two arcs, the gap alone tells the red zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Drawing spans x 27.25–80.75, y 27.25–68.75 (center 54, 48). Scaled to 0.86 around that center
-         and moved down 7: centered at (54, 55), a touch low for the top-heavy dial, with room to
-         breathe inside every launcher mask (it used to nearly touch the circle). -->
-    <group
-        android:pivotX="54"
-        android:pivotY="48"
-        android:scaleX="0.86"
-        android:scaleY="0.86"
-        android:translateY="3">
-        <path
-            android:pathData="M33.22,66 A24,24 0 1,1 74.78,66"
-            android:strokeWidth="5.5"
-            android:strokeColor="#FFFFFF"
-            android:strokeLineCap="round" />
-        <path
-            android:pathData="M54,54 L62.5,40.9"
-            android:strokeWidth="5"
-            android:strokeColor="#FFFFFF"
-            android:strokeLineCap="round" />
-        <path
-            android:pathData="M49.5,54 a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0"
-            android:fillColor="#FFFFFF" />
-    </group>
+    <path
+        android:pathData="M38.44,72.56 A22,22 0 0,1 69.06,40.96"
+        android:strokeWidth="7.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M75.96,55.62 A22,22 0 0,1 69.56,72.56"
+        android:strokeWidth="7.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
 </vector>

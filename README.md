@@ -50,6 +50,7 @@ Zenith ne vient pas de l'App Store : il s'installe avec [SideStore](https://side
 |---|---|---|
 | Petite fenêtre au-dessus de Waze | fenêtre libre, carte complète | fenêtre image dans l'image, carte des routes autour de toi dessinée par Zenith (mêmes infos) |
 | Écran verrouillé | notification avec la vitesse et « Arrêter » | Activité en direct et Dynamic Island, avec « Arrêter » |
+| Logos de Waze et de Google Maps sur leurs boutons | donnés par le téléphone (l'icône de l'appli installée) | demandés une fois à l'App Store d'Apple, puis gardés 30 jours ; rien sur toi n'est envoyé |
 | Musique | tous les lecteurs (Spotify, YouTube, Deezer…) avec l'accès aux notifications ; sinon Spotify par compte connecté | Spotify (compte connecté) et Apple Music seulement |
 | Contrôle de Spotify | toujours avec l'accès aux notifications ; par compte connecté, avec Premium | précédent / pause / suivant avec Spotify Premium (règle de Spotify) |
 | Démarrage auto (désactivable d'un interrupteur) | en roulant ou à la connexion de la voiture | en roulant, et à la connexion de la voiture par une automatisation Raccourcis (voir plus bas) ; désactivé, l'automatisation reste mais ne démarre plus rien |
@@ -85,8 +86,9 @@ Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tourn
 - Musique à l'écran (Android : Spotify, YouTube, Deezer… ; iPhone : Spotify et Apple Music), avec le Canvas Spotify en grand derrière la carte (« Musique en avant » : la carte reprend tout dès qu'un radar arrive) ; glisse pour changer de titre, touche pour ouvrir le lecteur, « Lance ta musique » quand rien ne joue
 - Démarre seul quand tu roules (et sur Android quand l'une de tes voitures se connecte, ou dès que l'autoradio s'allume), s'arrête seul une fois garé
 - Mode pluie automatique, et la météo à l'écran (pluie, neige, orage, brouillard) dès l'ouverture, avec une goutte sur le panneau quand la pluie baisse la limite
-- Thème clair ou sombre, ou automatique comme le téléphone ; à l'écran en toute taille (téléphone debout ou couché, tablette, autoradio), en paysage façon CarPlay : un dock à gauche (heure, Waze, Maps, musique, Arrêter) et la carte fondue dans la musique à côté
-- Réglages rangés comme ceux de l'iPhone : un menu, une page par sujet
+- Thème clair ou sombre, ou automatique comme le téléphone ; à l'écran en toute taille (téléphone debout ou couché, tablette, autoradio), en paysage façon CarPlay : un dock à gauche (heure, Waze, Maps, musique, Arrêter), la carte fondue dans la musique à côté, et une page Musique qui s'ouvre depuis la pochette
+- Un écran qui suit le moment : à l'arrêt la musique a la place, sur la route la vitesse grandit, près d'un radar la carte et l'alerte prennent tout
+- Réglages rangés comme ceux de l'iPhone : un menu, une page par sujet (côte à côte sur tablette)
 - Mises à jour automatiques
 
 ## Autorisations (Android)

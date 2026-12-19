@@ -54,4 +54,36 @@ class CockpitTest {
         assertEquals(listOf(false, false, false, false, true, true, true, true, false, false, false, true), seen)
         assertTrue(Cockpit.cruising(null, true))
     }
+
+    @Test
+    fun `the screen follows the moment without shaking`() {
+        var scene = Cockpit.Scene.STOPPED
+        val speeds = listOf(0, 5, 10, 14, 15, 50, 99, 100, 90, 85, 84, 20, 10, 6, 5, 12)
+        val seen = speeds.map { scene = Cockpit.scene(it, alerting = false, was = scene); scene }
+        val s = Cockpit.Scene.STOPPED
+        val r = Cockpit.Scene.ROAD
+        val f = Cockpit.Scene.FAST
+        assertEquals(listOf(s, s, s, s, r, r, r, f, f, f, r, r, r, r, s, s), seen)
+    }
+
+    @Test
+    fun `an alert takes the screen, then the road comes back by the speed`() {
+        assertEquals(Cockpit.Scene.ALERT, Cockpit.scene(0, alerting = true, was = Cockpit.Scene.STOPPED))
+        assertEquals(Cockpit.Scene.ALERT, Cockpit.scene(null, alerting = true, was = Cockpit.Scene.FAST))
+        assertEquals(Cockpit.Scene.FAST, Cockpit.scene(120, alerting = false, was = Cockpit.Scene.ALERT))
+        assertEquals(Cockpit.Scene.STOPPED, Cockpit.scene(0, alerting = false, was = Cockpit.Scene.ALERT))
+        assertEquals(Cockpit.Scene.ROAD, Cockpit.scene(null, alerting = false, was = Cockpit.Scene.ALERT))
+        // No speed (GPS lost): the screen stays as it was.
+        assertEquals(Cockpit.Scene.FAST, Cockpit.scene(null, alerting = false, was = Cockpit.Scene.FAST))
+    }
+
+    @Test
+    fun `the speed grows and the player thins as the car goes faster`() {
+        val bySpeed = listOf(Cockpit.Scene.STOPPED, Cockpit.Scene.ROAD, Cockpit.Scene.FAST)
+        assertEquals(bySpeed.map { it.ring }.sorted(), bySpeed.map { it.ring })
+        assertEquals(listOf(Cockpit.Player.BIG, Cockpit.Player.SLIM, Cockpit.Player.MINI), bySpeed.map { it.player })
+        // Fast or near a radar: nothing to touch by accident but a small Stop.
+        assertEquals(listOf(true, true, false, false), Cockpit.Scene.entries.map { it.fullActions })
+        assertEquals(Cockpit.Player.MINI, Cockpit.Scene.ALERT.player)
+    }
 }

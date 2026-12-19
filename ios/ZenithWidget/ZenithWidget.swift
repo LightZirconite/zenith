@@ -409,39 +409,41 @@ private struct Countdown: View {
     }
 }
 
-/** Zenith's logo, small: the dial open at the bottom, its red zone on the right, the hub. */
+/**
+ * Zenith's logo "Arc", small: one thick arc of a gauge open at the bottom, white over its first
+ * two thirds, a gap, then the red zone. Where iOS draws the Activity in one colour, both parts
+ * take it: the gap alone tells the red zone.
+ */
 private struct LogoMark: View {
+    private static let red = Color(red: 1, green: 0x3B / 255, blue: 0x30 / 255)
+
     var body: some View {
         GeometryReader { geo in
-            let side = min(geo.size.width, geo.size.height)
-            let line = side * 0.11
+            let line = min(geo.size.width, geo.size.height) * 0.113
             ZStack {
-                LogoArc(start: 135, end: 405)
+                LogoArc(from: 0, to: 0.66)
                     .stroke(Color.white, style: StrokeStyle(lineWidth: line, lineCap: .round))
-                LogoArc(start: 310, end: 405)
-                    .stroke(Palette.red, style: StrokeStyle(lineWidth: line, lineCap: .round))
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: side * 0.18, height: side * 0.18)
-                    .position(x: geo.size.width / 2, y: geo.size.height * 0.59)
+                LogoArc(from: 0.82, to: 1)
+                    .stroke(LogoMark.red, style: StrokeStyle(lineWidth: line, lineCap: .round))
             }
         }
     }
 }
 
-/** An arc of the logo's dial, degrees clockwise from 3 o'clock. */
+/** A part of the logo's arc, 0 to 1 of its 270° clockwise from the bottom left (135° from 3 o'clock). */
 private struct LogoArc: Shape {
-    let start: Double
-    let end: Double
+    let from: Double
+    let to: Double
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
         let side = min(rect.width, rect.height)
+        // A little under the middle: the arc is open at the bottom, so the drawing sits centred.
         path.addRelativeArc(
-            center: CGPoint(x: rect.midX, y: rect.minY + side * 0.59),
-            radius: side * 0.36,
-            startAngle: .degrees(start),
-            delta: .degrees(end - start)
+            center: CGPoint(x: rect.midX, y: rect.minY + side * 0.55),
+            radius: side * 0.34,
+            startAngle: .degrees(135 + 270 * from),
+            delta: .degrees(270 * (to - from))
         )
         return path
     }

@@ -284,6 +284,19 @@ object Bridge {
 
     fun cruising(speedKmh: Int, was: Boolean): Boolean = Cockpit.cruising(speedKmh.takeIf { it >= 0 }, was)
 
+    /** The moment the drive screen is laid out for (Cockpit.Scene, by its ordinal); [was] the one so far. */
+    fun scene(speedKmh: Int, alerting: Boolean, was: Int): Int =
+        Cockpit.scene(speedKmh.takeIf { it >= 0 }, alerting, Cockpit.Scene.entries[was]).ordinal
+
+    /** The speed ring's width in that moment, on a phone 390 wide. */
+    fun sceneRing(scene: Int): Int = Cockpit.Scene.entries[scene].ring
+
+    /** How much of the music player shows in that moment (Cockpit.Player, by its ordinal). */
+    fun scenePlayer(scene: Int): Int = Cockpit.Scene.entries[scene].player.ordinal
+
+    /** The whole bar of actions in that moment, else a small Stop alone. */
+    fun sceneFullActions(scene: Int): Boolean = Cockpit.Scene.entries[scene].fullActions
+
     /** The position on the map is an arrow (true) or a dot with the phone's beam (Puck). */
     fun puckArrow(speedKmh: Int, headingKnown: Boolean, wasArrow: Boolean): Boolean =
         Puck.look(speedKmh.takeIf { it >= 0 }, headingKnown, if (wasArrow) Puck.Look.ARROW else Puck.Look.DOT) == Puck.Look.ARROW

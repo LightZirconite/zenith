@@ -5,6 +5,21 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
@@ -114,313 +129,361 @@ fun SettingsScreen(
     val view = LocalView.current
     val headUnit = remember { HeadUnit.isHeadUnit(context) }
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
-    // The phone's back gesture leaves a page for the menu first.
-    BackHandler(enabled = page != null) {
-        UiSound.play(UiSound.Kind.CLOSE, view)
-        page = null
-    }
     // The menu keeps its place and does not arrive again when a page is left.
     val menuScroll = rememberScrollState()
     var menuSeen by remember { mutableStateOf(false) }
-    AnimatedContent(
-        page,
-        transitionSpec = {
-            if (targetState != null) {
-                ContentTransform(
-                    slideInHorizontally(PageSpring) { it },
-                    slideOutHorizontally(PageSpring) { -it / 3 } + scaleOut(PageSpringFloat, targetScale = 0.94f) +
-                        fadeOut(tween(380), targetAlpha = 0.25f),
-                )
-            } else {
-                ContentTransform(
-                    slideInHorizontally(PageSpring) { -it / 3 } + scaleIn(PageSpringFloat, initialScale = 0.94f) + fadeIn(tween(380), initialAlpha = 0.25f),
-                    slideOutHorizontally(PageSpring) { it },
-                    // The page leaving stays on top while it slides away.
-                    targetContentZIndex = -1f,
-                )
+    // [selected]: the row lit in the menu when its page stands beside it, none when pages are pushed.
+    val menu: @Composable (SettingsPage?) -> Unit = { selected ->
+        val fresh = remember { !menuSeen }
+        LaunchedEffect(Unit) { menuSeen = true }
+        SettingsMenu(settings, version, update, mediaAllowed, spotify, menuScroll, fresh, selected, onBack) { page = it }
+    }
+    // A page's groups, the same pushed over the menu or beside it.
+    val rows: @Composable (SettingsPage) -> Unit = { shown ->
+        when (shown) {
+            SettingsPage.APPEARANCE -> AppearanceRows(settings.appearance) { a -> onChange { it.copy(appearance = a) } }
+            SettingsPage.SOUND -> {
+                Section(
+                    null,
+                    0,
+                    footer = "Musique en pause désactivée : pendant une annonce, la musique baisse seulement, puis remonte toute seule.",
+                ) {
+                    val noFrench by Speaker.frenchMissing.collectAsState()
+                    ToggleRow(
+                        "Annonces vocales",
+                        if (noFrench) {
+                            "Aucune voix française sur cet appareil : installe « Services vocaux Google » (ou une voix française) " +
+                                "dans les réglages de synthèse vocale. En attendant, seuls les bips sonnent."
+                        } else {
+                            "Une voix dit les alertes. Désactivé : seulement des bips"
+                        },
+                        settings.voice,
+                        icon = Glyphs.voice,
+                        tint = Color(0xFF5E5CE6),
+                    ) { on -> onChange { it.copy(voice = on) } }
+                    Divider()
+                    ToggleRow(
+                        "Monter le volume au départ",
+                        "À 60 % s'il est plus bas, pour bien entendre. Remis comme avant à l'arrêt",
+                        settings.raiseVolume,
+                        icon = Glyphs.volume,
+                        tint = Color(0xFFFF9F0A),
+                    ) { on -> onChange { it.copy(raiseVolume = on) } }
+                    Divider()
+                    ToggleRow(
+                        "Musique en pause pendant les alertes",
+                        "La musique s'arrête le temps de la voix et des bips de danger, puis reprend. Désactivé : elle baisse seulement",
+                        settings.pauseMusic,
+                        icon = Glyphs.pause,
+                        tint = Color(0xFFFF375F),
+                    ) { on -> onChange { it.copy(pauseMusic = on) } }
+                }
             }
-        },
-        label = "settingsPage",
-    ) { shown ->
-        if (shown == null) {
-            val fresh = remember { !menuSeen }
-            LaunchedEffect(Unit) { menuSeen = true }
-            SettingsMenu(settings, version, update, mediaAllowed, spotify, menuScroll, fresh, onBack) { page = it }
-            return@AnimatedContent
-        }
-        LargeTitlePage(title = shown.title, leading = { BackButton { page = null } }) {
-            when (shown) {
-                SettingsPage.APPEARANCE -> AppearanceRows(settings.appearance) { a -> onChange { it.copy(appearance = a) } }
-                SettingsPage.SOUND -> {
-                    Section(
-                        null,
-                        0,
-                        footer = "Musique en pause désactivée : pendant une annonce, la musique baisse seulement, puis remonte toute seule.",
-                    ) {
-                        val noFrench by Speaker.frenchMissing.collectAsState()
-                        ToggleRow(
-                            "Annonces vocales",
-                            if (noFrench) {
-                                "Aucune voix française sur cet appareil : installe « Services vocaux Google » (ou une voix française) " +
-                                    "dans les réglages de synthèse vocale. En attendant, seuls les bips sonnent."
-                            } else {
-                                "Une voix dit les alertes. Désactivé : seulement des bips"
-                            },
-                            settings.voice,
-                            icon = Glyphs.voice,
-                            tint = Color(0xFF5E5CE6),
-                        ) { on -> onChange { it.copy(voice = on) } }
-                        Divider()
-                        ToggleRow(
-                            "Monter le volume au départ",
-                            "À 60 % s'il est plus bas, pour bien entendre. Remis comme avant à l'arrêt",
-                            settings.raiseVolume,
-                            icon = Glyphs.volume,
-                            tint = Color(0xFFFF9F0A),
-                        ) { on -> onChange { it.copy(raiseVolume = on) } }
-                        Divider()
-                        ToggleRow(
-                            "Musique en pause pendant les alertes",
-                            "La musique s'arrête le temps de la voix et des bips de danger, puis reprend. Désactivé : elle baisse seulement",
-                            settings.pauseMusic,
-                            icon = Glyphs.pause,
-                            tint = Color(0xFFFF375F),
-                        ) { on -> onChange { it.copy(pauseMusic = on) } }
+            SettingsPage.ANNOUNCED -> {
+                Section(
+                    null,
+                    0,
+                    footer = "Les radars sont toujours annoncés. Pour n'entendre qu'eux, désactive tout ce qui est ici. " +
+                        "« Trop vite » veut dire : à la vitesse où un radar flasherait (56 dans un 50, 96 dans un 90, 138 dans un 130).\n\n" +
+                        "Voitures radar : personne ne sait où elles roulent aujourd'hui. Zenith connaît les routes et les heures où " +
+                        "elles ont roulé le plus souvent (mesures publiées par l'État) et te prévient quand tu y es.",
+                ) {
+                    ToggleRow("Excès de vitesse", "La voix dit « Limite 80 » quand tu roules trop vite", settings.speeding, icon = Glyphs.gauge, tint = Color(0xFFFF453A)) { on ->
+                        onChange { it.copy(speeding = on) }
+                    }
+                    Divider()
+                    ToggleRow("Bips de danger", "Des bips de plus en plus rapides si tu arrives trop vite sur un radar", settings.dangerBeeps, icon = Glyphs.sound, tint = Color(0xFFFF375F)) { on ->
+                        onChange { it.copy(dangerBeeps = on) }
+                    }
+                    Divider()
+                    ToggleRow("Résultat au passage", "Après un radar : « flash probable » si tu étais trop vite. Fin de tronçon : ta moyenne", settings.passResult, icon = Glyphs.check, tint = Color(0xFF30D158)) { on ->
+                        onChange { it.copy(passResult = on) }
+                    }
+                    Divider()
+                    ToggleRow("Itinéraires de contrôle", "Routes où un radar est déplacé d'une cabine à l'autre : prévenu en y entrant", settings.zones, icon = Glyphs.trip, tint = Color(0xFFFF9F0A)) { on ->
+                        onChange { it.copy(zones = on) }
+                    }
+                    Divider()
+                    ToggleRow("Dangers de la route", "Passages à niveau, virages dangereux, sorties d'école : prévenu avant", settings.hazards, icon = Glyphs.warning, tint = Color(0xFFFFD60A)) { on ->
+                        onChange { it.copy(hazards = on) }
+                    }
+                    Divider()
+                    ToggleRow("Radars autonomes possibles", "Endroits où un radar autonome est parfois posé : annoncés comme possibles. Désactivé : ni annoncés ni affichés", settings.possibleRadars, icon = Glyphs.camera, tint = Color(0xFFFF9F0A)) { on ->
+                        onChange { it.copy(possibleRadars = on) }
+                    }
+                    Divider()
+                    ToggleRow("Voitures radar", "Prévenu en arrivant sur une route où les voitures radar privées roulent souvent à cette heure-ci", settings.patrols, icon = Glyphs.car, tint = Color(0xFF64D2FF)) { on ->
+                        onChange { it.copy(patrols = on) }
+                    }
+                    Divider()
+                    ToggleRow("GPS perdu", "Prévenu quand le GPS ne répond plus depuis un moment : plus aucune alerte tant qu'il n'est pas revenu", settings.sayGps, icon = Glyphs.auto, tint = Color(0xFF8E8E93)) { on ->
+                        onChange { it.copy(sayGps = on) }
                     }
                 }
-                SettingsPage.ANNOUNCED -> {
-                    Section(
-                        null,
-                        0,
-                        footer = "Les radars sont toujours annoncés. Pour n'entendre qu'eux, désactive tout ce qui est ici. " +
-                            "« Trop vite » veut dire : à la vitesse où un radar flasherait (56 dans un 50, 96 dans un 90, 138 dans un 130).\n\n" +
-                            "Voitures radar : personne ne sait où elles roulent aujourd'hui. Zenith connaît les routes et les heures où " +
-                            "elles ont roulé le plus souvent (mesures publiées par l'État) et te prévient quand tu y es.",
-                    ) {
-                        ToggleRow("Excès de vitesse", "La voix dit « Limite 80 » quand tu roules trop vite", settings.speeding, icon = Glyphs.gauge, tint = Color(0xFFFF453A)) { on ->
-                            onChange { it.copy(speeding = on) }
-                        }
-                        Divider()
-                        ToggleRow("Bips de danger", "Des bips de plus en plus rapides si tu arrives trop vite sur un radar", settings.dangerBeeps, icon = Glyphs.sound, tint = Color(0xFFFF375F)) { on ->
-                            onChange { it.copy(dangerBeeps = on) }
-                        }
-                        Divider()
-                        ToggleRow("Résultat au passage", "Après un radar : « flash probable » si tu étais trop vite. Fin de tronçon : ta moyenne", settings.passResult, icon = Glyphs.check, tint = Color(0xFF30D158)) { on ->
-                            onChange { it.copy(passResult = on) }
-                        }
-                        Divider()
-                        ToggleRow("Itinéraires de contrôle", "Routes où un radar est déplacé d'une cabine à l'autre : prévenu en y entrant", settings.zones, icon = Glyphs.trip, tint = Color(0xFFFF9F0A)) { on ->
-                            onChange { it.copy(zones = on) }
-                        }
-                        Divider()
-                        ToggleRow("Dangers de la route", "Passages à niveau, virages dangereux, sorties d'école : prévenu avant", settings.hazards, icon = Glyphs.warning, tint = Color(0xFFFFD60A)) { on ->
-                            onChange { it.copy(hazards = on) }
-                        }
-                        Divider()
-                        ToggleRow("Radars autonomes possibles", "Endroits où un radar autonome est parfois posé : annoncés comme possibles. Désactivé : ni annoncés ni affichés", settings.possibleRadars, icon = Glyphs.camera, tint = Color(0xFFFF9F0A)) { on ->
-                            onChange { it.copy(possibleRadars = on) }
-                        }
-                        Divider()
-                        ToggleRow("Voitures radar", "Prévenu en arrivant sur une route où les voitures radar privées roulent souvent à cette heure-ci", settings.patrols, icon = Glyphs.car, tint = Color(0xFF64D2FF)) { on ->
-                            onChange { it.copy(patrols = on) }
-                        }
-                        Divider()
-                        ToggleRow("GPS perdu", "Prévenu quand le GPS ne répond plus depuis un moment : plus aucune alerte tant qu'il n'est pas revenu", settings.sayGps, icon = Glyphs.auto, tint = Color(0xFF8E8E93)) { on ->
-                            onChange { it.copy(sayGps = on) }
-                        }
+            }
+            SettingsPage.LIMITS -> {
+                Section(
+                    null,
+                    0,
+                    footer = "Pour la pluie, Zenith demande la météo pendant le trajet (Open-Meteo, gratuit) en n'envoyant qu'une " +
+                        "position approximative, à 10 km près.",
+                ) {
+                    ToggleRow("Jeune permis", "Tes limites : 110 sur autoroute, 100 sur voie rapide, 80 sur route", settings.probationary, icon = Glyphs.learner, tint = Color(0xFF30B0C7)) { on ->
+                        onChange { it.copy(probationary = on) }
+                    }
+                    Divider()
+                    ToggleRow("Pluie automatique", "S'il pleut, les limites baissent toutes seules (110 · 100 · 80)", settings.autoRain, icon = Glyphs.rain, tint = Color(0xFF0A84FF)) { on ->
+                        onChange { it.copy(autoRain = on) }
+                    }
+                    Divider()
+                    ToggleRow("Prévenir dès 3 km/h au-dessus", "Alerte dès 53 dans un 50, sans attendre la vitesse où un radar flashe", settings.earlySpeeding, icon = Glyphs.bell, tint = Color(0xFFFF9F0A)) { on ->
+                        onChange { it.copy(earlySpeeding = on) }
                     }
                 }
-                SettingsPage.LIMITS -> {
-                    Section(
-                        null,
-                        0,
-                        footer = "Pour la pluie, Zenith demande la météo pendant le trajet (Open-Meteo, gratuit) en n'envoyant qu'une " +
-                            "position approximative, à 10 km près.",
-                    ) {
-                        ToggleRow("Jeune permis", "Tes limites : 110 sur autoroute, 100 sur voie rapide, 80 sur route", settings.probationary, icon = Glyphs.learner, tint = Color(0xFF30B0C7)) { on ->
-                            onChange { it.copy(probationary = on) }
-                        }
-                        Divider()
-                        ToggleRow("Pluie automatique", "S'il pleut, les limites baissent toutes seules (110 · 100 · 80)", settings.autoRain, icon = Glyphs.rain, tint = Color(0xFF0A84FF)) { on ->
-                            onChange { it.copy(autoRain = on) }
-                        }
-                        Divider()
-                        ToggleRow("Prévenir dès 3 km/h au-dessus", "Alerte dès 53 dans un 50, sans attendre la vitesse où un radar flashe", settings.earlySpeeding, icon = Glyphs.bell, tint = Color(0xFFFF9F0A)) { on ->
-                            onChange { it.copy(earlySpeeding = on) }
-                        }
+            }
+            SettingsPage.SCREEN -> {
+                Section(
+                    null,
+                    0,
+                    footer = "Musique en avant : dès qu'un radar, un tronçon ou un danger arrive, la carte reprend tout l'écran, puis la musique " +
+                        "revient. La vitesse reste toujours à sa place.\n\n" +
+                        "Canvas : environ 3 Mo par titre, gardés sur le téléphone ; tous les titres n'en ont pas, sinon la pochette floutée. " +
+                        "Les alertes de conduite sonnent toujours, même sans les sons des boutons.",
+                ) {
+                    ToggleRow(
+                        "Musique en avant",
+                        if (settings.canvasFirst) {
+                            "La vidéo de ta musique garde la plus grande partie de l'écran, la carte reste en haut"
+                        } else {
+                            "Désactivé : la carte prend l'écran dès que tu roules, la vidéo de ta musique ne monte qu'à l'arrêt"
+                        },
+                        settings.canvasFirst,
+                        icon = Glyphs.canvas,
+                        tint = Color(0xFFFF2D55),
+                    ) { on -> onChange { it.copy(canvasFirst = on) } }
+                    Divider()
+                    ToggleRow("Canvas", "La petite vidéo en boucle des titres, derrière la carte", settings.spotifyCanvas, icon = Glyphs.canvas, tint = Color(0xFFBF5AF2)) { on ->
+                        onChange { it.copy(spotifyCanvas = on) }
+                    }
+                    Divider()
+                    ToggleRow(
+                        "Animations de départ et d'arrivée",
+                        if (settings.flight) {
+                            "Le saut dans les étoiles quand tu touches « Démarrer », et le retour vers l'accueil quand tu t'arrêtes"
+                        } else {
+                            "Désactivé : la carte s'ouvre dès que le GPS te trouve, et l'accueil revient tout de suite à l'arrêt"
+                        },
+                        settings.flight,
+                        icon = Glyphs.globe,
+                        tint = Color(0xFF5856D6),
+                    ) { on -> onChange { it.copy(flight = on) } }
+                    Divider()
+                    val skyStatus by SkyWatch.status.collectAsState()
+                    ToggleRow(
+                        "Météo à l'écran",
+                        if (settings.weatherFx) skyStatus else "Pluie, neige ou brouillard dessinés sur la carte, selon le temps qu'il fait",
+                        settings.weatherFx,
+                        icon = Glyphs.rain,
+                        tint = Color(0xFF5AC8FA),
+                    ) { on -> onChange { it.copy(weatherFx = on) } }
+                    Divider()
+                    ToggleRow("Sons des boutons", "Un petit son doux à chaque appui", settings.uiSounds, icon = Glyphs.sound, tint = Color(0xFFAF52DE)) { on ->
+                        onChange { it.copy(uiSounds = on) }
                     }
                 }
-                SettingsPage.SCREEN -> {
-                    Section(
-                        null,
-                        0,
-                        footer = "Musique en avant : dès qu'un radar, un tronçon ou un danger arrive, la carte reprend tout l'écran, puis la musique " +
-                            "revient. La vitesse reste toujours à sa place.\n\n" +
-                            "Canvas : environ 3 Mo par titre, gardés sur le téléphone ; tous les titres n'en ont pas, sinon la pochette floutée. " +
-                            "Les alertes de conduite sonnent toujours, même sans les sons des boutons.",
-                    ) {
-                        ToggleRow(
-                            "Musique en avant",
-                            if (settings.canvasFirst) {
-                                "La vidéo de ta musique garde la plus grande partie de l'écran, la carte reste en haut"
-                            } else {
-                                "Désactivé : la carte prend l'écran dès que tu roules, la vidéo de ta musique ne monte qu'à l'arrêt"
-                            },
-                            settings.canvasFirst,
-                            icon = Glyphs.canvas,
-                            tint = Color(0xFFFF2D55),
-                        ) { on -> onChange { it.copy(canvasFirst = on) } }
+            }
+            SettingsPage.MUSIC -> {
+                Section(
+                    null,
+                    0,
+                    footer = "Musique : Android appelle cela « accès aux notifications » ; Zenith n'y lit que la musique en cours. " +
+                        "Option grisée : Infos de l'appli Zenith → ⋮ → « Autoriser les paramètres restreints ».\n\n" +
+                        "Il faut l'un des deux : cet accès (tous les lecteurs) ou ton compte Spotify. Spotify n'accepte que 5 comptes, " +
+                        "ajoutés par l'auteur.",
+                ) {
+                    InfoRow(
+                        "Musique",
+                        when {
+                            mediaAllowed -> "Titre, pochette et commandes de ton lecteur pendant la conduite"
+                            spotify.connected -> "Spotify connecté. Cet accès ajouterait les autres lecteurs (Deezer, YouTube Music…)"
+                            else -> "Obligatoire, ou bien ton compte Spotify : pour voir et piloter ta musique"
+                        },
+                        done = mediaAllowed,
+                        icon = Glyphs.music,
+                        tint = Color(0xFFFF2D55),
+                    )
+                    if (!mediaAllowed) {
                         Divider()
-                        ToggleRow("Canvas", "La petite vidéo en boucle des titres, derrière la carte", settings.spotifyCanvas, icon = Glyphs.canvas, tint = Color(0xFFBF5AF2)) { on ->
-                            onChange { it.copy(spotifyCanvas = on) }
-                        }
-                        Divider()
-                        ToggleRow(
-                            "Animations de départ et d'arrivée",
-                            if (settings.flight) {
-                                "Le saut dans les étoiles quand tu touches « Démarrer », et le retour vers l'accueil quand tu t'arrêtes"
-                            } else {
-                                "Désactivé : la carte s'ouvre dès que le GPS te trouve, et l'accueil revient tout de suite à l'arrêt"
-                            },
-                            settings.flight,
-                            icon = Glyphs.globe,
-                            tint = Color(0xFF5856D6),
-                        ) { on -> onChange { it.copy(flight = on) } }
-                        Divider()
-                        val skyStatus by SkyWatch.status.collectAsState()
-                        ToggleRow(
-                            "Météo à l'écran",
-                            if (settings.weatherFx) skyStatus else "Pluie, neige ou brouillard dessinés sur la carte, selon le temps qu'il fait",
-                            settings.weatherFx,
-                            icon = Glyphs.rain,
-                            tint = Color(0xFF5AC8FA),
-                        ) { on -> onChange { it.copy(weatherFx = on) } }
-                        Divider()
-                        ToggleRow("Sons des boutons", "Un petit son doux à chaque appui", settings.uiSounds, icon = Glyphs.sound, tint = Color(0xFFAF52DE)) { on ->
-                            onChange { it.copy(uiSounds = on) }
-                        }
-                    }
-                }
-                SettingsPage.MUSIC -> {
-                    Section(
-                        null,
-                        0,
-                        footer = "Musique : Android appelle cela « accès aux notifications » ; Zenith n'y lit que la musique en cours. " +
-                            "Option grisée : Infos de l'appli Zenith → ⋮ → « Autoriser les paramètres restreints ».\n\n" +
-                            "Il faut l'un des deux : cet accès (tous les lecteurs) ou ton compte Spotify. Spotify n'accepte que 5 comptes, " +
-                            "ajoutés par l'auteur.",
-                    ) {
-                        InfoRow(
-                            "Musique",
-                            when {
-                                mediaAllowed -> "Titre, pochette et commandes de ton lecteur pendant la conduite"
-                                spotify.connected -> "Spotify connecté. Cet accès ajouterait les autres lecteurs (Deezer, YouTube Music…)"
-                                else -> "Obligatoire, ou bien ton compte Spotify : pour voir et piloter ta musique"
-                            },
-                            done = mediaAllowed,
-                            icon = Glyphs.music,
-                            tint = Color(0xFFFF2D55),
+                        ActionRow(
+                            if (Build.VERSION.SDK_INT >= 33 && mediaStep == 1) "Débloquer (paramètres restreints)" else "Autoriser l'accès",
+                            sound = UiSound.Kind.OPEN,
+                            onClick = onAllowMedia,
                         )
-                        if (!mediaAllowed) {
-                            Divider()
-                            ActionRow(
-                                if (Build.VERSION.SDK_INT >= 33 && mediaStep == 1) "Débloquer (paramètres restreints)" else "Autoriser l'accès",
-                                sound = UiSound.Kind.OPEN,
-                                onClick = onAllowMedia,
-                            )
-                        }
-                        Divider()
-                        SpotifyRows(spotify, mediaAllowed, onSpotifyConnect, onSpotifyDisconnect)
                     }
+                    Divider()
+                    SpotifyRows(spotify, mediaAllowed, onSpotifyConnect, onSpotifyDisconnect)
                 }
-                SettingsPage.CAR -> {
-                    Section(
-                        null,
-                        0,
-                        footer = "Tu n'es pas au volant ? Touche « Arrêter » : Zenith ne se relance plus seul avant la fin du trajet. " +
-                            "Mieux vaut laisser le démarrage automatique activé.\n\n" +
-                            "Démarrage en roulant : Android demande « Activité physique », puis la position « Toujours autoriser » ; " +
-                            "sans elle, le GPS est coupé quand Zenith démarre seul.\n\n" +
-                            "L'arrêt automatique ne coupe jamais sur autoroute ni dans un bouchon. Une conduite lancée par ta voiture " +
-                            "s'arrête quand elle se déconnecte.",
-                    ) {
-                        ToggleRow(
-                            "Démarrage automatique",
-                            if (settings.autoStart) "Zenith se lance seul quand tu roules ou quand ta voiture se connecte" else "Zenith ne se lance que si tu touches « Démarrer »",
-                            settings.autoStart,
-                            icon = Glyphs.auto,
-                            tint = Color(0xFF32D74B),
-                        ) { on -> onChange { it.copy(autoStart = on) } }
-                        if (settings.autoStart) {
-                            if (headUnit) {
-                                Divider()
-                                ToggleRow("Démarrage à l'allumage", "Zenith se lance dès que l'autoradio s'allume avec le contact", settings.bootStart, icon = Glyphs.car, tint = Color(0xFF34C759)) { on ->
-                                    onChange { it.copy(bootStart = on) }
-                                }
+            }
+            SettingsPage.CAR -> {
+                Section(
+                    null,
+                    0,
+                    footer = "Tu n'es pas au volant ? Touche « Arrêter » : Zenith ne se relance plus seul avant la fin du trajet. " +
+                        "Mieux vaut laisser le démarrage automatique activé.\n\n" +
+                        "Démarrage en roulant : Android demande « Activité physique », puis la position « Toujours autoriser » ; " +
+                        "sans elle, le GPS est coupé quand Zenith démarre seul.\n\n" +
+                        "L'arrêt automatique ne coupe jamais sur autoroute ni dans un bouchon. Une conduite lancée par ta voiture " +
+                        "s'arrête quand elle se déconnecte.",
+                ) {
+                    ToggleRow(
+                        "Démarrage automatique",
+                        if (settings.autoStart) "Zenith se lance seul quand tu roules ou quand ta voiture se connecte" else "Zenith ne se lance que si tu touches « Démarrer »",
+                        settings.autoStart,
+                        icon = Glyphs.auto,
+                        tint = Color(0xFF32D74B),
+                    ) { on -> onChange { it.copy(autoStart = on) } }
+                    if (settings.autoStart) {
+                        if (headUnit) {
+                            Divider()
+                            ToggleRow("Démarrage à l'allumage", "Zenith se lance dès que l'autoradio s'allume avec le contact", settings.bootStart, icon = Glyphs.car, tint = Color(0xFF34C759)) { on ->
+                                onChange { it.copy(bootStart = on) }
                             }
-                            Divider()
-                            MotionRows(settings, permissions, onChange, onMotionPermission)
-                            Divider()
-                            CarRows(settings.cars, onPairCar, onUnpairCar)
                         }
                         Divider()
-                        ToggleRow("Arrêt automatique", "Zenith s'arrête seul une fois garé 10 min, si tu repars à pied ou sans GPS", settings.autoStop, icon = Glyphs.park, tint = Color(0xFF8E8E93)) { on ->
-                            onChange { it.copy(autoStop = on) }
-                        }
+                        MotionRows(settings, permissions, onChange, onMotionPermission)
+                        Divider()
+                        CarRows(settings.cars, onPairCar, onUnpairCar)
                     }
-                }
-                SettingsPage.PIP -> {
-                    Section(
-                        null,
-                        0,
-                        footer = "Elle s'ouvre quand tu passes sur Waze ou Maps pendant la conduite. Un double appui l'agrandit un moment.",
-                    ) {
-                        ToggleRow("Petite fenêtre carrée", "Plus grande. Désactivé : un bandeau fin qui laisse voir Waze", settings.pipLarge, icon = Glyphs.pip, tint = Color(0xFFFF9F0A)) { on ->
-                            onChange { it.copy(pipLarge = on) }
-                        }
-                    }
-                }
-                SettingsPage.APP -> {
-                    Section(null, 0) {
-                        InfoRow(
-                            "Mises à jour",
-                            when (update) {
-                                is UpdateState.UpToDate -> "À jour : version ${update.version}"
-                                UpdateState.Checking -> "Recherche d'une nouvelle version…"
-                                is UpdateState.Downloading -> "Téléchargement de la version ${update.version}… ${(update.progress * 100).roundToInt()} %"
-                                is UpdateState.Ready -> "Version ${update.version} téléchargée, elle s'installe"
-                                is UpdateState.Installing, is UpdateState.NeedsConfirmation -> "Installation en cours…"
-                                is UpdateState.Failed -> update.message
-                                is UpdateState.Blocked -> "Version ${update.version} bloquée par le téléphone (Blocage automatique)"
-                                UpdateState.Idle -> "Version $version. Zenith cherche une nouvelle version à chaque ouverture"
-                            },
-                            done = update is UpdateState.UpToDate,
-                            icon = Glyphs.update,
-                            tint = Color(0xFF0A84FF),
-                        )
-                        Divider()
-                        ActionRow("Rechercher maintenant", onClick = onCheckUpdate)
-                        Divider()
-                        ActionRow("Nouveautés de la version $version", sound = UiSound.Kind.OPEN, onClick = onWhatsNew)
-                        if (onSamsungSleep != null) {
-                            Divider()
-                            InfoRow("Samsung : jamais en veille", "Sinon Samsung endort Zenith et les alertes peuvent rester muettes", icon = Glyphs.park, tint = Color(0xFF8E8E93))
-                            Divider()
-                            ActionRow("Ouvrir la batterie de Samsung", sound = UiSound.Kind.OPEN, onClick = onSamsungSleep)
-                        }
-                        if (onShareTrip != null) {
-                            Divider()
-                            InfoRow("Dernier trajet", "Envoie-le si une alerte a manqué ou était fausse", icon = Glyphs.trip, tint = Color(0xFF8E8E93))
-                            Divider()
-                            ActionRow("Partager le trajet", sound = UiSound.Kind.OPEN, onClick = onShareTrip)
-                        }
+                    Divider()
+                    ToggleRow("Arrêt automatique", "Zenith s'arrête seul une fois garé 10 min, si tu repars à pied ou sans GPS", settings.autoStop, icon = Glyphs.park, tint = Color(0xFF8E8E93)) { on ->
+                        onChange { it.copy(autoStop = on) }
                     }
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            SettingsPage.PIP -> {
+                Section(
+                    null,
+                    0,
+                    footer = "Elle s'ouvre quand tu passes sur Waze ou Maps pendant la conduite. Un double appui l'agrandit un moment.",
+                ) {
+                    ToggleRow("Petite fenêtre carrée", "Plus grande. Désactivé : un bandeau fin qui laisse voir Waze", settings.pipLarge, icon = Glyphs.pip, tint = Color(0xFFFF9F0A)) { on ->
+                        onChange { it.copy(pipLarge = on) }
+                    }
+                }
+            }
+            SettingsPage.APP -> {
+                Section(null, 0) {
+                    InfoRow(
+                        "Mises à jour",
+                        when (update) {
+                            is UpdateState.UpToDate -> "À jour : version ${update.version}"
+                            UpdateState.Checking -> "Recherche d'une nouvelle version…"
+                            is UpdateState.Downloading -> "Téléchargement de la version ${update.version}… ${(update.progress * 100).roundToInt()} %"
+                            is UpdateState.Ready -> "Version ${update.version} téléchargée, elle s'installe"
+                            is UpdateState.Installing, is UpdateState.NeedsConfirmation -> "Installation en cours…"
+                            is UpdateState.Failed -> update.message
+                            is UpdateState.Blocked -> "Version ${update.version} bloquée par le téléphone (Blocage automatique)"
+                            UpdateState.Idle -> "Version $version. Zenith cherche une nouvelle version à chaque ouverture"
+                        },
+                        done = update is UpdateState.UpToDate,
+                        icon = Glyphs.update,
+                        tint = Color(0xFF0A84FF),
+                    )
+                    Divider()
+                    ActionRow("Rechercher maintenant", onClick = onCheckUpdate)
+                    Divider()
+                    ActionRow("Nouveautés de la version $version", sound = UiSound.Kind.OPEN, onClick = onWhatsNew)
+                    if (onSamsungSleep != null) {
+                        Divider()
+                        InfoRow("Samsung : jamais en veille", "Sinon Samsung endort Zenith et les alertes peuvent rester muettes", icon = Glyphs.park, tint = Color(0xFF8E8E93))
+                        Divider()
+                        ActionRow("Ouvrir la batterie de Samsung", sound = UiSound.Kind.OPEN, onClick = onSamsungSleep)
+                    }
+                    if (onShareTrip != null) {
+                        Divider()
+                        InfoRow("Dernier trajet", "Envoie-le si une alerte a manqué ou était fausse", icon = Glyphs.trip, tint = Color(0xFF8E8E93))
+                        Divider()
+                        ActionRow("Partager le trajet", sound = UiSound.Kind.OPEN, onClick = onShareTrip)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth >= COLUMNS_MIN_WIDTH) {
+            // Wide screen: the menu and the chosen page side by side; the back gesture leaves the settings.
+            SettingsColumns(page ?: SettingsPage.entries.first(), menu, rows)
+            return@BoxWithConstraints
+        }
+        // The phone's back gesture leaves a page for the menu first.
+        BackHandler(enabled = page != null) {
+            UiSound.play(UiSound.Kind.CLOSE, view)
+            page = null
+        }
+        AnimatedContent(
+            page,
+            transitionSpec = {
+                if (targetState != null) {
+                    ContentTransform(
+                        slideInHorizontally(PageSpring) { it },
+                        slideOutHorizontally(PageSpring) { -it / 3 } + scaleOut(PageSpringFloat, targetScale = 0.94f) +
+                            fadeOut(tween(380), targetAlpha = 0.25f),
+                    )
+                } else {
+                    ContentTransform(
+                        slideInHorizontally(PageSpring) { -it / 3 } + scaleIn(PageSpringFloat, initialScale = 0.94f) + fadeIn(tween(380), initialAlpha = 0.25f),
+                        slideOutHorizontally(PageSpring) { it },
+                        // The page leaving stays on top while it slides away.
+                        targetContentZIndex = -1f,
+                    )
+                }
+            },
+            label = "settingsPage",
+        ) { shown ->
+            if (shown == null) {
+                menu(null)
+            } else {
+                LargeTitlePage(title = shown.title, leading = { BackButton { page = null } }) { rows(shown) }
+            }
         }
     }
 }
+
+/**
+ * The settings on a wide screen (tablet): the menu on the left with the [selected] row lit, a
+ * hairline, then that row's page, which changes in a short crossfade instead of being pushed.
+ */
+@Composable
+private fun SettingsColumns(selected: SettingsPage, menu: @Composable (SettingsPage?) -> Unit, rows: @Composable (SettingsPage) -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        SpaceBackdrop(Modifier.fillMaxSize())
+        Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+            Box(Modifier.width(COLUMNS_MENU_WIDTH).fillMaxHeight()) { menu(selected) }
+            Box(Modifier.fillMaxHeight().width(0.5.dp).background(zen.hairline))
+            AnimatedContent(
+                selected,
+                Modifier.weight(1f).fillMaxHeight(),
+                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
+                label = "settingsColumn",
+            ) { shown ->
+                Box(
+                    Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
+                        .padding(start = 40.dp, end = 40.dp, top = 30.dp),
+                ) {
+                    Column(Modifier.widthIn(max = PAGE_MAX_WIDTH).fillMaxWidth()) {
+                        Text(shown.title, color = zen.text, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                        // Beside the menu a page is simply there: the crossfade is its arrival.
+                        CompositionLocalProvider(LocalCascade provides false) { rows(shown) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Whether a page's groups arrive in turn ([Modifier.cascade]): not beside the menu, where pages crossfade. */
+private val LocalCascade = compositionLocalOf { true }
 
 /**
  * The menu: Zenith and its radars at the top, then the categories in three groups, each with its
@@ -435,30 +498,32 @@ private fun SettingsMenu(
     spotify: SpotifyAccount,
     scroll: ScrollState,
     fresh: Boolean,
+    /** The row whose page stands beside the menu (wide screen), which then draws the sky for both. */
+    selected: SettingsPage?,
     onBack: () -> Unit,
     onOpen: (SettingsPage) -> Unit,
 ) {
-    LargeTitlePage(title = "Réglages", leading = { BackButton(onBack) }, scroll = scroll) {
+    LargeTitlePage(title = "Réglages", leading = { BackButton(onBack) }, scroll = scroll, backdrop = selected == null) {
         // Each group arrives in turn, top to bottom, the first time only.
         var order = 0
         Spacer(Modifier.height(4.dp))
         val data by DriveState.data.collectAsState()
         StatusCard(data, update, Modifier.cascade(order++, fresh))
         Section(null, order++, animate = fresh) {
-            MenuRow(SettingsPage.APPEARANCE, settings.appearance.label, Glyphs.appearance, Color(0xFF636366), onOpen)
+            MenuRow(SettingsPage.APPEARANCE, settings.appearance.label, Glyphs.appearance, Color(0xFF636366), selected, onOpen)
             Divider()
-            MenuRow(SettingsPage.SOUND, if (settings.voice) "Voix" else "Bips seuls", Glyphs.voice, Color(0xFF5E5CE6), onOpen)
+            MenuRow(SettingsPage.SOUND, if (settings.voice) "Voix" else "Bips seuls", Glyphs.voice, Color(0xFF5E5CE6), selected, onOpen)
             Divider()
             val told = listOf(
                 settings.speeding, settings.dangerBeeps, settings.passResult, settings.zones, settings.hazards,
                 settings.possibleRadars, settings.patrols, settings.sayGps,
             ).count { it }
-            MenuRow(SettingsPage.ANNOUNCED, if (told == 8) "Tout" else "Radars + $told", Glyphs.bell, Color(0xFFFF3B30), onOpen)
+            MenuRow(SettingsPage.ANNOUNCED, if (told == 8) "Tout" else "Radars + $told", Glyphs.bell, Color(0xFFFF3B30), selected, onOpen)
             Divider()
-            MenuRow(SettingsPage.LIMITS, if (settings.probationary) "Jeune permis" else null, Glyphs.gauge, Color(0xFFFF9F0A), onOpen)
+            MenuRow(SettingsPage.LIMITS, if (settings.probationary) "Jeune permis" else null, Glyphs.gauge, Color(0xFFFF9F0A), selected, onOpen)
         }
         Section(null, order++, animate = fresh) {
-            MenuRow(SettingsPage.SCREEN, null, Glyphs.screen, Color(0xFF0A84FF), onOpen)
+            MenuRow(SettingsPage.SCREEN, null, Glyphs.screen, Color(0xFF0A84FF), selected, onOpen)
             Divider()
             MenuRow(
                 SettingsPage.MUSIC,
@@ -469,12 +534,13 @@ private fun SettingsMenu(
                 },
                 Glyphs.music,
                 Color(0xFFFF2D55),
+                selected,
                 onOpen,
             )
             Divider()
-            MenuRow(SettingsPage.CAR, if (settings.autoStart) "Automatique" else "À la main", Glyphs.car, Color(0xFF34C759), onOpen)
+            MenuRow(SettingsPage.CAR, if (settings.autoStart) "Automatique" else "À la main", Glyphs.car, Color(0xFF34C759), selected, onOpen)
             Divider()
-            MenuRow(SettingsPage.PIP, if (settings.pipLarge) "Carrée" else "Bandeau", Glyphs.pip, Color(0xFFFF9F0A), onOpen)
+            MenuRow(SettingsPage.PIP, if (settings.pipLarge) "Carrée" else "Bandeau", Glyphs.pip, Color(0xFFFF9F0A), selected, onOpen)
         }
         Section(null, order++, animate = fresh) {
             MenuRow(
@@ -486,6 +552,7 @@ private fun SettingsMenu(
                 },
                 Glyphs.update,
                 Color(0xFF8E8E93),
+                selected,
                 onOpen,
             )
         }
@@ -503,22 +570,32 @@ private fun SettingsMenu(
     }
 }
 
-/** A category of the menu: its tile, its name, where it stands in gray, a chevron; opens its page. */
+/**
+ * A category of the menu: its tile, its name, where it stands in gray, a chevron; opens its page.
+ * [selected] (its page stands beside the menu): lit in the accent colour, its words in white.
+ */
 @Composable
-private fun MenuRow(page: SettingsPage, value: String?, icon: ImageVector, tint: Color, onOpen: (SettingsPage) -> Unit) {
+private fun MenuRow(page: SettingsPage, value: String?, icon: ImageVector, tint: Color, selected: SettingsPage?, onOpen: (SettingsPage) -> Unit) {
+    val lit = page == selected
+    val fill by animateColorAsState(zen.accent.copy(alpha = if (lit) 0.9f else 0f), tween(200), label = "menuRowFill")
+    val text by animateColorAsState(if (lit) Color.White else zen.text, tween(200), label = "menuRowText")
+    val dim by animateColorAsState(if (lit) Color.White else zen.dim, tween(200), label = "menuRowDim")
+    val chevron by animateColorAsState(if (lit) Color.White else zen.dim.copy(alpha = 0.7f), tween(200), label = "menuRowChevron")
     Row(
-        Modifier.fillMaxWidth().tap(sound = UiSound.Kind.OPEN, lift = 1f) { onOpen(page) }.padding(start = 18.dp, end = 16.dp, top = 11.dp, bottom = 11.dp),
+        Modifier.fillMaxWidth().tap(sound = UiSound.Kind.OPEN, lift = 1f) { onOpen(page) }
+            .padding(horizontal = 6.dp, vertical = 3.dp).background(fill, RoundedCornerShape(14.dp))
+            .padding(start = 12.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RowIcon(icon, tint)
-        Text(page.title, color = zen.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
+        Text(page.title, color = text, fontSize = 17.sp, modifier = Modifier.weight(1f))
         value?.let {
             Spacer(Modifier.width(8.dp))
-            Text(it, color = zen.dim, fontSize = 17.sp, maxLines = 1, softWrap = false)
+            Text(it, color = dim, fontSize = 17.sp, maxLines = 1, softWrap = false)
         }
         Spacer(Modifier.width(10.dp))
         // The forward chevron: the back one turned round.
-        Chevron(zen.dim.copy(alpha = 0.7f), Modifier.size(width = 7.dp, height = 12.dp).scale(scaleX = -1f, scaleY = 1f))
+        Chevron(chevron, Modifier.size(width = 7.dp, height = 12.dp).scale(scaleX = -1f, scaleY = 1f))
     }
 }
 
@@ -639,7 +716,7 @@ private fun BackButton(onBack: () -> Unit) {
  */
 @Composable
 private fun Section(title: String?, index: Int, footer: String? = null, animate: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.cascade(index, animate)) {
+    Column(Modifier.cascade(index, animate && LocalCascade.current)) {
         if (title != null) {
             Text(
                 title.uppercase(),

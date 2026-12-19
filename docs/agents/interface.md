@@ -10,7 +10,8 @@ Fichiers : Android `app/src/main/kotlin/zenith/app/` ; iPhone `ios/Zenith/UI/` (
 - **Rien d'interactif n'est muet ni figé** : chaque bouton passe par `tap` (pression liquide, son, vibration). Le son part une fois l'action réussie.
 - **Les règles d'écran vont dans `core`** (`Cockpit`, `Island`, `Sky`…) avec des tests, et valent pareil sur l'écran de conduite et dans la petite fenêtre. Ne pas les réécrire en Compose ni en Swift.
 - **Couleurs par le thème** : tout écran passe par `zen` (Android) / `Zen` (iPhone), jamais un blanc ou un noir écrit en dur, sauf ce qui reste sombre exprès (voir « Thème »).
-- **Paysage = dock à gauche et scène dans un panneau** (façon CarPlay). Ne pas revenir à une colonne ou un rail de boutons, ni à des boutons au milieu.
+- **Paysage = dock à gauche et scène dans un panneau** (façon CarPlay). Ne pas revenir à une colonne ou un rail de boutons, ni à des boutons au milieu, ni à un lecteur posé sur la scène ou tiré du dock (« dégueulasse ») : la musique a sa page.
+- **Tout l'écran suit le moment** (`Cockpit.Scene`) : ne pas figer la taille de la vitesse, du lecteur ou des boutons.
 - **Aucune carte de radar dans l'écran de conduite** : c'est l'île d'alerte qui parle. **Aucun cadre le long des bords de l'écran** (les coins changent d'un téléphone à l'autre).
 - **Retour dans les étoiles** : ni cercle qui se referme, ni grand trait qui rétrécit, ni éclair.
 - **Animations de départ et d'arrivée désactivées par défaut** (clé `flight_fx`). Un changement de valeur par défaut passe par une nouvelle clé, pour valoir aussi sur les applis déjà installées.
@@ -27,7 +28,9 @@ Ce qu'il veut :
 - L'allure d'iOS 27 : verre liquide, boutons qui gonflent sous le doigt, listes groupées, interrupteur et pile d'écrans d'iOS.
 - Un son doux sur chaque bouton, sans exception.
 - Simple : un écran, une vitesse, une limite, la prochaine alerte. Chaque ajout mérite sa place.
-- Le Canvas de la musique très en avant (« trop stylé »), sauf dès qu'il y a un danger ; le fondu entre la carte et le Canvas, aussi en paysage.
+- Le Canvas de la musique très en avant (« trop stylé », prioritaire sur la carte : « tu n'as pas besoin de voir la carte en permanence »), sauf dès qu'il y a un danger ; le fondu entre la carte et le Canvas, aussi en paysage.
+- Tout dynamique : selon la vitesse et ce qui arrive, chaque chose prend la place qu'elle mérite à ce moment-là.
+- Les vrais logos de Waze et de Google Maps sur leurs boutons.
 - Calme pendant la recherche du GPS, puis tout va vite dès que la position est là ; l'image calée sur le son.
 - Beau partout : portrait, paysage, tablette, petit écran de voiture.
 - Bien réglé par défaut : un nouveau réglage arrive avec la valeur qu'il choisirait.
@@ -37,7 +40,9 @@ Ce qu'il a refusé (ne pas y revenir) :
 - Une ligne ou un cadre rouge autour du téléphone ; des cartes de radar dans l'écran de conduite.
 - Clochettes aiguës, clics, impacts agressifs, fins de son nettes ; un bouton sans son.
 - En paysage : boutons au milieu de l'écran, boutons larges, bloc centré qui flotte.
-- Flèche à côté du texte des boutons Waze / Arrêter / Maps (« moche ») ; icônes à côté des textes et grosses cases de chiffres sur l'accueil.
+- Flèche à côté du texte des boutons Waze / Arrêter / Maps (« moche ») et tuiles dessinées par nous à la place des vrais logos ; icônes à côté des textes et grosses cases de chiffres sur l'accueil.
+- Accueil avec un cadran « Prêt à rouler » ou une carte des radars autour (« éclaté ») ; logo à aiguille ; logo « Z ».
+- Lecteur trop gros à l'arrêt (« un poil trop gros » à 164 de haut : il fait 148).
 - Au décollage : cadran à graduations, satellites en rectangles, orbites dessinées, contour autour de la Terre, points verts et traits ; un sas d'une seconde puis une plongée lente (« lents, un peu cons »).
 - Au retour : portail, liseré, éclair, Terre en plein écran, Terre très centrée (« bizarre »).
 - Liseré et ombre de couleur autour de l'île sur Android.
@@ -77,20 +82,32 @@ Ce qu'il a refusé (ne pas y revenir) :
 
 ## Écran de conduite, portrait (`DriveScreen`)
 
-- De haut en bas : la carte (80 % de la hauteur, `MAP_HEIGHT`), l'anneau de vitesse avec le panneau de limite, la carte Musique, puis une rangée de même hauteur, texte seul : « Waze » · « Arrêter » · « Maps ».
+- De haut en bas : la carte (80 % de la hauteur, `MAP_HEIGHT`), l'anneau de vitesse avec le panneau de limite, la carte Musique, puis la barre du bas.
+- **Tout suit le moment** (`Cockpit.Scene`, dans `core`, testé) :
+
+  | Moment | Quand | Anneau (téléphone de 390) | Lecteur | Barre du bas |
+  |---|---|---|---|---|
+  | `STOPPED` | 5 km/h et moins, jusqu'à 15 | 118 | grand (`BIG`) | Waze · Arrêter · Maps |
+  | `ROAD` | entre les deux | 164 | bandeau (`SLIM`) | Waze · Arrêter · Maps |
+  | `FAST` | dès 100 km/h, jusqu'à 85 | 236 | une ligne (`MINI`) | « Arrêter » seul, petit |
+  | `ALERT` | radar, tronçon ou danger (`Cockpit.alerting`) | 208, ombre douce derrière | une ligne | « Arrêter » seul, petit |
+
+  Les écarts (5/15, 100/85) évitent que l'écran bouge dans un bouchon. Vitesse inconnue : rien ne bouge. L'anneau suit la largeur de l'écran (× largeur / 390, entre 0,85 et 1,35) et change de taille en ressort.
+- **Barre du bas** (`ActionBar`) : une seule capsule de verre, 560 de large au plus. Accueil : 68 de haut, « Démarrer » en pastille blanche et le bouton Réglages rond au bout. Conduite : 56 de haut, l'appli de gauche, un filet, « Arrêter », un filet, l'appli de droite (icône de l'appli et son nom). Vite ou en alerte : elle se resserre à 42 % de la largeur et 42 de haut, « Arrêter » seul. « Arrêter » est écrit en rouge doux (#FF6961), partout.
+- **Icônes de Waze et de Maps** : les vraies. Android demande l'icône de l'appli installée au téléphone (`NavApp.icon`), rien n'est copié dans Zenith ; iPhone : voir `docs/agents/ios.md`. Icône introuvable : le nom seul (barre) ou une tuile de couleur à flèche (dock).
 - **Barre d'état cachée pendant toute la conduite** (`ImmersiveBars` / `immersiveBars`, de « Démarrer » au retour à l'accueil), sa place gardée : rien ne saute. À l'accueil, la barre du téléphone reste.
 - **Heure** en haut à gauche (`Clock` / `ClockLabel`, 16 pt demi-gras, chasse fixe, à la minute). **Batterie** en haut à droite, à la hauteur de l'heure, à droite de la caméra (`BatteryCorner` / `batteryCorner`) : pourcentage et petite pile, verte en charge, rouge à 20 % et moins ; cachée sur un autoradio. iPhone : la pile sans le chiffre (voir `docs/agents/ios.md`).
 - **Puces** (GPS faible, tunnel, itinéraire de contrôle, démo…) empilées sous l'heure, collées au coin haut gauche. « Voiture radar possible » remplace la puce de l'itinéraire et celle du GPS tant qu'elle est là. Heure, batterie et puces s'effacent quand l'île sort.
-- **Boutons selon la vitesse** (`Cockpit.cruising`) : dès 30 km/h (`CRUISE_FROM_KMH`), « Arrêter » devient plus bas et plus discret et les raccourcis Waze / Maps se replient ; ils reviennent sous 12 km/h (`CRUISE_UNDER_KMH`). L'écart évite le clignotement en ville.
+- En paysage seulement, `Cockpit.cruising` (30 / 12 km/h) rend « Arrêter » plus discret dans le dock.
 - Sur tablette, la colonne fait 640 dp au plus, centrée.
 
 ## Écran de conduite, paysage (téléphone couché, tablette, écran de voiture)
 
 Le portrait couché, sur le modèle de CarPlay. Constantes dans `DriveScreen.kt`, mêmes valeurs en Swift.
 
-- **Dock à gauche**, 96 dp/pt (`DOCK_WIDTH` / `dockWidth`). En conduite, de haut en bas : l'heure, la batterie dessous, des **tuiles** carrées avec leur nom dessous (Waze et Maps : tuiles de couleur à flèche, nos propres dessins, pas les icônes des autres applis ; musique : pochette et titre), et **Démarrer / Arrêter en bas** (`StartStop`, 15 sp/pt). À l'accueil : la tuile Réglages en haut (le bouton rond n'existe pas en paysage) et Démarrer en bas, au même endroit qu'Arrêter. Tuiles de 48 à 64 selon la hauteur ; elles arrivent une à une après l'atterrissage. En roulant, rien ne se replie dans le dock : seul « Arrêter » devient plus discret.
-- **Lecteur rangé dans sa tuile** : un appui sur la pochette sort la carte Musique compacte (420 de large au plus) du dock vers la droite, à la hauteur de la tuile (anneau blanc autour de la tuile) ; un second appui la range. Elle se range seule après 7 s sans toucher (`PLAYER_OPEN_MS` / `playerOpenS`), à une alerte, sans musique ou à l'arrêt. Rien ne joue : tuile « Musique » à note, qui ouvre l'appli de musique.
-- **La scène dans un panneau** aux coins arrondis (rayon 28, à 8 des bords, liseré fin ; `PANEL_RADIUS`, `PANEL_GAP`). Dedans : **la carte près du dock** (66 % du panneau, `LAND_MAP_WIDTH` ; voiture à 30 % de la largeur, `LAND_CAR_X`), fondue dans **le Canvas à droite** (62 % du panneau, 85 % en mode musique : `LAND_CANVAS_WIDTH`, `LAND_CANVAS_WIDE`), et **la vitesse par-dessus le Canvas** (centrée à 70 % du panneau, `LAND_SPEED_ROOM` ; anneau de 140 à 330 selon la place). Puces en haut à gauche du panneau.
+- **Dock à gauche**, 96 dp/pt (`DOCK_WIDTH` / `dockWidth`). En conduite, de haut en bas : l'heure, la batterie dessous, des **tuiles** carrées (Waze et Maps : leur vraie icône, leur nom dessous ; musique : la pochette, et dessous une petite capsule « titre suivant », `DockNext`), et **Démarrer / Arrêter en bas** (`StartStop`, 15 sp/pt). À l'accueil : la tuile Réglages en haut et Démarrer en bas, au même endroit qu'Arrêter. Tuiles de 44 à 64 selon la hauteur ; elles arrivent une à une après l'atterrissage. En roulant, rien ne se replie dans le dock : seul « Arrêter » devient plus discret.
+- **Pas de lecteur sur la scène : la musique a sa page** (`MusicPage`). Un appui sur la pochette du dock l'ouvre (anneau blanc autour de la tuile) : le Canvas prend tout le panneau (`whole`), la carte, la météo, l'anneau et les puces s'effacent ; par-dessus, « ‹ Carte » en haut à gauche, la vitesse et le panneau de limite en petit en haut à droite, et en bas le titre (28), l'artiste, le cœur, la barre de lecture et précédent / lecture (64) / suivant. « ‹ Carte » ou un second appui sur la pochette revient à la carte. Elle se ferme seule dès qu'une alerte arrive, sans musique, à l'arrêt de la conduite ou si l'écran passe en portrait. Pendant une alerte la pochette ne l'ouvre pas (bouton muet, petite vibration « non »). Rien ne joue : tuile « Musique » à note, qui ouvre l'appli de musique.
+- **La scène dans un panneau** aux coins arrondis (rayon 28, à 8 des bords, liseré fin ; `PANEL_RADIUS`, `PANEL_GAP`). Dedans : **la carte près du dock** (66 % du panneau, `LAND_MAP_WIDTH` ; voiture à 30 % de la largeur, `LAND_CAR_X`), fondue dans **le Canvas à droite** (62 % du panneau, 85 % en mode musique : `LAND_CANVAS_WIDTH`, `LAND_CANVAS_WIDE`), et **la vitesse par-dessus le Canvas** (centrée à 68 % du panneau, `LAND_SPEED_ROOM` ; anneau de 140 à 330 selon la place). Puces en haut à gauche du panneau.
 - Les fondus sont ceux du portrait, retournés : le masque de la carte (`LandMapAlone`, `LandMapOverCanvas`, `LandMapInMusicMode`) et celui du Canvas (`LandBackdropMask`, `LandBackdropMaskFocus`) sont l'inverse l'un de l'autre, point pour point à l'écran, pour qu'ils s'additionnent sans bande sombre.
 - iPhone : le panneau va jusqu'au bord droit (8 pt), sous l'encoche s'il le faut. Android respecte la barre de navigation.
 
@@ -150,7 +167,7 @@ Réglage « Animations de départ et d'arrivée » (section Écran, clé `flight
 
 ## Accueil, résumé, fenêtres
 
-- **Accueil** : le logo qui respire (174 dp, halo rouge qui s'épanouit à l'ouverture puis se calme), une seule ligne « 9 318 radars · à jour à 15:35 » (point vert sous 24 h, orange au-delà ; le nombre défile en comptant à l'ouverture), bouton Réglages rond en haut à droite, « Démarrer » qui émet de temps en temps une onde lumineuse, crédits « © OpenStreetMap · OpenFreeMap » (complets dans les réglages). Pas d'icône à côté des textes.
+- **Accueil** : le logo en grand, qui respire (232 dp au plus, 60 % de la largeur, 42 % de la hauteur ; halo rouge qui s'épanouit à l'ouverture puis se calme), « Zenith », une seule ligne « 9 318 radars · à jour à 15:35 » (point vert sous 24 h, orange au-delà ; le nombre défile en comptant à l'ouverture), et en bas la barre de verre : « Démarrer » en pastille blanche, qui émet de temps en temps une onde lumineuse, et le bouton Réglages rond à côté ; dessous, les crédits « © OpenStreetMap · OpenFreeMap » (complets dans les réglages). Pas d'icône à côté des textes. En paysage : Réglages en haut du dock, Démarrer en bas.
 - **Résumé du trajet** (`core/TripStats`) : à l'arrêt, une carte « Trajet terminé · 23 km · 32 min · 4 radars passés · 92 km/h au plus », 9 s ou jusqu'à un appui.
 - **Fenêtres de verre sur l'accueil**, jamais pendant une conduite ni l'une sur l'autre : Nouveautés, mise à jour bloquée (`UpdateBlockedWindow`), invitation au démarrage automatique (`AutoStartInviteWindow`). Leur logique : `docs/agents/conduite.md`.
 - **Premier lancement** (`Onboarding`) : une barre se remplit au fil des autorisations, chaque étape accordée s'allume (coche qui rebondit, anneau de lumière), le bouton roule de « encore 3 » à « C'est parti » qui pulse en vert.
@@ -160,6 +177,7 @@ Réglage « Animations de départ et d'arrivée » (section Écran, clé `flight
 
 - **Comme l'app Réglages d'iOS** : un menu (carte d'état en tête : radars, date de la base, « À jour » ; puis trois groupes : Apparence, Son et voix, Ce qui est annoncé, Limites de vitesse · Écran, Musique, En voiture, Petite fenêtre · Application). Chaque ligne a sa tuile de couleur, ce qu'elle vaut en gris (« Automatique », « Voix », « Radars + 5 », « Bandeau », « À jour »…) et un chevron.
 - Une **sous-page** par catégorie (`SettingsPage`, `MenuRow`), poussée depuis la droite ; retour par le bouton rond en verre à chevron, le geste retour d'Android ou un glissement depuis le bord gauche sur iPhone.
+- **Deux colonnes dès 840 dp/pt de large** (tablette ; `COLUMNS_MIN_WIDTH`, largeur mesurée dans l'écran des réglages) : le menu à gauche sur 392 (`COLUMNS_MENU_WIDTH`), un filet, puis à droite la page de la catégorie choisie (Apparence par défaut), avec son titre en gros (40) et sans bouton retour, 640 de large au plus. La ligne choisie est en bleu d'accent, textes blancs ; toucher une autre ligne change la page en fondu de 200 ms, sans la pousser. Le retour (bouton rond ou geste d'Android) quitte les réglages. En dessous de 840, rien ne change ; en repassant en étroit, la catégorie choisie reste ouverte.
 - **Mots simples** : chaque ligne dit ce qu'elle fait dans une phrase entière (« Zenith se lance seul quand… », « Désactivé : … »), sans jargon (pas de « marge déduite », « limite sûre », « Open-Meteo »). Les explications longues vont en pied de groupe, en paragraphes courts. Une description passe à la ligne autant qu'il faut (iOS : ni `lineLimit(1)` ni texte rétréci). Mêmes textes sur Android et iOS.
 - La ligne « Météo à l'écran » dit le dernier relevé (« Pluie · relevé à 18:42 ») ou pourquoi il n'y en a pas (position inconnue, réseau).
 - Ne pas nommer l'objet des réglages `Settings` sur Android (conflit avec `android.provider.Settings`) : `UserSettings`.
@@ -187,7 +205,8 @@ Réglage « Animations de départ et d'arrivée » (section Écran, clé `flight
 ## Écran de lancement et logo
 
 - Thème `Theme.Zenith` noir, logo sur fond sombre (Android 12+).
-- Icône adaptative : dessin réduit à 86 % et descendu de 3 (moyeu du cadran à 57, juste sous le milieu), pour respirer dans tous les masques. Vérifier tout changement de logo par un rendu (Playwright) dans un masque rond et un carré arrondi.
+- **Logo « Arc »** : un seul trait épais, l'arc d'un cadran ouvert en bas (270°), blanc (encre en clair) sur les deux premiers tiers, un vide, puis la zone rouge (#FF3B30) ; ni aiguille ni moyeu. Sur une case de 100 : centre 50,50, rayon 30, trait 10, bouts ronds, angle = 135° + 270° × t, encre de t = 0 à 0,66, rouge de 0,82 à 1. Android : `ic_logo_foreground`, `ic_logo_ink` (clair), `ic_logo_monochrome` et `ic_notification` (une couleur : le vide seul marque la zone). iPhone : `ZenithLogo`, le widget, `icon-1024.png` et `LaunchLogo`.
+- Icône adaptative : rayon 22, trait 7,5, centre descendu de 3 (54,57) pour paraître centré dans tous les masques. Vérifier tout changement de logo par un rendu (Playwright) dans un masque rond et un carré arrondi.
 
 ## Pièges
 
@@ -200,7 +219,7 @@ Réglage « Animations de départ et d'arrivée » (section Écran, clé `flight
 
 Rien ne tourne dans le conteneur ; le Swift n'est compilé que par `ios.yml`. À faire confirmer par l'auteur :
 
-- Paysage façon CarPlay : seule une maquette aux mesures du code lui a été montrée.
+- Toute la refonte de décembre 2026, validée sur maquettes seulement : accueil et barre du bas, logo Arc, écran qui suit le moment (tailles, passages d'un moment à l'autre, bouchons), lecteur en trois formes, page Musique et « suivant » du dock en paysage, vraies icônes de Waze et de Maps, réglages en deux colonnes sur tablette.
 - Thème clair et automatique, réglages en menu, heure et batterie, verre et interrupteur sur Android.
 - Départ et arrivée raccourcis, boum calé sur l'éclair (haut-parleur et Bluetooth), fluidité du globe.
 - Position fluide entre deux points (fluidité, batterie), caméra selon la vitesse, épingles des radars.

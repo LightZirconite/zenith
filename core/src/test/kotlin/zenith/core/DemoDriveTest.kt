@@ -64,4 +64,11 @@ class DemoDriveTest {
     fun `next radar is shown on the road before its alert`() {
         assertTrue(snaps.any { it.upcoming?.radar?.id == "demo-1" && it.upcoming.roadName == "D 107" && it.alerts.isEmpty() })
     }
+
+    @Test
+    fun `the screen changes with the moment along the demo`() {
+        var scene = Cockpit.Scene.STOPPED
+        val seen = snaps.map { scene = Cockpit.scene(it.speedKmh, Cockpit.alerting(it), scene); scene }.toSet()
+        assertTrue(Cockpit.Scene.ROAD in seen && Cockpit.Scene.ALERT in seen, "$seen")
+    }
 }
