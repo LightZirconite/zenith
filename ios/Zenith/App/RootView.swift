@@ -17,13 +17,26 @@ struct RootView: View {
     @AppStorage("spotify_declined") private var spotifyDeclined = false
     @State private var spotify = SpotifyAuth.shared
     @State private var whatsNew = WhatsNew.shared
+    @State private var settings = SettingsStore.shared
+    @State private var autoInviteReady = false
 
     /** After an update, once, on home: what this build brings (also from the settings, over them). */
     private var whatsNewOpen: Bool { whatsNew.state != .closed && !model.running && !showWelcome }
 
+    /**
+     * Once, for whoever had turned the automatic start off (SettingsStore.autoStartInvite): after the
+     * update's notes, on home, nothing else open.
+     */
+    private var autoInviteWanted: Bool {
+        settings.autoStartInvite && !settings.autoStart && onboarded && !showWelcome && !model.running && !showSettings && !whatsNewOpen
+    }
+
+    private var autoInviteOpen: Bool { autoInviteWanted && autoInviteReady }
+
     /** Spotify can only be read through the driver's account on iOS: asked for once, on the home screen. */
     private var askSpotify: Bool {
         !showWelcome && !model.running && !showSettings && spotify.configured && !spotify.connected && !spotifyDeclined && !whatsNewOpen
+            && !autoInviteOpen
     }
 
     private var showWelcome: Bool { !model.running && (!onboarded || !permissions.allGranted) }
@@ -66,12 +79,31 @@ struct RootView: View {
                         .transition(.opacity)
                         .zIndex(3)
                     }
+                    if autoInviteOpen {
+                        AutoStartInviteWindow { on in
+                            settings.autoStartInvite = false
+                            if on {
+                                settings.autoStart = true
+                                MotionStarter.shared.sync()
+                            }
+                        }
+                        .transition(.opacity)
+                        .zIndex(3)
+                    }
                 }
             }
         }
         .animation(.smooth(duration: 0.5), value: showWelcome)
         .animation(.spring(response: 0.5, dampingFraction: 0.85), value: askSpotify)
         .animation(.spring(response: 0.5, dampingFraction: 0.82), value: whatsNewOpen)
+        .animation(.spring(response: 0.5, dampingFraction: 0.82), value: autoInviteOpen)
+        .task(id: autoInviteWanted) {
+            autoInviteReady = false
+            guard autoInviteWanted else { return }
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            guard !Task.isCancelled else { return }
+            autoInviteReady = true
+        }
         // A drive started meanwhile: the window goes, it does not come back after the drive.
         .onChange(of: model.running) { _, running in if running { whatsNew.close() } }
         // On home, a moment after it settles (the welcome screen or the way back): the notes of an update.
@@ -153,5 +185,64 @@ private struct SpotifyInvite: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
         }
+    }
+}
+
+/**
+ * Once, for whoever had turned the automatic start off: it no longer opens at home, turn it back
+ * on? The same glass window as the update's notes (Android's AutoStartInviteWindow).
+ */
+private struct AutoStartInviteWindow: View {
+    let onAnswer: (Bool) -> Void
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.55).ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {}
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 12) {
+                    Image(systemName: "car.fill")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color(.sRGB, red: 0x34 / 255, green: 0xC7 / 255, blue: 0x59 / 255, opacity: 1)))
+                    Text("Démarrage automatique")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(Zen.text)
+                }
+                Text("Zenith ne s'ouvre plus tout seul à la maison : quand le téléphone croit être en voiture, il attend maintenant que la voiture roule vraiment avant de se montrer.")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Zen.text.opacity(0.8))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 12)
+                Text("Tu l'avais désactivé. Le réactiver ? Zenith se lancera seul dès que tu roules, sans que tu aies à y penser.")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Zen.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10)
+                Text("Réactiver")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(.sRGB, red: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, opacity: 1)))
+                    .tap(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), sound: .success, glow: PressShade) { onAnswer(true) }
+                    .padding(.top, 18)
+                Text("Laisser désactivé")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(Zen.text.opacity(0.85))
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .tap(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), sound: .close) { onAnswer(false) }
+                    .padding(.top, 10)
+            }
+            .padding(20)
+            .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .frame(maxWidth: 520)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+            .transition(.move(edge: .bottom).combined(with: .scale(scale: 0.9)).combined(with: .opacity))
+        }
+        .onAppear { UiSound.play(.open) }
     }
 }

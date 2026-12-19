@@ -42,6 +42,12 @@ final class SettingsStore {
     var autoStop: Bool { didSet { defaults.set(autoStop, forKey: "auto_stop") } }
     /** Master switch of every automatic start (riding, car shortcut): off, a drive only starts by hand. */
     var autoStart: Bool { didSet { defaults.set(autoStart, forKey: "auto_start") } }
+    /**
+     * Earlier versions opened Zenith at home when the phone wrongly said "in a vehicle", and some
+     * turned the automatic start off for it: those who had it off when this version came are asked
+     * once to turn it back on (Android's auto_start_invite). Whoever turns it off later is never asked.
+     */
+    var autoStartInvite: Bool { didSet { defaults.set(autoStartInvite, forKey: "auto_start_invite") } }
     /** Drive started by itself when the phone starts riding in a vehicle. */
     var motionStart: Bool { didSet { defaults.set(motionStart, forKey: "motion_start") } }
     /** Rain mode from the weather (Open-Meteo) while driving. */
@@ -104,6 +110,8 @@ final class SettingsStore {
         raiseVolume = bool("raise_volume", true)
         autoStop = bool("auto_stop", true)
         autoStart = bool("auto_start", true)
+        if d.object(forKey: "auto_start_invite") == nil { d.set(!autoStart, forKey: "auto_start_invite") }
+        autoStartInvite = d.bool(forKey: "auto_start_invite")
         autoPauseSince = (d.object(forKey: "auto_pause_since") as? NSNumber)?.int64Value ?? 0
         motionQuietSince = (d.object(forKey: "motion_quiet_since") as? NSNumber)?.int64Value ?? 0
         motionStart = bool("motion_start", true)

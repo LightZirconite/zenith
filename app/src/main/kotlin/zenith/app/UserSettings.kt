@@ -189,6 +189,27 @@ object UserSettings {
     private const val PAUSE_KEY = "auto_pause_since"
 
     /**
+     * Earlier versions opened Zenith at home when the phone wrongly said "in a vehicle", and some
+     * turned the automatic start off for it, then forgot to start Zenith when really driving. Those
+     * who had it off when this version came are asked once whether to turn it back on; whoever
+     * turns it off later is never asked. The answer is kept in [INVITE_KEY].
+     */
+    fun autoStartInvitePending(context: Context): Boolean {
+        init(context)
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!p.contains(INVITE_KEY)) p.edit { putBoolean(INVITE_KEY, !_state.value.autoStart) }
+        return p.getBoolean(INVITE_KEY, false) && !_state.value.autoStart
+    }
+
+    /** The invitation answered: [on] turns the automatic start back on. */
+    fun answerAutoStartInvite(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(INVITE_KEY, false) }
+        if (on) update(context) { it.copy(autoStart = true) }
+    }
+
+    private const val INVITE_KEY = "auto_start_invite"
+
+    /**
      * What started the drive under way, kept so that Android restarting the service after killing
      * the app (no intent) still knows a car started it: such a drive ends with the car, not parked.
      */

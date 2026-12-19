@@ -255,6 +255,18 @@ class MainActivity : ComponentActivity() {
             // A drive started meanwhile: the window goes, it does not come back after the drive.
             LaunchedEffect(running) { if (running) WhatsNew.close() }
             val whatsNewWanted = onboarded && !showWelcome && !showSettings && !running
+            // Once, for whoever had turned the automatic start off ([UserSettings.autoStartInvitePending]):
+            // after the "what's new" window, on home, nothing else open.
+            var autoInvite by remember { mutableStateOf(UserSettings.autoStartInvitePending(context)) }
+            var autoInviteReady by remember { mutableStateOf(false) }
+            val autoInviteWanted = autoInvite && !settings.autoStart && whatsNewWanted && whatsNew == WhatsNewState.Closed &&
+                update !is UpdateState.Blocked
+            LaunchedEffect(autoInviteWanted) {
+                autoInviteReady = false
+                if (!autoInviteWanted) return@LaunchedEffect
+                delay(1_600)
+                autoInviteReady = true
+            }
             LaunchedEffect(whatsNewWanted, resumeCount) {
                 if (!whatsNewWanted) return@LaunchedEffect
                 // A moment on home first: the welcome screen or the flight back are still settling.
@@ -407,6 +419,13 @@ class MainActivity : ComponentActivity() {
                     state = whatsNew,
                     visible = whatsNewOpen && blocked == null,
                     onClose = WhatsNew::close,
+                )
+                AutoStartInviteWindow(
+                    visible = autoInviteWanted && autoInviteReady,
+                    onAnswer = { on ->
+                        UserSettings.answerAutoStartInvite(context, on)
+                        autoInvite = false
+                    },
                 )
             } }
         }

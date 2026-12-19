@@ -38,6 +38,7 @@ enum class GpsOutage(val label: String) {
 /** Live state shared between [DriveService] and the UI. */
 object DriveState {
     private val _running = MutableStateFlow(false)
+    private val _waiting = MutableStateFlow(false)
     private val _snapshot = MutableStateFlow<DriveSnapshot?>(null)
     private val _gps = MutableStateFlow(GpsInfo())
     private val _data = MutableStateFlow(DataStatus())
@@ -54,6 +55,12 @@ object DriveState {
     private var trip = TripStats()
 
     val running: StateFlow<Boolean> = _running
+
+    /**
+     * A drive started by itself, hidden until the GPS proves the car moves ([DriveConfirm]): the
+     * service runs but nothing shows; [running] turns true once it is confirmed.
+     */
+    val waiting: StateFlow<Boolean> = _waiting
     val snapshot: StateFlow<DriveSnapshot?> = _snapshot
     val gps: StateFlow<GpsInfo> = _gps
     val data: StateFlow<DataStatus> = _data
@@ -105,7 +112,12 @@ object DriveState {
         _lastKnown.value = null
         trip = TripStats()
         _lastTrip.value = null
+        _waiting.value = false
         _running.value = true
+    }
+
+    internal fun waiting(on: Boolean) {
+        _waiting.value = on
     }
 
     /** Ignored once the drive is over: a step still finishing on the drive thread must not bring it back. */
@@ -146,6 +158,7 @@ object DriveState {
     internal fun stopped() {
         if (_running.value) _lastTrip.value = trip.summary()
         _running.value = false
+        _waiting.value = false
         _snapshot.value = null
         _lastKnown.value = null
         _liveSpeed.value = null

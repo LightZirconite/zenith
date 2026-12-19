@@ -119,7 +119,7 @@ object Updater {
      */
     fun install(context: Context) {
         val ready = _state.value as? UpdateState.Ready ?: return
-        if (DriveState.running.value) return
+        if (DriveState.running.value || DriveState.waiting.value) return
         installingSinceMs = System.currentTimeMillis()
         _state.value = UpdateState.Installing(ready.version)
         // Copying the APK to the installer takes seconds on slow storage (head units): off the main thread.
@@ -142,7 +142,7 @@ object Updater {
                     session.fsync(out)
                 }
                 // A drive started while the APK was being copied: not now, at the stop.
-                driving = DriveState.running.value
+                driving = DriveState.running.value || DriveState.waiting.value
                 if (!driving) {
                     val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                         if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0

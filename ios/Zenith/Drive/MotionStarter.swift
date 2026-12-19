@@ -6,8 +6,9 @@ import CoreMotion
  * Zenith in the background (about every 500 m, nearly no battery, app closed); the motion
  * coprocessor then says whether the phone rides in a vehicle, and the drive starts by itself (a
  * notification says so: the small window opens once Zenith is opened). Walking, running or cycling
- * for sure ends a drive it started, once slow ([DriveEngine.motionExit]); a false start that never
- * drives ends after 5 min (ParkDetector).
+ * for sure ends a drive it started, once slow ([DriveEngine.motionExit]). The coprocessor sometimes
+ * says "in a vehicle" on a sofa: such a drive stays hidden until the GPS proves the car moves, and
+ * ends without a trace after 5 min if it never does (core DriveConfirm).
  *
  * A drive starts when the phone gets into a vehicle, not each time iOS says it is in one (Android
  * only hears of the entry): after "Arrêter" or a false start, nothing starts until the phone has
@@ -74,7 +75,7 @@ final class MotionStarter: NSObject, CLLocationManagerDelegate {
     /** Woken by a significant change: what happened since the last drive, and is the phone riding now? */
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         let settings = SettingsStore.shared
-        guard settings.motionWanted, !DriveModel.shared.running else { return }
+        guard settings.motionWanted, !DriveEngine.shared.running else { return }
         let now = Date()
         // Back to the last "Arrêter" or false start (the coprocessor keeps a week), the last 3 minutes at least.
         let marks = [settings.motionQuietSince, settings.autoPauseSince].filter { $0 > 0 }.map { Date(timeIntervalSince1970: Double($0) / 1000) }
@@ -99,7 +100,7 @@ final class MotionStarter: NSObject, CLLocationManagerDelegate {
         let quiet = settings.motionQuietSince
         // Still in the vehicle of the drive that was stopped (12 h at most, like the pause after "Arrêter").
         if quiet > 0 && Date().timeIntervalSince1970 * 1000 - Double(quiet) < Self.historyS * 1000 { return }
-        guard !DriveModel.shared.running, DriveEngine.shared.autoStartAllowed else { return }
+        guard !DriveEngine.shared.running, DriveEngine.shared.autoStartAllowed else { return }
         DriveEngine.shared.start(origin: .motion)
     }
 }

@@ -621,6 +621,61 @@ fun UpdateBlockedWindow(visible: Boolean, version: String, onSettings: () -> Uni
 }
 
 /**
+ * Once, for whoever had turned the automatic start off ([UserSettings.autoStartInvitePending]):
+ * it no longer opens at home, turn it back on? The same glass window as the others.
+ */
+@Composable
+fun AutoStartInviteWindow(visible: Boolean, onAnswer: (Boolean) -> Unit) {
+    val view = LocalView.current
+    LaunchedEffect(visible) { if (visible) UiSound.play(UiSound.Kind.OPEN, view) }
+    BackHandler(enabled = visible) {
+        UiSound.play(UiSound.Kind.CLOSE, view)
+        onAnswer(false)
+    }
+    AnimatedVisibility(visible, enter = fadeIn(tween(350)), exit = fadeOut(tween(300))) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) { detectTapGestures { } })
+    }
+    Box(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(
+            visible,
+            enter = slideInVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) { it / 2 } +
+                scaleIn(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.9f) + fadeIn(tween(250)),
+            exit = slideOutVertically(tween(300)) { it / 3 } + scaleOut(tween(300), targetScale = 0.95f) + fadeOut(tween(250)),
+        ) {
+            Column(
+                Modifier.widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), zen.group).sheen()
+                    .verticalScroll(rememberScrollState()).padding(20.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    GlyphTile(Glyphs.car, Color(0xFF34C759), size = 34.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Démarrage automatique", color = zen.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Zenith ne s'ouvre plus tout seul à la maison : quand le téléphone croit être en voiture, il attend " +
+                        "maintenant que la voiture roule vraiment avant de se montrer.",
+                    color = zen.text.copy(alpha = 0.8f),
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Tu l'avais désactivé. Le réactiver ? Zenith se lancera seul dès que tu roules, sans que tu aies à y penser.",
+                    color = zen.text,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(8.dp))
+                InviteButton("Réactiver", Color(0xFF30D158), Color.Black, UiSound.Kind.SUCCESS) { onAnswer(true) }
+                InviteButton("Laisser désactivé", null, zen.text.copy(alpha = 0.85f), UiSound.Kind.CLOSE) { onAnswer(false) }
+            }
+        }
+    }
+}
+
+/**
  * What this version brings ([WhatsNew]): once after an update, on home, and again from the
  * settings. The same glass window as the others, its sections as short lists; a loading or
  * offline line when the notes are not there yet.

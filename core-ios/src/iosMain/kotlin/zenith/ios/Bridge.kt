@@ -8,6 +8,7 @@ import zenith.core.CanvasService
 import zenith.core.Cockpit
 import zenith.core.Compass
 import zenith.core.DangerBeeps
+import zenith.core.DriveConfirm
 import zenith.core.DemoDrive
 import zenith.core.DemoScenario
 import zenith.core.AutoStartPause
@@ -190,9 +191,17 @@ object Bridge {
 
     // ---- Parking, weather, trip ----
 
-    /** [falseStartMs] <= 0: none (a drive started by hand). */
-    fun parkDetector(startMs: Long, falseStartMs: Long): ParkDetector =
-        ParkDetector(startMs, falseStartMs = falseStartMs.takeIf { it > 0 })
+    fun parkDetector(startMs: Long): ParkDetector = ParkDetector(startMs)
+
+    /** A drive started by itself, hidden until the GPS proves the car moves: see DriveConfirm. */
+    fun driveConfirm(startMs: Long): DriveConfirm = DriveConfirm(startMs)
+
+    /** True: this fix confirms the drive. [speedKmh] / [accuracyM] -1 unknown. */
+    fun confirmOnFix(c: DriveConfirm, timeMs: Long, lat: Double, lon: Double, speedKmh: Double, accuracyM: Double): Boolean =
+        runCatching { c.onFix(timeMs, LatLon(lat, lon), speedKmh.takeIf { it >= 0 }, accuracyM.takeIf { it >= 0 }) }.getOrDefault(false)
+
+    /** True: never confirmed in time, the drive ends quietly. */
+    fun confirmExpired(c: DriveConfirm, nowMs: Long): Boolean = c.expired(nowMs)
 
     /** True: the drive is over. [speedKmh] -1 unknown. */
     fun parkOnFix(p: ParkDetector, timeMs: Long, lat: Double, lon: Double, speedKmh: Int, roadClass: String?, charging: Boolean): Boolean =
@@ -225,9 +234,6 @@ object Bridge {
     /** Asked every second: what to say about a signal that stays lost, or its return; empty for nothing (GpsLossVoice). */
     fun gpsVoice(lost: Boolean, off: Boolean, nowMs: Long): String =
         runCatching { gpsVoice.step(lost, off, nowMs)?.text }.getOrNull() ?: ""
-
-    /** The drive [p] ended is a false start: it ends whatever the "automatic stop" setting says. */
-    fun parkFalseStart(p: ParkDetector): Boolean = p.falseStart
 
     fun dangerBeeps() = DangerBeeps()
 

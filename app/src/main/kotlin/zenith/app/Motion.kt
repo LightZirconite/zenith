@@ -64,7 +64,7 @@ object Motion {
     /** The phone started riding in a vehicle: start the drive, or ask for a tap if Android refuses. */
     fun vehicleEntered(context: Context) {
         UserSettings.init(context)
-        if (!UserSettings.state.value.motionWanted || DriveState.running.value || !UserSettings.autoStartAllowed(context)) return
+        if (!UserSettings.state.value.motionWanted || DriveState.running.value || DriveState.waiting.value || !UserSettings.autoStartAllowed(context)) return
         val started = runCatching { DriveService.startMotion(context) }.isSuccess
         if (!started) CarLink.notifyTapToStart(context, "En voiture ?")
     }
