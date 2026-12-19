@@ -144,6 +144,7 @@ fun Modifier.cascade(index: Int, enabled: Boolean = true): Modifier {
 /**
  * A full page the iOS way over the sky of home: a large [title] that shrinks into the bar as the
  * page scrolls, [leading] in the bar (a back button), [bottom] pinned under the scrolling [content].
+ * Not [backdrop]: a column of a wider screen, which draws the sky once behind all of them.
  */
 @Composable
 fun LargeTitlePage(
@@ -151,11 +152,12 @@ fun LargeTitlePage(
     leading: @Composable () -> Unit = {},
     bottom: @Composable () -> Unit = {},
     scroll: ScrollState = rememberScrollState(),
+    backdrop: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val collapseAtPx = with(LocalDensity.current) { 56.dp.toPx() }
     Box(Modifier.fillMaxSize()) {
-        SpaceBackdrop(Modifier.fillMaxSize())
+        if (backdrop) SpaceBackdrop(Modifier.fillMaxSize())
         // Tablet or car screen: a readable column in the middle rather than rows across the whole width.
         Column(
             Modifier.align(Alignment.TopCenter).fillMaxHeight().widthIn(max = PAGE_MAX_WIDTH).fillMaxWidth()
@@ -225,6 +227,10 @@ fun LargeTitlePage(
 
 /** Widest a page or the drive screen's column grows on a tablet or a car screen. */
 val PAGE_MAX_WIDTH = 640.dp
+
+/** From this width a menu and its page stand side by side (the settings), the menu [COLUMNS_MENU_WIDTH] wide. */
+val COLUMNS_MIN_WIDTH = 840.dp
+val COLUMNS_MENU_WIDTH = 392.dp
 
 /** Folds the status bar (time, battery) away while [hidden]; a swipe from the top shows it a moment. */
 @Composable

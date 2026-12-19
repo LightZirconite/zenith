@@ -41,6 +41,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 | Verre liquide | imité | celui d'iOS, interrupteurs d'iOS 27 |
 | Nouveautés après mise à jour | texte de la release GitHub | ligne du build dans `sidestore.json` |
 | Autorisation musique | obligatoire (accès ou compte Spotify) | Apple Music conseillé, aucun compte Spotify exigé |
+| Icônes de Waze et de Google Maps | données par le téléphone | demandées une fois à l'App Store, gardées 30 jours |
 
 ## Découpage du code
 
@@ -174,6 +175,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 - **Paysage** : le panneau de la scène va jusqu'au bord droit (8 pt), sous l'encoche s'il le faut.
 - **Animations coupées** (`flight_fx`) : le résumé du trajet s'affiche quand même (`reachedMap`).
 - **Routes des voitures radar** : `DriveModel.nearbyPatrols`, calque `patrols` de `DriveMap.swift`.
+- **Icônes de Waze et de Google Maps** (`NavApps.swift`, `NavAppIcons`) : iOS ne donne pas l'icône d'une autre appli, et leurs logos ne sont pas dans le dépôt (GPL). Chaque icône est demandée à la recherche publique de l'App Store (`https://itunes.apple.com/lookup?id=<numéro>&country=fr`, champ `artworkUrl512`, sinon `artworkUrl100` ; Waze `323229106`, Google Maps `585027354`), seulement si l'appli est installée, puis gardée 30 jours dans `Caches/navicons`. Seul le numéro public de l'appli part : rien sur le conducteur ni sur le trajet. En cas d'échec, rien n'est dit : le nom seul dans la barre du bas, notre tuile de couleur à flèche dans le dock, et la demande est refaite au prochain retour dans Zenith. Plans (Apple) n'a pas d'icône : son nom seul.
 
 ## Rapport de plantage (`CrashGuard.swift`)
 

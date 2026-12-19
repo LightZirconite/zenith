@@ -10,6 +10,9 @@ let PressLight = Zen.press
 let PressShade = Zen.pressOnProminent
 /** Widest a page or the drive screen's column grows on a tablet or a car screen. */
 let PAGE_MAX_WIDTH: CGFloat = 640
+/** From this width a menu and its page stand side by side (the settings), the menu [COLUMNS_MENU_WIDTH] wide. */
+let COLUMNS_MIN_WIDTH: CGFloat = 840
+let COLUMNS_MENU_WIDTH: CGFloat = 392
 
 /** (fraction of the height or width, opacity) stops of a fade mask. */
 typealias FadeStop = (at: CGFloat, opacity: Double)
@@ -345,9 +348,13 @@ private struct LiquidPressSurface<S: Shape>: View {
     }
 }
 
-/** A full page the iOS way over the sky of home: large title that shrinks into the bar. */
+/**
+ * A full page the iOS way over the sky of home: large title that shrinks into the bar. Not
+ * [backdrop]: a column of a wider screen, which draws the sky once behind all of them.
+ */
 struct LargeTitlePage<Leading: View, Bottom: View, Content: View>: View {
     let title: String
+    let backdrop: Bool
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let bottom: () -> Bottom
     @ViewBuilder let content: () -> Content
@@ -355,8 +362,15 @@ struct LargeTitlePage<Leading: View, Bottom: View, Content: View>: View {
     /** How far the large title has gone into the bar: 0 at the top of the page, 1 after 56 pt of scroll. */
     @State private var collapse: CGFloat = 0
 
-    init(title: String, @ViewBuilder leading: @escaping () -> Leading, @ViewBuilder bottom: @escaping () -> Bottom, @ViewBuilder content: @escaping () -> Content) {
+    init(
+        title: String,
+        backdrop: Bool = true,
+        @ViewBuilder leading: @escaping () -> Leading,
+        @ViewBuilder bottom: @escaping () -> Bottom,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
         self.title = title
+        self.backdrop = backdrop
         self.leading = leading
         self.bottom = bottom
         self.content = content
@@ -364,8 +378,10 @@ struct LargeTitlePage<Leading: View, Bottom: View, Content: View>: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            SpaceBackdrop()
-                .ignoresSafeArea()
+            if backdrop {
+                SpaceBackdrop()
+                    .ignoresSafeArea()
+            }
             // Tablet or car screen: a readable column in the middle rather than rows across the whole width.
             VStack(spacing: 0) {
                 ScrollView {
@@ -432,8 +448,8 @@ extension LargeTitlePage where Leading == EmptyView, Bottom == EmptyView {
 
 extension LargeTitlePage where Bottom == EmptyView {
     /** A page with a back button and nothing pinned under it. */
-    init(title: String, @ViewBuilder leading: @escaping () -> Leading, @ViewBuilder content: @escaping () -> Content) {
-        self.init(title: title, leading: leading, bottom: { EmptyView() }, content: content)
+    init(title: String, backdrop: Bool = true, @ViewBuilder leading: @escaping () -> Leading, @ViewBuilder content: @escaping () -> Content) {
+        self.init(title: title, backdrop: backdrop, leading: leading, bottom: { EmptyView() }, content: content)
     }
 }
 
@@ -444,30 +460,30 @@ extension LargeTitlePage where Leading == EmptyView {
     }
 }
 
-/** Zenith's logo: speedometer arc with the needle in the red zone (the app icon's drawing). Home and settings. */
+/**
+ * Zenith's logo "Arc" (the app icon's drawing): one thick arc of a gauge open at the bottom, the
+ * ink part (white by night, near-black by day) over its first two thirds, a gap, then the red
+ * zone. Drawn on the icon's 108-unit canvas, margin included. Home and settings.
+ */
 struct ZenithLogo: View {
-    private static let red = Color(.sRGB, red: 0xFF / 255, green: 0x45 / 255, blue: 0x3A / 255, opacity: 1)
+    private static let red = Color(.sRGB, red: 0xFF / 255, green: 0x3B / 255, blue: 0x30 / 255, opacity: 1)
+    private static let nearBlack = Color(.sRGB, red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255, opacity: 1)
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let ink = scheme == .dark ? Color.white : ZenithLogo.nearBlack
         Canvas { context, size in
-            // The icon's 108-unit canvas, drawing scaled to 0.86 around (54, 48) and moved down 3.
+            // The arc's centre sits 3 under the middle: the drawing is top-heavy, so it looks centred.
             let unit = size.width / 108
-            let k = 0.86 * unit
-            func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-                CGPoint(x: ((x - 54) * 0.86 + 54) * unit, y: ((y - 48) * 0.86 + 51) * unit)
-            }
-            let hub = at(54, 54)
+            let centre = CGPoint(x: 54 * unit, y: 57 * unit)
+            let line = StrokeStyle(lineWidth: 7.5 * unit, lineCap: .round)
+            // 270° clockwise from the bottom left (135°): the ink to 66 %, the red zone from 82 %.
             var dial = Path()
-            dial.addRelativeArc(center: hub, radius: 24 * k, startAngle: .degrees(150), delta: .degrees(240))
-            context.stroke(dial, with: .color(Zen.text), style: StrokeStyle(lineWidth: 5.5 * k, lineCap: .round))
+            dial.addRelativeArc(center: centre, radius: 22 * unit, startAngle: .degrees(135), delta: .degrees(270 * 0.66))
+            context.stroke(dial, with: .color(ink), style: line)
             var zone = Path()
-            zone.addRelativeArc(center: hub, radius: 24 * k, startAngle: .degrees(-60), delta: .degrees(90))
-            context.stroke(zone, with: .color(ZenithLogo.red), style: StrokeStyle(lineWidth: 5.5 * k, lineCap: .round))
-            var needle = Path()
-            needle.move(to: hub)
-            needle.addLine(to: at(62.5, 40.9))
-            context.stroke(needle, with: .color(ZenithLogo.red), style: StrokeStyle(lineWidth: 5 * k, lineCap: .round))
-            context.fill(Path(ellipseIn: CGRect(x: hub.x - 4.5 * k, y: hub.y - 4.5 * k, width: 9 * k, height: 9 * k)), with: .color(Zen.text))
+            zone.addRelativeArc(center: centre, radius: 22 * unit, startAngle: .degrees(135 + 270 * 0.82), delta: .degrees(270 * 0.18))
+            context.stroke(zone, with: .color(ZenithLogo.red), style: line)
         }
     }
 }

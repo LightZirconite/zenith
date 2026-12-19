@@ -63,14 +63,14 @@ Android : `AudioDucker.kt`. iPhone : `AudioFocus` (détail dans `docs/agents/ios
 
 ## Carte Musique (`MediaBar.kt`, `NowPlaying.kt`, `core/Music.kt`)
 
-- Pour **tout lecteur** qui publie une session média (Spotify, YouTube, YouTube Music, Deezer…) : pochette, titre, artiste (ou chaîne), précédent / lecture-pause (disque blanc) / suivant, fine ligne de progression en bas.
+- Pour **tout lecteur** qui publie une session média (Spotify, YouTube, YouTube Music, Deezer…) : pochette, titre, artiste (ou chaîne), précédent / lecture-pause (disque blanc) / suivant, progression.
 - Progression : `PlaybackState.position` + `lastPositionUpdateTime` + `playbackSpeed`, durée `METADATA_KEY_DURATION`, redessinée 4 fois par seconde sans recomposition ; pas de ligne sans durée.
-- La carte est une fine bande de verre (72 dp, 58 dp en compact), la même que les puces et boutons de l'écran de conduite.
+- La carte est en verre, comme les puces et les boutons, et **prend trois formes selon le moment** (`Cockpit.Player`, voir `docs/agents/interface.md`) : `BIG` à l'arrêt (148 de haut : titre, artiste, cœur, barre de lecture, précédent / lecture de 56 / suivant), `SLIM` sur la route (58 : titre, artiste, les trois boutons, la fine ligne en bas ; pas de pochette, le Canvas est l'image), `MINI` vite ou en alerte (44 : « titre · artiste » sur une ligne, lecture-pause, suivant). La hauteur change en ressort, le contenu en fondu. « Lance ta musique » garde sa bande (72, 58 hors arrêt).
 - **Toucher la carte hors de ses boutons ouvre le lecteur**, et toute la carte s'enfonce sous le doigt ; appui long : pareil. Ouverture par `sessionActivity`, sinon le lanceur de l'appli. Android 14+ : le `PendingIntent` de la session est créé par le lecteur en arrière-plan, il faut `setPendingIntentBackgroundActivityStartMode` pour qu'il démarre avec le droit de Zenith ; le repli `getLaunchIntentForPackage` exige les `<queries>` du manifeste.
 - Ne pas revenir au geste « toucher la pochette pour inverser carte et Canvas » ni aux sons `MUSIC_UP` / `MUSIC_DOWN` : retirés à la demande de l'auteur.
 - **`MusicGate`** (dans `core/Music.kt`, testé) : remis à zéro à chaque conduite (`reset`) ; `shows(playing)` ne devient vrai qu'une fois une musique entendue, puis le reste (une musique mise en pause ensuite reste affichée). Utilisé par `NowPlaying` et `MusicCenter` (iOS).
 - **« Lance ta musique »** : pendant une conduite, si Zenith peut voir les lecteurs (Android : accès aux notifications ou compte Spotify ; iPhone : compte Spotify ou Apple Music autorisé) et que rien ne joue, une bande de même taille le dit. La toucher ouvre la dernière appli de musique écoutée (clé `last_player`), sinon la première installée de `PlayerChoice.TO_OPEN` (`PlayerChoice.toOpen`, testé). Elle laisse la place au lecteur en fondu dès qu'un titre arrive. Sans accès aux lecteurs : rien (Zenith ne peut pas savoir si la musique joue).
-- En paysage, le lecteur est rangé dans une tuile du dock (voir `docs/agents/interface.md`).
+- En paysage, pas de lecteur sur la scène : la pochette et « titre suivant » dans le dock, et la page Musique (`MusicPage`, voir `docs/agents/interface.md`).
 
 ### Gestes
 
