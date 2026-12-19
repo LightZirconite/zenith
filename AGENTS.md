@@ -77,7 +77,7 @@ Un boîtier ESP32 (petit appareil Zenith pour la voiture) est envisagé. Il se f
 ## Ce que veut l'auteur (règles de travail et goûts, relevés au fil des conversations)
 
 - **Travail** : tout sur la branche ; fusion dans `main` et publication **seulement quand l'auteur le demande** (règle n° 1), jamais de PR ; si la release casse après une publication demandée, on corrige aussitôt par un nouveau push. **Runners GitHub** (28/10/2026) : gratuits et illimités (dépôt public), l'auteur invite à s'en servir sans hésiter : compiler la branche de travail avec `build-apk.yml` (lancement manuel) et `ios.yml`. Commits en français, sans aucune mention d'IA.
-- **Finir toute la demande, en entier** (19/12/2026, l'auteur : « tu fais à moitié, c'est pas carré ») : chaque point demandé est fait sur Android et iOS ; ce qui n'est pas fait est dit clairement avant de parler de fin, jamais présenté comme fini.
+- **Finir toute la demande, en entier, de A à Z, avant de compiler** (19/12/2026, l'auteur : « tu fais à moitié, c'est pas carré », « fais toujours tout le boulot propre de A à Z ») : chaque point demandé est fait sur Android et iOS, relu, puis seulement **une** compilation de vérification de la branche à la fin (pas de push ni de compilation après chaque morceau) ; ce qui n'est pas fait est dit clairement, jamais présenté comme fini. La publication attend la demande de l'auteur (règle n° 1).
 - **Tenir ce fichier à jour seul** : chaque idée, règle ou préférence exprimée par l'auteur est notée ici dans le même push, sans attendre qu'il le demande.
 - **Rien de payant** : ni compte Play à 25 $, ni service ou matériel payant.
 - **Pas de code mort** : une fonction abandonnée est retirée entièrement (code, dépendances, manifeste, docs), l'APK reste léger.
