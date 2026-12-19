@@ -7,8 +7,64 @@ package zenith.core
  * the map the top; stopped, it rises a little more. Map first, the Canvas rises only when slow, from
  * town speeds on the map has the screen. Either way an alert, a section or a road hazard gives the
  * map back at once.
+ *
+ * The rest of the screen follows the moment too ([Scene]): stopped, the speed is small and the
+ * player big; on the road the speed grows and the player thins; fast or near a radar, only the speed
+ * and the alert count, the player is one line and the shortcuts fold into a small Stop.
  */
 object Cockpit {
+    /** The moment the drive screen is laid out for. */
+    enum class Scene(
+        /** The speed ring's width, on a phone 390 wide. */
+        val ring: Int,
+        val player: Player,
+        /** The whole bar (the apps round Stop), else a small Stop alone. */
+        val fullActions: Boolean,
+    ) {
+        STOPPED(118, Player.BIG, true),
+        ROAD(164, Player.SLIM, true),
+        FAST(236, Player.MINI, false),
+        ALERT(208, Player.MINI, false),
+    }
+
+    /** How much of the music player shows. */
+    enum class Player {
+        /** Title, artist, heart, progress and big buttons: there is time to touch it. */
+        BIG,
+
+        /** One low strip: title, artist, the three buttons. */
+        SLIM,
+
+        /** One line: the title, pause, next. */
+        MINI,
+    }
+
+    /** Stopped at this speed and under… */
+    const val STOPPED_UNDER_KMH = 5
+
+    /** …until this one (apart, so a traffic jam does not shake the screen). */
+    const val STOPPED_UNTIL_KMH = 15
+
+    /** Fast from this speed… */
+    const val FAST_FROM_KMH = 100
+
+    /** …and until back under this one. */
+    const val FAST_UNDER_KMH = 85
+
+    /** The moment by the speed and what is ahead; [was] the one so far. Unknown speed: nothing moves. */
+    fun scene(speedKmh: Int?, alerting: Boolean, was: Scene): Scene {
+        if (alerting) return Scene.ALERT
+        val before = if (was == Scene.ALERT) Scene.ROAD else was
+        val v = speedKmh ?: return before
+        return when {
+            v <= STOPPED_UNDER_KMH -> Scene.STOPPED
+            v >= FAST_FROM_KMH -> Scene.FAST
+            before == Scene.STOPPED && v < STOPPED_UNTIL_KMH -> Scene.STOPPED
+            before == Scene.FAST && v >= FAST_UNDER_KMH -> Scene.FAST
+            else -> Scene.ROAD
+        }
+    }
+
     /** Under this speed the music has the whole screen… */
     const val MUSIC_FULL_UNDER_KMH = 8
 
