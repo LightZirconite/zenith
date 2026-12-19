@@ -27,12 +27,12 @@ private enum MusicLook {
      */
     static let maskFocus: [FadeStop] = [(0, 0), (0.05, 0), (0.18, 0.5), (0.33, 1), (1, 1)]
     /**
-     * Landscape, across the backdrop's own width (62 % of the screen from the left, read from its
-     * inner edge and mirrored when drawn): the reverse of the map's fade over the Canvas, stop for
+     * Landscape, across the backdrop's own width (62 % of the scene from the right, read from its
+     * inner edge, the left one): the reverse of the map's fade over the Canvas, stop for
      * stop on screen, so map and Canvas always add up to a whole picture, no dark seam between them.
      */
     static let landMask: [FadeStop] = [(0, 0), (0.13, 0.45), (0.31, 0.82), (0.45, 1), (1, 1)]
-    /** Landscape music mode (85 % of the screen): the reverse of the map's music mode the same way. */
+    /** Landscape music mode (85 % of the scene): the reverse of the map's music mode the same way. */
     static let landMaskFocus: [FadeStop] = [(0, 0), (0.07, 0), (0.227, 0.55), (0.38, 0.88), (0.6, 1)]
 }
 
@@ -52,9 +52,6 @@ struct MediaBar: View {
     let media: MediaInfo
     /** Lower, a smaller cover: the phone across, the speed first. */
     var compact = false
-    /** In the landscape rail: the buttons under the title, the card the rail's width (the heart only if wide enough). */
-    var stacked = false
-
     @State private var swipe: CGFloat = 0
     @State private var armed = false
     @State private var tracking = false
@@ -80,7 +77,7 @@ struct MediaBar: View {
                 .opacity(1 - min(0.6, abs(swipe) / (MusicLook.swipeThreshold * 2.5)))
         }
         .frame(maxWidth: .infinity)
-        .frame(height: stacked ? 112 : compact ? 58 : 72)
+        .frame(height: compact ? 58 : 72)
         .overlay(alignment: .bottom) {
             if let progress = media.progress {
                 MediaProgressLine(progress: progress, playing: media.playing)
@@ -108,33 +105,17 @@ struct MediaBar: View {
         .padding(.bottom, 10)
     }
 
-    @ViewBuilder
     private var row: some View {
-        if stacked {
-            VStack(spacing: 4) {
-                words.padding(.horizontal, 12).padding(.top, 10)
-                HStack(spacing: 0) {
-                    // A narrow rail keeps room for the three buttons only.
-                    if let liked = media.liked, width >= 200 { MediaHeartButton(liked: liked) }
-                    Spacer(minLength: 0)
-                    controls
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 6)
-                .padding(.bottom, 4)
+        HStack(spacing: 0) {
+            words
+            // Below that width the heart would leave the title almost no room.
+            if let liked = media.liked, width >= 340 {
+                MediaHeartButton(liked: liked)
             }
-        } else {
-            HStack(spacing: 0) {
-                words
-                // Below that width the heart would leave the title almost no room.
-                if let liked = media.liked, width >= 340 {
-                    MediaHeartButton(liked: liked)
-                }
-                controls
-            }
-            .padding(.leading, 12)
-            .padding(.trailing, 6)
+            controls
         }
+        .padding(.leading, 12)
+        .padding(.trailing, 6)
     }
 
     private var controls: some View {
@@ -147,17 +128,17 @@ struct MediaBar: View {
 
     private var words: some View {
         HStack(spacing: 0) {
-            HStack(spacing: compact || stacked ? 10 : 12) {
+            HStack(spacing: compact ? 10 : 12) {
                 cover
                 VStack(alignment: .leading, spacing: 2) {
                     Text(media.title)
-                        .font(.system(size: compact || stacked ? 15 : 16, weight: .semibold))
+                        .font(.system(size: compact ? 15 : 16, weight: .semibold))
                         .foregroundStyle(Zen.text)
                         .lineLimit(1)
                         .contentTransition(.opacity)
                     if let artist = media.artist {
                         Text(artist)
-                            .font(.system(size: compact || stacked ? 12 : 13))
+                            .font(.system(size: compact ? 12 : 13))
                             .foregroundStyle(MusicLook.dim)
                             .lineLimit(1)
                             .contentTransition(.opacity)
@@ -167,7 +148,7 @@ struct MediaBar: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(.easeInOut(duration: 0.3), value: media.id)
             }
-            .frame(maxHeight: stacked ? nil : .infinity)
+            .frame(maxHeight: .infinity)
             .accessibilityElement(children: .combine)
         }
     }
@@ -183,8 +164,8 @@ struct MediaBar: View {
                 }
             }
             .animation(.easeInOut(duration: 0.35), value: media.art)
-            .frame(width: compact || stacked ? 40 : 52, height: compact || stacked ? 40 : 52)
-            .clipShape(RoundedRectangle(cornerRadius: compact || stacked ? 8 : 10, style: .continuous))
+            .frame(width: compact ? 40 : 52, height: compact ? 40 : 52)
+            .clipShape(RoundedRectangle(cornerRadius: compact ? 8 : 10, style: .continuous))
     }
 
     private var swipeGesture: some Gesture {
@@ -242,11 +223,9 @@ struct MediaBar: View {
  */
 struct MusicPrompt: View {
     var compact = false
-    /** In the landscape rail: the note above the words, the same height as the stacked player. */
-    var stacked = false
 
     var body: some View {
-        let cover: CGFloat = stacked ? 34 : compact ? 40 : 52
+        let cover: CGFloat = compact ? 40 : 52
         let note = RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(MusicLook.coverWell)
             .frame(width: cover, height: cover)
@@ -257,33 +236,23 @@ struct MusicPrompt: View {
             }
         let words = VStack(alignment: .leading, spacing: 2) {
             Text("Lance ta musique")
-                .font(.system(size: compact || stacked ? 15 : 16, weight: .semibold))
+                .font(.system(size: compact ? 15 : 16, weight: .semibold))
                 .foregroundStyle(Zen.text)
                 .lineLimit(1)
             Text("Spotify ou Apple Music · touche pour ouvrir")
-                .font(.system(size: compact || stacked ? 12 : 13))
+                .font(.system(size: compact ? 12 : 13))
                 .foregroundStyle(MusicLook.dim)
-                .lineLimit(stacked ? 2 : 1)
+                .lineLimit(1)
         }
         .shadow(color: Zen.halo.opacity(0.8), radius: 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        Group {
-            if stacked {
-                VStack(alignment: .leading, spacing: 8) {
-                    note
-                    words
-                }
-                .padding(.vertical, 12)
-            } else {
-                HStack(spacing: compact ? 10 : 12) {
-                    note
-                    words
-                }
-            }
+        HStack(spacing: compact ? 10 : 12) {
+            note
+            words
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
-        .frame(height: stacked ? 112 : compact ? 58 : 72)
+        .frame(height: compact ? 58 : 72)
         .glass(MusicLook.shape)
         .clipShape(MusicLook.shape)
         .contentShape(MusicLook.shape)
@@ -416,8 +385,8 @@ struct MusicBackdrop: View {
     let canvas: Bool
     let calm: Bool
     var focus: Double = 0
-    /** Landscape: from the left, under the rail and the speed, beside the map. */
-    var fromLeft: Bool = false
+    /** Landscape: from the right, under the speed, beside the map. */
+    var fromRight: Bool = false
 
     /** The file whose first frame is up: the video fades in only then, never onto black. */
     @State private var shownFile: URL? = nil
@@ -459,7 +428,7 @@ struct MusicBackdrop: View {
             )
         }
         .clipped()
-        .backdropFade(focus: focus, fromLeft: fromLeft)
+        .backdropFade(focus: focus, fromRight: fromRight)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -468,12 +437,12 @@ struct MusicBackdrop: View {
 private extension View {
     /**
      * The top fades to transparent (a mask, not a black band): faint high up, whole where the map
-     * has gone. In landscape it comes in from the left instead, beside the map.
+     * has gone. In landscape it comes in from the right instead, beside the map.
      */
     @ViewBuilder
-    func backdropFade(focus: Double, fromLeft: Bool) -> some View {
-        if fromLeft {
-            horizontalFade(mirrored(blendStops(MusicLook.landMask, MusicLook.landMaskFocus, focus)))
+    func backdropFade(focus: Double, fromRight: Bool) -> some View {
+        if fromRight {
+            horizontalFade(blendStops(MusicLook.landMask, MusicLook.landMaskFocus, focus))
         } else {
             verticalFade(blendStops(MusicLook.mask, MusicLook.maskFocus, focus))
         }

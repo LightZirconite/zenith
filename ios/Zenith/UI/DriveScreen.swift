@@ -47,6 +47,11 @@ struct DriveScreen: View {
     /** The summary of the drive just ended, shown at home for a moment. */
     @State private var trip: TripRecap?
     @State private var navApps: [NavApp] = []
+    /** Landscape: the music player pulled out of the dock; every touch on it keeps it out longer. */
+    @State private var playerOpen = false
+    @State private var playerTouched = 0
+    /** Landscape: the music tile's middle down the screen, where the player slides out. */
+    @State private var musicTileY: CGFloat = 0
 
     /** The flight lasts at least this long, even when the position comes at once (demo, warm GPS). */
     fileprivate static let minFlightMs = 2_000
@@ -150,16 +155,20 @@ struct DriveScreen: View {
             let safe = geo.safeAreaInsets
             ZStack(alignment: .top) {
                 GeometryReader { full in
-                    layers(size: full.size, landscape: landscape, carX: landscape ? landCarX(geo.size, safe) : 0.5)
+                    layers(
+                        size: full.size,
+                        landscape: landscape,
+                        panel: landscape ? panelRect(geo.size, safe) : CGRect(origin: .zero, size: full.size)
+                    )
                 }
                 .ignoresSafeArea()
                 if landscape {
-                    landscapeColumns(size: geo.size)
+                    landscapeLayout(size: geo.size, safe: safe)
                 } else {
                     column(width: geo.size.width)
                     corner(safeTop: safe.top)
+                    batteryCorner(height: max(safe.top, 24))
                 }
-                batteryCorner(height: landscape ? 28 : max(safe.top, 24), landscape: landscape)
                 island(safeTop: safe.top, landscape: landscape)
             }
         }
@@ -170,26 +179,29 @@ struct DriveScreen: View {
     }
 
     /**
-     * Landscape: the rail of controls on the left, narrow (the driver's thumb, not half the screen):
-     * a fifth of the width, wide enough for the music card's three buttons.
+     * Landscape (the phone across in a holder, a tablet, a car screen), CarPlay-like: a dock of
+     * controls down the left, nearest the driver (time, apps, music, Start or Stop), this wide; the
+     * scene in a panel with round corners beside it, [panelGap] from the edges.
      */
-    private func railWidth(_ size: CGSize) -> CGFloat {
-        min(max(size.width * 0.2, 176), 220)
-    }
-
-    /** Landscape: the map's own part on the right while driving, beside the speed. */
-    private static let landMapShare: CGFloat = 0.58
+    fileprivate static let dockWidth: CGFloat = 96
+    fileprivate static let panelGap: CGFloat = 8
+    fileprivate static let panelRadius: CGFloat = 28
+    /** Landscape: where the car sits across the map view, in the middle of its whole part. */
+    fileprivate static let landCarX = 0.3
+    /** Landscape: the speed's room, from the panel's right edge (its centre at 70 % of the panel). */
+    private static let landSpeedRoom: CGFloat = 0.6
+    /** Landscape: the music player, pulled out of the dock, folds back after this long untouched (s). */
+    private static let playerOpenS: Double = 7
 
     /**
-     * Landscape: where the car sits across the map view (0 left, 1 right), in the middle of the map's
-     * visible part, right of the speed. [size] and [safe]: the safe area's size and insets.
+     * Landscape: the scene's panel on the whole screen, right of the dock. [size] and [safe]: the safe
+     * area's size and insets. Only the dock keeps out of the camera's side: the map may go under it.
      */
-    private func landCarX(_ size: CGSize, _ safe: EdgeInsets) -> Double {
-        let fullWidth = size.width + safe.leading + safe.trailing
-        let mapStart = safe.leading + railWidth(size) + (size.width - railWidth(size)) * (1 - Self.landMapShare)
-        let center = (mapStart + safe.leading + size.width) / 2
-        let viewStart = fullWidth * (1 - Fades.landMapWidth)
-        return Double((center - viewStart) / (fullWidth * Fades.landMapWidth))
+    private func panelRect(_ size: CGSize, _ safe: EdgeInsets) -> CGRect {
+        let width = size.width + safe.leading + safe.trailing
+        let height = size.height + safe.top + safe.bottom
+        let x = safe.leading + Self.dockWidth
+        return CGRect(x: x, y: Self.panelGap, width: width - x - Self.panelGap, height: height - 2 * Self.panelGap)
     }
 
     /** The island is saying something (approach, slow down, section, passed). */
@@ -207,7 +219,7 @@ struct DriveScreen: View {
 
     /** Everything drawn across the whole screen, behind and over the column. */
     @ViewBuilder
-    private func layers(size: CGSize, landscape: Bool, carX: Double) -> some View {
+    private func layers(size: CGSize, landscape: Bool, panel: CGRect) -> some View {
         let f = flight
         let phase = self.phase
         let snapshot = model.snapshot
@@ -247,7 +259,7 @@ struct DriveScreen: View {
                     running: model.running,
                     landscape: landscape,
                     size: size,
-                    carX: carX,
+                    panel: panel,
                     snapshot: snapshot,
                     radars: model.nearbyRadars,
                     zones: model.nearbyZones,
@@ -320,7 +332,7 @@ struct DriveScreen: View {
             CrashBanner(report: running ? nil : crash.report)
             homeArea(landscape: false)
             Color.clear.frame(height: 12)
-            musicCard(compact: false)
+            musicCard
             tripCard
             buttons
             credits
@@ -334,11 +346,11 @@ struct DriveScreen: View {
     }
 
     /**
-     * The top right corner, as on the phone's own bar: the battery, in the status bar's room while
-     * driving (upright, right of the camera), at the top right of the map across. It steps aside
-     * while the alert island is out.
+     * Upright, the top right corner, as on the phone's own bar: the battery, in the status bar's room
+     * while driving, right of the camera (across, it is in the dock). It steps aside while the alert
+     * island is out.
      */
-    private func batteryCorner(height: CGFloat, landscape: Bool) -> some View {
+    private func batteryCorner(height: CGFloat) -> some View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
             if model.running && flight.landed {
@@ -346,9 +358,9 @@ struct DriveScreen: View {
             }
         }
         .frame(height: height)
-        .padding(.trailing, landscape ? 16 : 22)
+        .padding(.trailing, 22)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .ignoresSafeArea(edges: landscape ? [] : .top)
+        .ignoresSafeArea(edges: .top)
         .opacity(islandUp ? 0 : 1)
         .animation(Moves.tween(250), value: islandUp)
         .animation(Moves.tween(500, delay: model.running ? 300 : 0), value: model.running && flight.landed)
@@ -375,75 +387,134 @@ struct DriveScreen: View {
     }
 
     /**
-     * Landscape (phone in a holder across, tablet, car screen): every control in a rail on the left,
-     * within reach, one under the other from the top: Start or Stop, the two apps, the music; the
-     * chips at the bottom of it. The speed in the middle, the map on the right. Nothing in the rail
-     * moves when the car speeds up: Stop only steps back.
+     * Landscape (phone in a holder across, tablet, car screen), CarPlay-like: the dock of controls
+     * on the left, nearest the driver, one under the other: the time and battery, the apps, the
+     * music, and Start or Stop at the bottom; the scene in a panel beside it, the map by the dock
+     * melting into the music's video under the speed, as upright the map melts into it under the
+     * speed. Nothing in the dock moves when the car speeds up: Stop only steps back. [size] and
+     * [safe]: the safe area's size and insets; drawn over the whole screen.
      */
-    private func landscapeColumns(size: CGSize) -> some View {
+    private func landscapeLayout(size: CGSize, safe: EdgeInsets) -> some View {
         let f = flight
         let running = model.running
-        // A phone across: little height, so smaller buttons.
-        let short = size.height < 480
-        let button: CGFloat = short ? 46 : 54
-        let rail = railWidth(size)
-        return HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                TopStrip(visible: running && f.landed).frame(height: 28)
-                Color.clear.frame(height: 6)
-                StartStop(running: running, compact: running && f.cruising, height: running ? button : button + 6)
-                ForEach(Array(navApps.prefix(2).enumerated()), id: \.element.id) { i, app in
-                    if running && f.landed {
-                        NavAppButton(app: app, width: nil, height: button)
-                            .padding(.top, 10)
-                            .transition(.asymmetric(
-                                insertion: Moves.fade(Moves.tween(400, delay: 350 + 100 * i)).combined(with: Moves.reveal(Moves.spring(0.8, 400))),
-                                removal: Moves.fade(Moves.tween(200))
-                            ))
-                    }
-                }
-                Color.clear.frame(height: 10)
-                musicCard(compact: true, stacked: true)
-                Spacer(minLength: 0)
-                StatusChips(running: running && f.landed, gps: model.gps, data: model.data, demo: model.demo, snapshot: model.snapshot)
-                tripCard
-                credits
-            }
-            .frame(width: rail)
-            .padding(.leading, 16)
-            .padding(.trailing, 4)
-            .padding(.bottom, 12)
-            ZStack(alignment: .top) {
-                // At home the settings button sits at the top right: the banners leave it room.
+        let driving = running && f.landed
+        let full = CGSize(width: size.width + safe.leading + safe.trailing, height: size.height + safe.top + safe.bottom)
+        let panel = panelRect(size, safe)
+        let tile = min(max((full.height - 170) / 3.6, 48), 64)
+        let ring = min(max(min(panel.height - 70, panel.width * Self.landSpeedRoom * 0.92), 140), 330)
+        let alerting = !(model.snapshot?.alerts.isEmpty ?? true)
+        let mustClose = music.media == nil || !driving || alerting
+        return ZStack(alignment: .topLeading) {
+            // Home's part, right of the dock: the banners, home, the last trip and the credits.
+            VStack(spacing: 0) {
                 VStack(spacing: 0) {
                     UpdateBanner(version: updateVersion)
                     CrashBanner(report: running ? nil : crash.report)
                 }
                 .frame(maxWidth: 520)
-                .padding(.trailing, running ? 0 : 52)
                 homeArea(landscape: true)
-                // The speed as big as the room allows, in the middle of it.
-                GeometryReader { box in
-                    let ring = min(max(min(box.size.height - 70, box.size.width * 0.94), 140), 330)
-                    ZStack { landscapeSpeed(ring: ring) }
-                        .frame(width: box.size.width, height: box.size.height)
+                VStack(spacing: 0) {
+                    tripCard
+                    credits
                 }
-                if !running {
-                    HStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        settingsButton
-                    }
-                }
+                .frame(maxWidth: 460)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // The map's own part of the screen, on the right.
-            Color.clear.frame(width: running ? (size.width - rail) * Self.landMapShare : 0, height: 1)
+            .padding(.top, max(safe.top, 12))
+            .padding(.bottom, max(safe.bottom, 12))
+            .padding(.leading, safe.leading + Self.dockWidth)
+            .padding(.trailing, safe.trailing + 16)
+            .frame(width: full.width, height: full.height)
+            // The speed over the music's side of the panel, as big as the room allows.
+            ZStack { landscapeSpeed(ring: ring) }
+                .frame(width: panel.width * Self.landSpeedRoom, height: panel.height)
+                .offset(x: panel.maxX - panel.width * Self.landSpeedRoom, y: panel.minY)
+            // The chips at the top left of the panel, over the map; aside while the island is out.
+            StatusChips(running: driving, gps: model.gps, data: model.data, demo: model.demo, snapshot: model.snapshot)
+                .offset(x: panel.minX + 14, y: panel.minY + 12)
+                .opacity(islandUp ? 0 : 1)
+                .animation(Moves.tween(250), value: islandUp)
+                .allowsHitTesting(false)
+            dock(tile: tile, driving: driving)
+                .padding(.top, max(safe.top, 6))
+                .padding(.bottom, max(safe.bottom, Self.panelGap + 4))
+                .frame(width: Self.dockWidth, height: full.height)
+                .offset(x: safe.leading)
+            // The music player slides out of the dock, level with its tile, over the map.
+            if playerOpen, let media = music.media {
+                MediaBar(media: media, compact: true)
+                    .frame(width: min(420, panel.width * 0.62))
+                    // Every touch on it keeps it out a while longer.
+                    .simultaneousGesture(DragGesture(minimumDistance: 0).onEnded { _ in playerTouched += 1 })
+                    .offset(x: panel.minX + 4, y: max(0, musicTileY - 29))
+                    .transition(.asymmetric(
+                        insertion: Moves.fade(Moves.tween(200))
+                            .combined(with: AnyTransition.scale(scale: 0.2, anchor: .leading).animation(Moves.spring(0.8, 400))),
+                        removal: Moves.fade(Moves.tween(200))
+                            .combined(with: AnyTransition.scale(scale: 0.2, anchor: .leading).animation(Moves.tween(260)))
+                    ))
+            }
         }
-        .frame(width: size.width, height: size.height)
+        .frame(width: full.width, height: full.height, alignment: .topLeading)
+        .ignoresSafeArea()
         .animation(Moves.spring(0.85, 400), value: layoutCue)
         .animation(Moves.spring(0.9, 200), value: running)
+        .animation(Moves.spring(0.8, 400), value: playerOpen)
+        .onChange(of: mustClose) { _, close in if close { playerOpen = false } }
+        // Untouched a while, the player folds back into the dock.
+        .task(id: playerOpen ? playerTouched + 1 : 0) {
+            guard playerOpen else { return }
+            try? await Task.sleep(nanoseconds: UInt64(Self.playerOpenS * 1_000_000_000))
+            if !Task.isCancelled { playerOpen = false }
+        }
+    }
+
+    /** The landscape dock's tiles, from the top: what to touch, the nearest the driver's hand. */
+    private func dock(tile: CGFloat, driving: Bool) -> some View {
+        let running = model.running
+        let pop = AnyTransition.asymmetric(
+            insertion: Moves.fade(Moves.tween(400, delay: 300)).combined(with: Moves.zoom(0.6, Moves.spring(0.6, 400))),
+            removal: Moves.fade(Moves.tween(200)).combined(with: Moves.zoom(0.8, Moves.tween(250)))
+        )
+        return VStack(spacing: 0) {
+            // In the status bar's room, folded away while driving: the time, the battery under it.
+            ZStack {
+                if driving { ClockLabel().transition(.opacity) }
+            }
+            .frame(height: 24)
+            if driving {
+                BatteryLabel().padding(.top, 4).transition(.opacity)
+            }
+            Color.clear.frame(height: 14)
+            // Home: the settings.
+            if !running {
+                DockTile(label: "Réglages", size: tile, sound: .open, action: onOpenSettings) {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: tile * 0.38, weight: .medium))
+                        .foregroundStyle(Zen.text)
+                }
+                .transition(pop)
+            }
+            // Driving: the apps, then the music, popping in after the arrival.
+            if driving {
+                ForEach(Array(navApps.prefix(2))) { app in
+                    AppTile(app: app, size: tile).transition(pop)
+                }
+                if music.media != nil || music.canFollow {
+                    MusicTile(media: music.media, size: tile, open: playerOpen) {
+                        playerOpen.toggle()
+                    }
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.frame(in: .global).minY + tile / 2
+                    } action: { y in
+                        musicTileY = y
+                    }
+                    .transition(pop)
+                }
+            }
+            Spacer(minLength: 0)
+            StartStop(running: running, compact: running && flight.cruising, height: running ? 52 : 58, fontSize: 15)
+                .frame(width: Self.dockWidth - 16)
+        }
     }
 
     /** What changes the layout: those changes glide instead of jumping. */
@@ -548,14 +619,14 @@ struct DriveScreen: View {
 
     /** After the arrival, the rest settles in one after the other, from the speed down to the music. */
     @ViewBuilder
-    private func musicCard(compact: Bool, stacked: Bool = false) -> some View {
+    private var musicCard: some View {
         if model.running && flight.landed, music.media != nil || music.canFollow {
             // Nothing plays yet: the same strip says to start the music, then gives way to the player.
             ZStack {
                 if let media = music.media {
-                    MediaBar(media: media, compact: compact, stacked: stacked).transition(.opacity)
+                    MediaBar(media: media).transition(.opacity)
                 } else {
-                    MusicPrompt(compact: compact, stacked: stacked).transition(.opacity)
+                    MusicPrompt().transition(.opacity)
                 }
             }
             .animation(.easeInOut(duration: 0.35), value: music.media == nil)
@@ -604,11 +675,6 @@ struct DriveScreen: View {
         }
     }
 
-    /** Upright in the middle, across at the left of the rail. */
-    private var credit: Alignment {
-        UIScreen.main.bounds.width > UIScreen.main.bounds.height ? .leading : .center
-    }
-
     /** The map's credits, one short line at the very bottom of home (the licence wants them there). */
     @ViewBuilder
     private var credits: some View {
@@ -617,7 +683,7 @@ struct DriveScreen: View {
                 .font(.system(size: 11))
                 .foregroundStyle(Ink.mist.opacity(0.55))
                 .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: credit)
+                .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.top, 10)
                 .transition(Moves.bottom(late: flight.comingHome))
         }
@@ -969,9 +1035,9 @@ extension DriveScreen {
     fileprivate enum Fades {
         /** The map's height, as a share of the screen: lower than where it visibly ends, for its faint tail. */
         static let mapHeight: CGFloat = 0.8
-        /** Landscape: the map's width, as a share of the screen, from the right; it melts away under the speed. */
+        /** Landscape: the map's width, as a share of the panel, from its left by the dock; it melts away under the speed. */
         static let landMapWidth: CGFloat = 0.66
-        /** Landscape: the Canvas's width from the left edge, as a share of the screen; wider in music mode. */
+        /** Landscape: the Canvas's width from the panel's right edge, under the speed; wider in music mode. */
         static let landCanvasWidth: Double = 0.62
         static let landCanvasWide: Double = 0.85
 
@@ -988,12 +1054,12 @@ extension DriveScreen {
         static let across: [FadeStop] = [(0, 1), (1, 1)]
         /** At home the weather fades out before the Start button and the credits. */
         static let homeWeather: [FadeStop] = [(0, 1), (0.5, 0.85), (0.75, 0.35), (0.9, 0), (1, 0)]
-        /** Landscape, the map's opacity across its width: alone, it fades into the background under the speed (on its left). */
-        static let landMapAlone: [FadeStop] = mirrored([(0, 1), (0.62, 1), (0.78, 0.65), (0.9, 0.25), (1, 0)])
+        /** Landscape, the map's opacity across its width: alone, it fades into the background under the speed (on its right). */
+        static let landMapAlone: [FadeStop] = [(0, 1), (0.62, 1), (0.78, 0.65), (0.9, 0.25), (1, 0)]
         /** Landscape with music: the crossfade with the Canvas starts a little earlier. */
-        static let landMapOverCanvas: [FadeStop] = mirrored([(0, 1), (0.52, 1), (0.7, 0.55), (0.86, 0.18), (1, 0)])
-        /** Landscape music mode: the map keeps the right, the Canvas comes in from the left. */
-        static let landMapInMusicMode: [FadeStop] = mirrored([(0, 1), (0.32, 1), (0.52, 0.45), (0.72, 0.12), (1, 0)])
+        static let landMapOverCanvas: [FadeStop] = [(0, 1), (0.52, 1), (0.7, 0.55), (0.86, 0.18), (1, 0)]
+        /** Landscape music mode: the map keeps the left, the Canvas comes in from the right. */
+        static let landMapInMusicMode: [FadeStop] = [(0, 1), (0.32, 1), (0.52, 0.45), (0.72, 0.12), (1, 0)]
 
         /** Alone, the map fades into the black where it always did (62 % of the screen), black below. */
         static let mapAlone: [Gradient.Stop] = [
@@ -1127,8 +1193,8 @@ extension DriveScreen {
         let running: Bool
         let landscape: Bool
         let size: CGSize
-        /** Where the car sits across the map view: in landscape, in the middle of its visible part. */
-        let carX: Double
+        /** Where the scene is drawn: the whole screen upright, a panel right of the dock across. */
+        let panel: CGRect
         let snapshot: Snapshot?
         let radars: [RadarInfo]
         let zones: [ZoneInfo]
@@ -1153,11 +1219,31 @@ extension DriveScreen {
             // Opening: a portal from the heart. Leaving: the whole scene steps back and fades.
             let scale = running ? 1.35 - 0.35 * k : 0.88 + 0.12 * k
             let alpha = running ? (k <= 0 ? 0 : 1) : k
+            // Landscape: the scene is a panel right of the dock, its corners round, as on a car's screen.
+            let shape = RoundedRectangle(cornerRadius: landscape ? DriveScreen.panelRadius : 0, style: .continuous)
+            ZStack(alignment: .topLeading) {
+                scene(panel.size)
+                    .frame(width: panel.width, height: panel.height)
+                    .clipShape(shape)
+                    .overlay {
+                        if landscape { shape.strokeBorder(Zen.text.opacity(0.14), lineWidth: 0.75).allowsHitTesting(false) }
+                    }
+                    .offset(x: panel.minX, y: panel.minY)
+            }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .scaleEffect(CGFloat(scale))
+            .opacity(alpha)
+            .mask { portalMask(k) }
+        }
+
+        /** The Canvas, the map and the weather, in a room of [room]. */
+        @ViewBuilder
+        private func scene(_ room: CGSize) -> some View {
             ZStack(alignment: .topLeading) {
                 if let media {
-                    // Landscape: the left part only (the 9:16 video less cropped), under the rail and
-                    // the speed, a little wider in music mode; its fade is the map's in reverse, so
-                    // the two always add up.
+                    // Landscape: the panel's right part only (the 9:16 video less cropped), under the
+                    // speed, a little wider in music mode; its fade is the map's in reverse, so the
+                    // two always add up.
                     let share = CGFloat(Fades.landCanvasWidth + (Fades.landCanvasWide - Fades.landCanvasWidth) * focus)
                     MusicBackdrop(
                         media: media,
@@ -1165,27 +1251,34 @@ extension DriveScreen {
                         // An alert on screen: the music steps back.
                         calm: !(snapshot?.alerts.isEmpty ?? true),
                         focus: focus,
-                        fromLeft: landscape
+                        fromRight: landscape
                     )
-                    .frame(width: landscape ? size.width * share : size.width, height: size.height)
-                    .frame(width: size.width, height: size.height, alignment: landscape ? .leading : .center)
+                    .frame(width: landscape ? room.width * share : room.width, height: room.height)
+                    .frame(width: room.width, height: room.height, alignment: landscape ? .trailing : .center)
                     .opacity(dim)
                     .animation(Moves.tween(2_000), value: dim)
                 }
                 // The car where it always was on screen, the map now taller; in landscape a little
-                // low, to see far ahead in the short height.
-                DriveMap(snapshot: snapshot, radars: radars, zones: zones, carAt: landscape ? 0.62 : 0.28 / Double(Fades.mapHeight), carX: carX, lastKnown: DriveModel.shared.lastKnown)
+                // low, to see far ahead in the short height, in the middle of the map's whole part.
+                DriveMap(
+                    snapshot: snapshot,
+                    radars: radars,
+                    zones: zones,
+                    carAt: landscape ? 0.62 : 0.28 / Double(Fades.mapHeight),
+                    carX: landscape ? DriveScreen.landCarX : 0.5,
+                    lastKnown: DriveModel.shared.lastKnown
+                )
                     .overlay {
                         LinearGradient(stops: shade, startPoint: .top, endPoint: .bottom)
                             .allowsHitTesting(false)
                     }
                     .mask { mapMask }
                     .frame(
-                        width: landscape ? size.width * Fades.landMapWidth : size.width,
-                        height: landscape ? size.height : size.height * Fades.mapHeight
+                        width: landscape ? room.width * Fades.landMapWidth : room.width,
+                        height: landscape ? room.height : room.height * Fades.mapHeight
                     )
-                    // Landscape: on the right, melting away under the speed.
-                    .frame(width: size.width, alignment: landscape ? .trailing : .center)
+                    // Landscape: by the dock, melting away under the speed.
+                    .frame(width: room.width, alignment: landscape ? .leading : .center)
                     .opacity(dim)
                     .animation(Moves.tween(2_000), value: dim)
                 // The weather falls on the map only, masked like it: never over the Canvas, the speed
@@ -1196,15 +1289,12 @@ extension DriveScreen {
                 WeatherLayer(look: weather, strength: strength, speedKmh: snapshot?.speedKmh, alerting: alerting)
                     .mask { weatherMask }
                     .frame(
-                        width: landscape ? size.width * Fades.landMapWidth : size.width,
-                        height: landscape ? size.height : size.height * Fades.mapHeight
+                        width: landscape ? room.width * Fades.landMapWidth : room.width,
+                        height: landscape ? room.height : room.height * Fades.mapHeight
                     )
-                    .frame(width: size.width, alignment: landscape ? .trailing : .center)
+                    .frame(width: room.width, alignment: landscape ? .leading : .center)
             }
-            .frame(width: size.width, height: size.height, alignment: .topLeading)
-            .scaleEffect(CGFloat(scale))
-            .opacity(alpha)
-            .mask { portalMask(k) }
+            .frame(width: room.width, height: room.height, alignment: .topLeading)
         }
 
         private var shade: [Gradient.Stop] {
@@ -1583,8 +1673,10 @@ extension DriveScreen {
     fileprivate struct StartStop: View {
         let running: Bool
         let compact: Bool
-        /** In the landscape rail: one height whatever the speed (nothing moves under the finger). */
+        /** In the landscape dock: one height whatever the speed (nothing moves under the finger). */
         var height: CGFloat? = nil
+        /** Smaller in the landscape dock. */
+        var fontSize: CGFloat? = nil
 
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -1596,7 +1688,7 @@ extension DriveScreen {
                     Text("Démarrer").foregroundStyle(Zen.onProminent).transition(Self.roll)
                 }
             }
-            .font(.system(size: running ? 16 : 18, weight: .semibold))
+            .font(.system(size: fontSize ?? (running ? 16 : 18), weight: .semibold))
             .clipped()
             .opacity(compact ? 0.7 : 1)
             .animation(Moves.tween(500), value: compact)
@@ -1676,8 +1768,9 @@ private struct ClockLabel: View {
 }
 
 /**
- * The phone's battery, as the status bar showed it: the percent and a small battery, green while
- * charging, red at 20 % and under. Read every 15 s while shown; nothing if iOS gives no level.
+ * The phone's battery: a small battery, green while charging, red at 20 % and under. No percent:
+ * iOS gives apps the level in steps of 5 % only (38 % reads 40 %), the status bar's own number
+ * would be contradicted. Read every 15 s while shown; nothing if iOS gives no level.
  */
 private struct BatteryLabel: View {
     @State private var level: Float = -1
@@ -1687,13 +1780,9 @@ private struct BatteryLabel: View {
         HStack(spacing: 6) {
             if level >= 0 {
                 let percent = Int((level * 100).rounded())
-                Text(verbatim: "\(percent) %")
-                    .font(.system(size: 14, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(Zen.text.opacity(0.92))
-                    .shadow(color: Zen.halo.opacity(0.7), radius: 5)
                 BatteryGlyph(level: CGFloat(level), fill: charging ? DriveScreen.Ink.green : percent <= 20 ? DriveScreen.Ink.red : Zen.text)
                     .frame(width: 25, height: 12)
+                    .shadow(color: Zen.halo.opacity(0.7), radius: 5)
             }
         }
         .task {
@@ -1980,5 +2069,115 @@ struct PrecipBadge: View {
         }
         .frame(width: size, height: size)
         .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Landscape dock
+
+/** Under a tile of the landscape dock: its name in small, as under an app on CarPlay. */
+private struct TileLabel: View {
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(Zen.text.opacity(0.88))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .shadow(color: Zen.halo.opacity(0.7), radius: 4)
+            .frame(width: 84)
+            .padding(.top, 4)
+            .padding(.bottom, 8)
+    }
+}
+
+/** A square glass tile of the landscape dock, its name under it (DockTile in DriveScreen.kt). */
+private struct DockTile<Content: View>: View {
+    let label: String
+    let size: CGFloat
+    let sound: UiSound.Kind?
+    let action: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+        VStack(spacing: 0) {
+            content()
+                .frame(width: size, height: size)
+                .glass(shape)
+                .tap(shape: shape, sound: sound, lift: 1.1, action: action)
+                .accessibilityLabel(label)
+            TileLabel(text: label)
+        }
+    }
+}
+
+/**
+ * A navigation app in the landscape dock: a coloured tile with an arrow, its name under it (our
+ * own tiles: other apps' icons are theirs, and iOS does not give them anyway).
+ */
+private struct AppTile: View {
+    let app: DriveScreen.NavApp
+    let size: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+        let colors: [Color] = switch app.label {
+        case "Waze": [DriveScreen.Ink.hex(0x4FD8FF), DriveScreen.Ink.hex(0x0B9BD8)]
+        case "Maps": [DriveScreen.Ink.hex(0x5BE27A), DriveScreen.Ink.hex(0x1E9E48)]
+        default: [DriveScreen.Ink.hex(0x64B5FF), DriveScreen.Ink.hex(0x0A6CE0)]
+        }
+        VStack(spacing: 0) {
+            Image(systemName: "location.north.fill")
+                .font(.system(size: size * 0.4, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: size, height: size)
+                .background { LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom) }
+                .glass(shape, color: .clear)
+                .tap(shape: shape, sound: .open, lift: 1.1) {
+                    // The small window opens over the other app, whatever the setting.
+                    PipController.shared.start()
+                    UiSound.open(app.url)
+                }
+                .accessibilityLabel("Ouvrir \(app.label)")
+            TileLabel(text: app.label)
+        }
+    }
+}
+
+/**
+ * The music in the landscape dock, put away: the cover and the title under it. A touch pulls the
+ * player out of the dock ([open]: a ring round the tile), another puts it back; the player app
+ * opens from the player. Nothing plays yet: a note, "Musique", and a touch opens the music app.
+ */
+private struct MusicTile: View {
+    let media: MediaInfo?
+    let size: CGFloat
+    let open: Bool
+    let onToggle: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+        VStack(spacing: 0) {
+            ZStack {
+                if let art = media?.art {
+                    Image(uiImage: art).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "music.note")
+                        .font(.system(size: size * 0.4, weight: .semibold))
+                        .foregroundStyle(Zen.text.opacity(0.85))
+                }
+            }
+            .frame(width: size, height: size)
+            .glass(shape)
+            .overlay { shape.strokeBorder(Zen.text.opacity(open ? 0.85 : 0), lineWidth: 2) }
+            .animation(DriveScreen.Moves.tween(250), value: open)
+            // Nothing plays: the music app's own sound, once it opened.
+            .tap(shape: shape, sound: media == nil ? nil : open ? .close : .open, lift: 1.1) {
+                if media == nil { MusicCenter.shared.openMusicApp() } else { onToggle() }
+            }
+            .accessibilityLabel(media.map { "Musique : \($0.title)" } ?? "Ouvrir l'appli de musique")
+            TileLabel(text: media?.title ?? "Musique")
+        }
     }
 }

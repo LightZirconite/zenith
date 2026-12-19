@@ -56,6 +56,7 @@ object Glyphs {
     val car by lazy { line("car", "M5 16h14M6 16l1.5-5h9L18 16M8 16v2M16 16v2") }
     val park by lazy { line("park", "M7 21V3h6a4 4 0 0 1 0 8H7") }
     val link by lazy { line("link", "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1") }
+    val navigate by lazy { line("navigate", "M12 3l7.5 17.5L12 16.5l-7.5 4z", 2.2f) }
     val music by lazy { line("music", "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0M20 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0") }
     val canvas by lazy { line("canvas", "M5 4h14v16H5zM10 9v6l5-3z") }
     val pip by lazy { line("pip", "M3 5h18v14H3zM12 12h7v5h-7z") }

@@ -93,7 +93,7 @@ private enum class Glyph { PREVIOUS, PLAY, PAUSE, NEXT }
  * back further. [focus] (music mode, 0 to 1) brings it up the screen, brighter.
  */
 @Composable
-fun MusicBackdrop(media: MediaInfo, canvas: Boolean, calm: Boolean, focus: Float = 0f, modifier: Modifier = Modifier, fromLeft: Boolean = false) {
+fun MusicBackdrop(media: MediaInfo, canvas: Boolean, calm: Boolean, focus: Float = 0f, modifier: Modifier = Modifier, fromRight: Boolean = false) {
     val video = rememberCanvas(media, canvas)
     var videoShown by remember(video) { mutableStateOf(false) }
     var videoFailed by remember(video) { mutableStateOf(false) }
@@ -101,9 +101,9 @@ fun MusicBackdrop(media: MediaInfo, canvas: Boolean, calm: Boolean, focus: Float
     val artAlpha by animateFloatAsState(if (calm) 0.3f else 0.62f, tween(600), label = "backdrop")
     val backdrop = remember(media.art) { media.art?.let(::tiny) }
     // The top fades to transparent (a mask, not a black band): faint high up, whole where the map has gone.
-    // In landscape it comes in from the left instead, under the rail and the speed, beside the map.
+    // In landscape it comes in from the right instead, under the speed, beside the map.
     val veil = zen.bg
-    val mask = if (fromLeft) Modifier.horizontalFade(blendStops(LandBackdropMask, LandBackdropMaskFocus, focus).mirrored())
+    val mask = if (fromRight) Modifier.horizontalFade(blendStops(LandBackdropMask, LandBackdropMaskFocus, focus))
     else Modifier.verticalFade(blendStops(BackdropMask, BackdropMaskFocus, focus))
     Box(modifier.then(mask)) {
         // Blurred cover: a tiny copy upscaled is already soft, the blur (Android 12+) smooths it out.
@@ -154,14 +154,14 @@ private val BackdropMask = listOf(0f to 0f, 0.2f to 0f, 0.3f to 0.5f, 0.42f to 1
 private val BackdropMaskFocus = listOf(0f to 0f, 0.05f to 0f, 0.18f to 0.5f, 0.33f to 1f, 1f to 1f)
 
 /**
- * Landscape, across the backdrop's own width (62 % of the screen from the left, read here from its
- * inner edge, mirrored when drawn): the reverse of
+ * Landscape, across the backdrop's own width (62 % of the scene from the right, read from its
+ * inner edge, the left one): the reverse of
  * the map's fade over the Canvas (LandMapOverCanvas, in DriveScreen), stop for stop on screen, so
  * map and Canvas always add up to a whole picture, no dark seam between them.
  */
 private val LandBackdropMask = listOf(0f to 0f, 0.13f to 0.45f, 0.31f to 0.82f, 0.45f to 1f, 1f to 1f)
 
-/** Landscape music mode (85 % of the screen): the reverse of LandMapInMusicMode the same way. */
+/** Landscape music mode (85 % of the scene): the reverse of LandMapInMusicMode the same way. */
 private val LandBackdropMaskFocus = listOf(0f to 0f, 0.07f to 0f, 0.227f to 0.55f, 0.38f to 0.88f, 0.6f to 1f)
 
 /**
@@ -180,8 +180,6 @@ fun MediaBar(
     media: MediaInfo,
     /** Lower, a smaller cover: the phone across, the speed first. */
     compact: Boolean = false,
-    /** A narrow column (the rail on the left, the phone across): the cover and title, the buttons under them (the heart only if wide enough). */
-    stacked: Boolean = false,
     /** A tap off the buttons: the player itself. */
     onOpen: () -> Unit = {},
     onLike: () -> Unit = {},
@@ -200,7 +198,7 @@ fun MediaBar(
     val swipe = remember { Animatable(0f) }
     val threshold = with(LocalDensity.current) { SWIPE_THRESHOLD.toPx() }
     BoxWithConstraints(
-        Modifier.fillMaxWidth().padding(bottom = 10.dp).height(if (stacked) 112.dp else if (compact) 58.dp else 72.dp)
+        Modifier.fillMaxWidth().padding(bottom = 10.dp).height(if (compact) 58.dp else 72.dp)
             // The whole strip presses in and opens the player; a swipe or a button cancels it.
             .tap(shape = RoundedCornerShape(20.dp), sound = UiSound.Kind.OPEN, lift = 0.98f, onClick = onOpen)
             .semantics { contentDescription = "Ouvrir le lecteur" }
@@ -260,7 +258,7 @@ fun MediaBar(
         val secondary = zen.secondary
         val placeholder = if (zen.dark) Color(0xFF2C2C30) else Color(0xFFE5E5EA)
         val cover: @Composable () -> Unit = {
-            val art = if (compact || stacked) 40.dp else 52.dp
+            val art = if (compact) 40.dp else 52.dp
             Box(
                 Modifier.size(width = if (media.video) art * 1.62f else art, height = if (media.video) art * 0.92f else art)
                     .clip(RoundedCornerShape(10.dp)).background(placeholder),
@@ -275,19 +273,18 @@ fun MediaBar(
                 Text(
                     media.title,
                     color = text,
-                    fontSize = if (compact || stacked) 15.sp else 16.sp,
+                    fontSize = if (compact) 15.sp else 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = halo,
                 )
-                media.artist?.let { Text(it, color = secondary, fontSize = if (compact || stacked) 12.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = halo) }
+                media.artist?.let { Text(it, color = secondary, fontSize = if (compact) 12.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = halo) }
             }
         }
         val controls: @Composable () -> Unit = {
             val like = media.like
-            // A narrow rail keeps room for the three buttons only.
-            if (like != null && (roomForLike || (stacked && maxWidth >= 200.dp))) HeartButton(like.liked, onLike)
+            if (like != null && roomForLike) HeartButton(like.liked, onLike)
             val control = media.canControl
             if (media.video) SeekButton("−10", "Reculer de 10 secondes") { onSeek(-10_000) } else GlyphButton(Glyph.PREVIOUS, "Précédent", control, onPrevious)
             PlayButton(media.playing, control, onPlayPause)
@@ -297,26 +294,13 @@ fun MediaBar(
             translationX = swipe.value
             alpha = 1f - (abs(swipe.value) / (threshold * 2.5f)).coerceIn(0f, 0.6f)
         }
-        if (stacked) {
-            Column(slide.padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    cover()
-                    Spacer(Modifier.width(10.dp))
-                    words(Modifier.weight(1f))
-                }
-                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                    controls()
-                }
+        Row(slide.padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                cover()
+                Spacer(Modifier.width(if (compact) 10.dp else 12.dp))
+                words(Modifier.weight(1f))
             }
-        } else {
-            Row(slide.padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                    cover()
-                    Spacer(Modifier.width(if (compact) 10.dp else 12.dp))
-                    words(Modifier.weight(1f))
-                }
-                controls()
-            }
+            controls()
         }
         media.progress?.let { ProgressLine(it, media.playing, Modifier.align(Alignment.BottomStart)) }
     }
@@ -327,10 +311,10 @@ fun MediaBar(
  * music, and a tap opens the music app ([NowPlaying.openMusicApp]). Same strip as [MediaBar].
  */
 @Composable
-fun MusicPrompt(compact: Boolean = false, stacked: Boolean = false, onOpen: () -> Unit) {
+fun MusicPrompt(compact: Boolean = false, onOpen: () -> Unit) {
     val halo = TextStyle(shadow = Shadow(zen.halo.copy(alpha = 0.8f), blurRadius = 12f))
-    val small = compact || stacked
-    val art = if (stacked) 34.dp else if (compact) 40.dp else 52.dp
+    val small = compact
+    val art = if (compact) 40.dp else 52.dp
     val note: @Composable () -> Unit = {
         Box(Modifier.size(art).clip(RoundedCornerShape(10.dp)).background(if (zen.dark) Color(0xFF2C2C30) else Color(0xFFE5E5EA)), contentAlignment = Alignment.Center) {
             Icon(Glyphs.music, contentDescription = null, tint = zen.text.copy(alpha = 0.85f), modifier = Modifier.size(art * 0.46f))
@@ -343,29 +327,21 @@ fun MusicPrompt(compact: Boolean = false, stacked: Boolean = false, onOpen: () -
                 "Spotify, Deezer, YouTube Music… touche pour ouvrir",
                 color = zen.secondary,
                 fontSize = if (small) 12.sp else 13.sp,
-                // In the narrow landscape rail, on two lines under the note.
-                maxLines = if (stacked) 2 else 1,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = halo,
             )
         }
     }
-    val strip = Modifier.fillMaxWidth().padding(bottom = 10.dp).height(if (stacked) 112.dp else if (compact) 58.dp else 72.dp)
+    val strip = Modifier.fillMaxWidth().padding(bottom = 10.dp).height(if (compact) 58.dp else 72.dp)
         .tap(shape = RoundedCornerShape(20.dp), sound = UiSound.Kind.OPEN, lift = 0.98f, onClick = onOpen)
         .semantics { contentDescription = "Ouvrir l'appli de musique" }
         .glass(RoundedCornerShape(20.dp))
         .padding(horizontal = 12.dp)
-    if (stacked) {
-        Column(strip.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            note()
-            words(Modifier.fillMaxWidth())
-        }
-    } else {
-        Row(strip, verticalAlignment = Alignment.CenterVertically) {
-            note()
-            Spacer(Modifier.width(if (compact) 10.dp else 12.dp))
-            words(Modifier.weight(1f))
-        }
+    Row(strip, verticalAlignment = Alignment.CenterVertically) {
+        note()
+        Spacer(Modifier.width(if (compact) 10.dp else 12.dp))
+        words(Modifier.weight(1f))
     }
 }
 
