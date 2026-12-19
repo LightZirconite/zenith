@@ -917,7 +917,7 @@ fun DriveScreen(
             ) {
                 // In the status bar's room, folded away while driving: the time, the battery under it.
                 Box(Modifier.height(statusTop + 4.dp), contentAlignment = Alignment.BottomCenter) {
-                    AnimatedVisibility(visible = drivingUi, enter = fadeIn(tween(500, delayMillis = 300)), exit = fadeOut(tween(200))) {
+                    androidx.compose.animation.AnimatedVisibility(visible = drivingUi, enter = fadeIn(tween(500, delayMillis = 300)), exit = fadeOut(tween(200))) {
                         Clock()
                     }
                 }
@@ -1345,7 +1345,7 @@ private fun MusicTile(
                     if (ring > 0f) {
                         drawRoundRect(
                             ringColor.copy(alpha = 0.85f * ring),
-                            cornerRadius = CornerRadius(size.toPx() * 0.27f),
+                            cornerRadius = CornerRadius(this.size.minDimension * 0.27f),
                             style = Stroke(2.dp.toPx()),
                         )
                     }

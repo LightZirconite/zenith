@@ -2158,6 +2158,8 @@ private struct MusicTile: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+        // Nothing plays: the music app's own sound, once it opened.
+        let sound: UiSound.Kind? = media == nil ? nil : (open ? .close : .open)
         VStack(spacing: 0) {
             ZStack {
                 if let art = media?.art {
@@ -2172,8 +2174,7 @@ private struct MusicTile: View {
             .glass(shape)
             .overlay { shape.strokeBorder(Zen.text.opacity(open ? 0.85 : 0), lineWidth: 2) }
             .animation(DriveScreen.Moves.tween(250), value: open)
-            // Nothing plays: the music app's own sound, once it opened.
-            .tap(shape: shape, sound: media == nil ? nil : open ? .close : .open, lift: 1.1) {
+            .tap(shape: shape, sound: sound, lift: 1.1) {
                 if media == nil { MusicCenter.shared.openMusicApp() } else { onToggle() }
             }
             .accessibilityLabel(media.map { "Musique : \($0.title)" } ?? "Ouvrir l'appli de musique")
