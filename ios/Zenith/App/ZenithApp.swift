@@ -11,7 +11,8 @@ struct ZenithApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .preferredColorScheme((Appearance(rawValue: appearance) ?? .system).scheme)
+                .onAppear { Appearance.apply(appearance) }
+                .onChange(of: appearance) { _, value in Appearance.apply(value) }
         }
     }
 }
