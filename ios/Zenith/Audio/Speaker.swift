@@ -15,6 +15,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     private let voice: AVSpeechSynthesisVoice?
     /** Utterances queued or speaking → whether each one paused the music. */
     private var queued: [ObjectIdentifier: Bool] = [:]
+    /** Utterances not handed to the synthesizer yet: they wait for the music to be paused. */
+    private var waiting: Set<ObjectIdentifier> = []
 
     /** A spoken alert is queued or under way (danger beeps wait for it). */
     var speaking: Bool { !queued.isEmpty }
@@ -36,6 +38,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         VoiceStatus.shared.frenchMissing = voice == nil
         synth.usesApplicationAudioSession = true
         synth.delegate = self
+        AudioFocus.shared.speaking = { [weak self] in self?.synth.isSpeaking ?? false }
     }
 
     /**
@@ -44,9 +47,13 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
      */
     func say(_ text: String, delayMs: Int = 0, urgent: Bool = false, pauseMusic: Bool = false) {
         guard let voice else { return }
-        if urgent && synth.isSpeaking {
-            // didCancel releases what was queued.
-            synth.stopSpeaking(at: .immediate)
+        if urgent {
+            // What still waits for the music to pause goes; didCancel releases what was queued.
+            for id in waiting {
+                if let paused = queued.removeValue(forKey: id) { AudioFocus.shared.release(pause: paused) }
+            }
+            waiting.removeAll()
+            if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
         }
         let u = AVSpeechUtterance(string: text)
         u.voice = voice
@@ -55,9 +62,19 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         // Without a tone before it, a Bluetooth output needs a moment to wake up.
         let wait = delayMs == 0 && AudioFocus.shared.bluetooth ? AudioFocus.bluetoothLeadMs : delayMs
         u.preUtteranceDelay = Double(wait) / 1000
-        queued[ObjectIdentifier(u)] = pauseMusic
-        AudioFocus.shared.acquire(pause: pauseMusic)
-        synth.speak(u)
+        let id = ObjectIdentifier(u)
+        let asked = Date()
+        queued[id] = pauseMusic
+        waiting.insert(id)
+        // Pausing the music would cut a sentence already under way: it starts once the music is paused.
+        AudioFocus.shared.acquire(pause: pauseMusic) { [weak self] in
+            guard let self, self.waiting.remove(id) != nil else { return }
+            // The time spent pausing the music counts in the silence before the sentence.
+            let left = Double(wait) / 1000 - Date().timeIntervalSince(asked)
+            let wake = AudioFocus.shared.bluetooth ? Double(AudioFocus.bluetoothLeadMs) / 1000 : 0
+            u.preUtteranceDelay = max(left, wake, 0)
+            self.synth.speak(u)
+        }
         // A synthesizer that never reports back (audio services restarted mid-sentence) would keep the
         // danger beeps silent and the music low for the rest of the drive: past a generous deadline
         // (the silence before it, slow speech, whatever is queued ahead) the utterance counts as over.
@@ -69,6 +86,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         synth.stopSpeaking(at: .immediate)
         for paused in queued.values { AudioFocus.shared.release(pause: paused) }
         queued.removeAll()
+        waiting.removeAll()
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
@@ -82,6 +100,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     private func finished(_ u: AVSpeechUtterance) {
         let run = { [weak self] in
             guard let self, let paused = self.queued.removeValue(forKey: ObjectIdentifier(u)) else { return }
+            self.waiting.remove(ObjectIdentifier(u))
             AudioFocus.shared.release(pause: paused)
         }
         if Thread.isMainThread { run() } else { DispatchQueue.main.async(execute: run) }

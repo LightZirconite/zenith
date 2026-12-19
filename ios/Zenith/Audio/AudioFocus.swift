@@ -28,6 +28,10 @@ final class AudioFocus {
     private var abandon: DispatchWorkItem?
     private var toPause: DispatchWorkItem?
     private var toDuck: DispatchWorkItem?
+    /** Sentences that wait for the music to be paused before they start (see [acquire]). */
+    private var ready: [() -> Void] = []
+    /** Whether the voice is in the middle of a sentence (set by the speaker). */
+    var speaking: () -> Bool = { false }
     /** Every player of the app's own sounds: the session is never handed back while one sounds. */
     private let players = NSHashTable<AVAudioPlayer>.weakObjects()
     private let playersLock = NSLock()
@@ -38,8 +42,12 @@ final class AudioFocus {
     /** Silence played before a sound on Bluetooth or CarPlay, which swallow the first samples. */
     static let bluetoothLeadMs = 300
 
-    /** [pause]: the music must stop rather than duck (spoken alerts, when the driver asked for it). */
-    func acquire(pause: Bool = false) {
+    /**
+     * [pause]: the music must stop rather than duck (spoken alerts, when the driver asked for it).
+     * [whenReady] runs once the music is paused (at once if it already is, or without [pause]): a
+     * sentence waits for it, since the switch that pauses the music would cut it.
+     */
+    func acquire(pause: Bool = false, whenReady: (() -> Void)? = nil) {
         holders += 1
         cancel(&abandon)
         if held == .none {
@@ -54,14 +62,18 @@ final class AudioFocus {
             remoteDucked = true
             SpotifyRemoteDuck.duck()
         }
-        guard pause else { return }
+        guard pause else { whenReady?(); return }
         pausers += 1
         cancel(&toDuck)
-        if held != .pause {
+        if held == .pause {
+            whenReady?()
+            return
+        }
+        if let whenReady { ready.append(whenReady) }
+        if toPause == nil {
             // Ducked first: the music is already low when it stops, never a hard cut.
-            cancel(&toPause)
             let wait = max(0, Double(Self.fadeMs) / 1000 - Date().timeIntervalSince(duckedAt))
-            toPause = schedule(after: wait) { [weak self] in self?.pauseNow() }
+            toPause = schedule(after: wait) { [weak self] in self?.pauseNow(tries: 0) }
         }
     }
 
@@ -72,7 +84,10 @@ final class AudioFocus {
     func release(pause: Bool = false, holdMs: Int = AudioFocus.holdMs) {
         holders = max(0, holders - 1)
         if pause { pausers = max(0, pausers - 1) }
-        if pausers == 0 { cancel(&toPause) }
+        if pausers == 0 {
+            cancel(&toPause)
+            ready = []
+        }
         if holders == 0 {
             cancel(&toDuck)
             cancel(&abandon)
@@ -156,6 +171,7 @@ final class AudioFocus {
         cancel(&toDuck)
         holders = 0
         pausers = 0
+        ready = []
         releaseNow(tries: 0)
     }
 
@@ -185,8 +201,32 @@ final class AudioFocus {
         }
     }
 
-    private func pauseNow() {
-        if pausers > 0 && held != .pause { activate(.pause) }
+    /**
+     * iOS interrupts another app only when a non-mixable session becomes active. During a drive the
+     * session is nearly always active already (the Canvas video, the small window, the button
+     * sounds): switching its category alone left the music playing, ducked. So the session goes
+     * inactive for an instant and comes back non-mixable, in a gap between Zenith's own sounds (the
+     * switch would cut them); none found within 4 s, the music stays ducked.
+     */
+    private func pauseNow(tries: Int = 0) {
+        toPause = nil
+        guard pausers > 0 else { return }
+        if held != .pause {
+            if (sounding || speaking()) && tries < 40 {
+                toPause = schedule(after: 0.1) { [weak self] in self?.pauseNow(tries: tries + 1) }
+                return
+            }
+            if !sounding && !speaking() {
+                try? session.setCategory(.playback, mode: .default, options: [])
+                // Not told to resume (no notifyOthers): it is about to be interrupted.
+                try? session.setActive(false)
+                held = .none
+                activate(.pause)
+            }
+        }
+        let waiting = ready
+        ready = []
+        for run in waiting { run() }
     }
 
     /** Back from pause to duck: the paused player resumes on the hand-over, then ducks at once. */
