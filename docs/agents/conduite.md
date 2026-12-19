@@ -1,0 +1,208 @@
+# Conduite : service, démarrage, données, autorisations, mises à jour
+
+Fiche pour les agents : la vie d'une conduite et de l'appli hors écran, surtout sur Android (service, démarrage et arrêt automatiques, données sur le téléphone, autorisations, mises à jour, plantages, autoradio Android 10). Les règles valables pour toute tâche sont dans `AGENTS.md`.
+
+Les règles de décision sont dans `core/` et valent pour Android et iOS ; ce qui est propre à l'iPhone (réveils d'iOS, Raccourcis, SideStore) est dans `docs/agents/ios.md`.
+
+## À ne pas casser
+
+- **Une appli qui plante au démarrage ne peut plus se mettre à jour.** Rien de ce qui tourne à l'ouverture ou à « Démarrer » ne doit pouvoir planter : carte, service, lecture d'un cache. Toute étape du fil de conduite qui lève une exception est journalisée et sautée.
+- **Jamais de service de premier plan lancé sans la position.** L'autorisation retirée, le service n'est pas lancé du tout (le démarrer puis l'arrêter sans notification fait planter l'appli).
+- **Un démarrage en roulant reste caché tant que le GPS n'a pas prouvé que la voiture roule** (`core/DriveConfirm`). Rien à l'écran, aucun son, ni volume, ni musique, ni petite fenêtre avant la confirmation. Ne jamais revenir à un démarrage qui se montre tout de suite : Zenith s'ouvrait seul sur un canapé et des conducteurs ont coupé le démarrage automatique.
+- **« Arrêter » vaut pour tout le trajet** : une conduite démarrée seule puis arrêtée à la main ne redémarre pas avant la fin du trajet (`core/AutoStartPause`).
+- **Une conduite lancée par la voiture ne s'arrête qu'à sa déconnexion**, jamais par `ParkDetector` (sinon : arrêt en attendant dans la voiture, puis aucun redémarrage puisque le Bluetooth reste connecté).
+- **Toutes les autorisations sont obligatoires sur Android, la musique comprise** (accès aux notifications **ou** compte Spotify). Toute nouvelle autorisation va dans l'écran de bienvenue, pas seulement dans les réglages.
+- **Ne jamais contourner une protection du système** : paramètres restreints d'Android 13+, Blocage automatique de Samsung. On explique au conducteur quoi toucher, c'est tout.
+- **Android 10 doit marcher** (autoradio de l'auteur) : chaque API plus récente est derrière un test de version (la CI refuse sinon, lint `NewApi`) ; `LocationListener` garde ses trois méthodes vides ; MapLibre reste `android-sdk-opengl`.
+- **Jamais de mise à jour installée pendant une conduite** : l'installation relance Zenith et couperait les alertes.
+- **Un fichier téléchargé illisible ne remplace jamais le cache** : il est lu avant d'être mis en place, par renommage.
+- **Pas d'écran Android Auto** sans nouvelle demande de l'auteur (voir la fin de cette fiche).
+
+## Le service de conduite (`DriveService`)
+
+- Service de premier plan (type `location`). Il traite chaque point sur son propre fil (`zenith-drive`, un point après l'autre) : l'horizon routier et l'écriture du GPX n'encombrent pas l'interface.
+- **GPS aussi vite que le récepteur le permet** (`minTime` 0 : 1 Hz sur la plupart des téléphones, plus sur certains). GPS absent de l'appareil : repli sur le réseau, sans planter.
+- **Vitesse réactive** : le grand chiffre (écran et petite fenêtre) vient de `DriveState.liveSpeed`, calculé sur le fil principal dès le point reçu, sans attendre l'horizon routier. Un Doppler précis est affiché tel quel (`core/SpeedStabilizer`, voir `docs/agents/alertes.md`).
+- **Le moteur ne reçoit qu'un point toutes les 900 ms au plus** (`PIPELINE_EVERY_MS`) : `MotionGate`, `ParkDetector`, le GPX et les alertes supposent environ une seconde entre deux points. Si le fil de conduite prend du retard, un point plus ancien est sauté pour le plus récent (`queuedFixes`).
+- **Téléphone gardé éveillé** : `PARTIAL_WAKE_LOCK` (`zenith:drive`, permission `WAKE_LOCK`) pris au départ d'une vraie conduite, rendu à l'arrêt, 12 h au plus si le service est tué sans prévenir. Certains téléphones (Samsung, Xiaomi) laissent un service de premier plan s'assoupir entre deux positions, écran éteint. Aucune preuve mesurée que ça manquait.
+- **Durées sur l'horloge depuis le démarrage** (`elapsedRealtime`) : un autoradio sans pile d'horloge avance de plusieurs heures quand le réseau arrive, en pleine conduite (arrêt automatique, bips, pluie seraient faussés).
+- **Date d'un point** : un module GPS qui donne une date fausse (compteur de semaines GPS : des années d'écart) est daté par l'horloge du système s'il s'en écarte de plus d'une heure (`Location.fixTimeMs`).
+- **Position du réseau en secours** (`listenRough`) : dès 4 s de silence du GPS (`ROUGH_AFTER_MS`), Zenith écoute aussi la position du réseau (Wi-Fi, antennes) toutes les 3 s (`ROUGH_EVERY_MS`), coupée dès que le GPS revient. Elle ne sert qu'à dire « pas perdu » à l'arrêt ; elle n'est **jamais** donnée au moteur d'alertes (à 100 m près, aucun radar ne peut être annoncé). Les délais et la voix « GPS perdu » sont dans `docs/agents/alertes.md` (`core/GpsLoss`).
+- **Tuiles autour de la dernière position connue** chargées dès le démarrage du service.
+- **Origine de la conduite gardée** (clé `drive_origin`, `DriveOrigin` : à la main, démo, en roulant, voiture) : relancé par Android après avoir été tué, le service reprend la même origine. Une conduite ainsi reprise n'est jamais cachée ni prise pour un faux départ (elle a déjà roulé, elle est peut-être dans un bouchon).
+- **Fin de conduite propre** : une étape encore en cours sur le fil de conduite n'affiche ni ne dit plus rien après l'arrêt (pas de notification fantôme, pas d'état remis) ; la météo en cours de lecture n'écrit plus « pluie » après l'arrêt ; `UserSettings.update` est verrouillé (météo et réglages s'écrasaient) ; `NowPlaying` ne garde pas l'activité.
+- Le profil du conducteur (réglages) est appliqué en direct à `DrivingSession.profile`.
+- **Volume monté en conduite** (`core/DriveVolume`, clé `raise_volume`) : voir `docs/agents/son-musique.md`.
+- **Démo** (`DriveService.startDemo`, appui long sur le logo) : mêmes sons, voix, carte, notification et petite fenêtre qu'une vraie conduite ; ni GPS, ni GPX, ni téléchargement. Contenu dans `docs/agents/alertes.md`.
+
+## Notification de conduite
+
+- Vitesse et limite en titre, prochain radar en texte ; « GPS perdu » ou « Localisation désactivée » en titre quand c'est le cas ; une ligne pour l'itinéraire de contrôle et pour « Voiture radar possible ».
+- **Solide tant que « Arrêter » n'est pas touché** : balayée (permis depuis Android 14), elle revient aussitôt (`setDeleteIntent` → `ACTION_RESHOW`) et elle est reposée toutes les 30 s.
+- Android 16 : puce de vitesse dans la barre d'état (`setRequestPromotedOngoing`, `POST_PROMOTED_NOTIFICATIONS`). Ne pas la coloriser, sinon Android refuse la promotion.
+- Pendant l'attente d'un démarrage caché : seulement la notification obligatoire, silencieuse, « Zenith attend que la voiture roule ».
+
+## Démarrage automatique
+
+### Interrupteur général
+
+- Réglage « Démarrage automatique » en tête de la section « En voiture » (clé `auto_start`, activé par défaut). Désactivé : Zenith ne démarre jamais seul, seulement par « Démarrer » ; les lignes du démarrage en roulant et des voitures se cachent ; l'autorisation d'activité physique et la superposition ne sont plus demandées (`SettingsState.motionWanted`). L'arrêt automatique reste.
+- L'auteur déconseille de le désactiver : le texte du réglage le dit.
+
+### En roulant (`Motion.kt`, clé `motion_start`, activé par défaut)
+
+- Transitions `IN_VEHICLE` de Play Services (`play-services-location`, facultatif : presque sans batterie, appli fermée). Entrée → `DriveService.startMotion`.
+- Il faut « Activité physique » et la position « Toujours » : un service de premier plan lancé depuis l'arrière-plan n'a pas le GPS sans elle.
+- Si Android refuse le démarrage : notification « En voiture ? · touche pour démarrer ».
+- Inscription refaite à chaque lancement, au démarrage du téléphone et après une mise à jour (`MotionBootReceiver`).
+
+### Caché jusqu'à la route (`core/DriveConfirm`, testé)
+
+- La reconnaissance d'activité dit parfois « en voiture » sans voiture. Une conduite démarrée en roulant reste donc **cachée** jusqu'à la preuve par le GPS : 3 points de suite précis à 30 m, à 20 km/h au moins (Doppler, sinon la distance entre deux points), le premier et le dernier à 40 m l'un de l'autre.
+- Confirmée : elle se montre comme n'importe quelle conduite (petite fenêtre, volume, musique).
+- Jamais confirmée en 5 min : elle s'arrête sans trace, quel que soit le réglage « Arrêt automatique ».
+- Sortie du véhicule pendant l'attente : arrêt. « Démarrer » touché pendant l'attente : la conduite se montre, comme lancée à la main. Voiture connectée pendant l'attente : elle se montre, comme lancée par la voiture.
+- `DriveState.running` ne passe à vrai qu'à la confirmation ; `DriveState.waiting` vaut vrai pendant l'attente (la mise à jour de l'appli et la sortie du véhicule en tiennent compte).
+- La voiture (Bluetooth) et l'allumage de l'autoradio ne sont pas concernés : ce sont de vrais signaux.
+- `ParkDetector` n'a plus de faux départ (`falseStart`, `driveKmh` retirés) : c'est `DriveConfirm` qui décide.
+
+### À la connexion de la voiture (`CarLink.kt`, Android 13+)
+
+- **Plusieurs voitures** possibles, chacune choisie par l'écran compagnon d'Android (`CompanionDeviceManager`, sans autorisation Bluetooth), listées dans les réglages (« Ajouter une voiture », « Retirer » par voiture). `SettingsState.cars`, JSON dans la clé `cars` ; l'ancienne voiture unique (`car_id`, `car_name`) est reprise une fois.
+- `CarPresenceService` reçoit connexion et déconnexion de chacune. Passer par `CompanionDeviceManager` est obligatoire : Android 12+ interdit de lancer un service de premier plan `location` depuis l'arrière-plan sur un simple événement Bluetooth.
+- **Android 11+** : sans la position « Toujours », Android ne donne aucun GPS à un service lancé en fond (conduite muette). D'où l'étape « Démarrage avec la voiture » à l'accueil dès qu'une voiture est enregistrée ; sans l'autorisation, ou si Android refuse le service, notification « Voiture connectée · touche pour démarrer ».
+- À la déconnexion, seule une conduite démarrée par la voiture s'arrête.
+
+### À l'allumage de l'autoradio (`HeadUnit`, clé `boot_start`, activé par défaut)
+
+- Un appareil sans téléphonie (`FEATURE_TELEPHONY` absent) démarre la conduite à `BOOT_COMPLETED` (`MotionBootReceiver`), comme une voiture connectée (origine voiture : jamais arrêtée par `ParkDetector`, petite fenêtre ouverte), si le démarrage automatique et « Démarrage à l'allumage » le permettent. Le réglage n'est montré que sur un tel appareil. Un téléphone ne démarre jamais au boot.
+- Refusé par Android : notification « Contact mis · touche pour démarrer ».
+- **L'allumage est un nouveau trajet** (`HeadUnit.booted`) : il lève la pause laissée par un « Arrêter » de la veille (aucune fin de trajet n'arrive sur un autoradio).
+- Limite : un autoradio qui se met en veille au lieu de s'éteindre n'envoie pas de `BOOT_COMPLETED`.
+
+### « Arrêter » vaut pour tout le trajet (`core/AutoStartPause`, testé)
+
+- « Arrêter » touché (écran, notification) sur une conduite **démarrée seule** (en roulant ou par la voiture) coupe tout démarrage automatique jusqu'à la fin du trajet : sortie du véhicule (`IN_VEHICLE` sortie) ou déconnexion de la voiture ; 12 h au plus si aucune fin n'arrive ; un « Démarrer » à la main lève la pause. Heure gardée dans la clé `auto_pause_since`.
+- Un arrêt à la main d'une conduite lancée à la main ne pause rien (aucune fin de trajet ne viendrait lever la pause).
+- Pas de relance automatique d'une conduite dans les 2 min qui suivent un plantage Java (`CrashGuard`).
+
+### Invitation unique à réactiver
+
+- Ceux qui avaient coupé le démarrage automatique quand la version « caché jusqu'à la route » est arrivée voient une fois, à l'accueil, après les Nouveautés, la fenêtre « Démarrage automatique · Zenith ne s'ouvre plus tout seul à la maison… Le réactiver ? » (« Réactiver » / « Laisser désactivé »).
+- Clé `auto_start_invite`, posée au premier lancement de cette version à « réglage coupé » : qui le coupe plus tard n'est jamais relancé. `AutoStartInviteWindow`, `UserSettings.autoStartInvitePending`. Réactivé, l'écran d'autorisations revient si « Activité physique » ou la superposition manquent.
+
+### Petite fenêtre ouverte seule
+
+- Une conduite lancée en roulant (une fois confirmée), par la voiture ou par l'allumage ouvre Zenith directement en petite fenêtre (`MainActivity.openSmallWindow` → `onResume` → `enterPictureInPictureMode`), si aucune activité de Zenith n'est déjà visible.
+- Android n'autorise une appli en arrière-plan à ouvrir une activité qu'avec « superposition » (`SYSTEM_ALERT_WINDOW`, exemption documentée depuis Android 10). Étape « Petite fenêtre automatique » de l'accueil, demandée seulement si un démarrage auto est possible (`Permissions.overlayNeeded`). **Rien n'est dessiné par-dessus les autres applis** : pas de bulle, la permission sert seulement à ouvrir la petite fenêtre. Sans elle, la conduite démarre en fond.
+
+## Arrêt automatique
+
+- **`core/ParkDetector`** (réglage « Arrêt automatique », clé `auto_stop`, activé par défaut) : une conduite lancée à la main (ou en roulant, une fois confirmée) s'arrête seule quand la voiture reste dans 300 m pendant 10 min, quand on ne dépasse plus 8 km/h pendant 15 min sans charger le téléphone (à pied), ou sans aucun point GPS pendant 10 min (30 min si le dernier point était rapide : tunnel). Jamais sur autoroute ou voie rapide (bouchon).
+- **`core/VehicleExit`** (Android et iOS) : une conduite démarrée en roulant s'arrête à la sortie du véhicule si la voiture roule à moins de 10 km/h, sinon au premier point lent des 3 min suivantes (la sortie arrive souvent en entrant dans l'allée) ; jamais sur autoroute ou voie rapide.
+- **Voiture** : arrêt à sa déconnexion seulement.
+- À l'arrêt : le mode pluie revient au sec, le volume revient où il était, la petite fenêtre se ferme.
+
+## Petite fenêtre : ouverture et fermeture
+
+La mise en page est dans `docs/agents/interface.md`.
+
+- Pendant une conduite, quitter Zenith (pour Waze, Maps…) l'ouvre en petite fenêtre : automatique sur Android 12+, par `onUserLeaveHint` avant. Raccourcis « Waze » et « Maps » pendant la conduite (`<queries>` dans le manifeste).
+- Conduite finie pendant la petite fenêtre (garé, voiture partie, démo terminée) : la fenêtre se ferme (`finishAndRemoveTask`) au lieu de rester figée sur la dernière vitesse.
+- Android déduit la taille de la forme seule (aucune API de taille) : bandeau 16:9 par défaut, grande fenêtre carrée par le réglage « Petite fenêtre carrée » (clé `pip_large`).
+- Certains autoradios n'ont pas le picture-in-picture : tous les appels sont protégés, l'ouverture automatique repasse en plein écran.
+
+## Données sur le téléphone (`DriveData`)
+
+- **`radars.json`** : rafraîchi s'il a plus de 4 h. Pendant une conduite, réessayé chaque minute tant qu'il manque ou qu'il a plus de 4 h, regardé toutes les 10 min ensuite (sans réseau au départ : parking souterrain, autoradio qui démarre avant le partage de connexion).
+- **`radars_abroad.json`** : téléchargé seulement si la voiture roule dans une tuile absente du manifeste (hors de France), une fois par conduite, rafraîchi après 7 jours, mêmes reprises que `radars.json` après la frontière ; ses radars s'ajoutent à ceux de France.
+- **Âge affiché à l'accueil** : la date de fabrication du fichier (`generated`, `Gpx.epochMs`), pas celle du téléchargement : une chaîne de données en panne donne le point orange.
+- Un fichier téléchargé illisible ne remplace pas le cache ; une liste en cache illisible est supprimée et redemandée.
+- **Tuiles de routes** : une tuile dont la taille diffère du manifeste est re-téléchargée (reconstruction hebdomadaire), l'ancienne sert hors ligne ; une tuile illisible est supprimée pour être reprise. `DataStatus.roadsReady` : chaque tuile autour de la position est chargée, ou en échec en attendant sa reprise (le décollage l'attend, voir `docs/agents/interface.md`).
+- **Mémoire** : seules les tuiles à moins de 12 km restent chargées (`KEEP_M`) ; lecture en flux depuis le gzip. Détail et interdits dans `docs/agents/alertes.md` (ne jamais revenir à une tuile lue en entier ni à un arbre JSON).
+- **Tuiles gardées 90 jours** (`core/TileCache`, `MAX_IDLE_MS`) : celles qui n'ont plus servi quittent le téléphone, jamais celles autour de la voiture.
+- Les formats des fichiers sont dans `docs/agents/architecture.md`.
+
+## Trajets GPX (`TripRecorder`)
+
+- Les 10 derniers trajets sont gardés, les plus vieux supprimés. Partage du dernier trajet depuis les réglages (FileProvider) : c'est ce que l'auteur envoie pour rejouer un problème (`:core:replay`).
+- Écrits par ajouts toutes les 30 s (nouveaux points écrits à la place de la fin du fichier, fin réécrite après) : toujours un GPX complet, jamais réécrit en entier.
+
+## Autorisations et premier lancement (`Onboarding.kt`, `Permissions`)
+
+- **Écran de bienvenue** : une barre se remplit au fil des autorisations, chaque autorisation est expliquée avant la fenêtre d'Android. Il revient dès qu'une autorisation manque (nouvelle fonction ou autorisation retirée), jamais pendant une conduite ; « C'est parti » ne s'active qu'une fois tout accordé (`Permissions.missing`).
+- **Un seul gros bouton** « Continuer · encore N » ouvre l'autorisation manquante suivante. « Activité physique » accordée enchaîne seule sur la position « Toujours ». Après deux refus, Android n'affiche plus sa fenêtre : le bouton ouvre alors les réglages.
+- **Ce qui compte** (`Permissions.missing(motionWanted, autoStart, carStart, spotifyConnected)`) :
+  - position précise **et** interrupteur « Localisation » de l'appareil allumé ;
+  - notifications ;
+  - installation d'applications inconnues (mises à jour) ;
+  - batterie sans restriction ;
+  - musique : l'accès aux notifications (tous les lecteurs) **ou** le compte Spotify, l'un des deux suffit (lien vert « Ou se connecter à Spotify » sous le texte de l'étape) ;
+  - démarrage automatique, seulement s'il est voulu et possible : activité physique et position « Toujours » pour le démarrage en roulant (services Google présents, réglage actif), position « Toujours » dès qu'une voiture est enregistrée ;
+  - superposition, seulement si un démarrage automatique est possible (`overlayNeeded`).
+- **Localisation de l'appareil coupée** : l'étape « Position précise » ne compte comme faite qu'avec l'autorisation et l'interrupteur (`Permissions.locationOn` : `isLocationEnabled` dès Android 9, sinon GPS ou réseau). Relu aussi quand on le bascule depuis les réglages rapides (`MODE_CHANGED_ACTION`) ; « Activer » ouvre les réglages de localisation. Coupé, l'écran d'autorisations revient et explique quoi faire.
+- **Écran de réglages absent de l'appareil** (autoradio, Android Go : batterie, installations, accès aux notifications, superposition, localisation) : l'autorisation est impossible, elle compte comme accordée (`Permissions.canOpen`, vérifié seulement avant Android 11 : la visibilité des paquets fausserait la réponse après). Des étapes déjà cochées à la première ouverture sont normales (notifications données d'office avant Android 13) : l'accueil le dit.
+- **Accès aux notifications sur Android 13+** (appli installée hors store, « paramètres restreints ») : le bouton suit trois étapes (clé `media_step`) : « Activer » (Android bloque, mais c'est ce qui fait apparaître le déblocage), « Débloquer » (infos de l'appli → ⋮ → « Autoriser les paramètres restreints », code), puis « Activer ». Ne pas tenter de contourner cette protection (par exemple en déclarant une autre source d'installation).
+- La fenêtre d'invitation `MusicInvite` (clé `music_invite_version`) est retirée : la musique étant obligatoire, elle ne pouvait plus s'afficher.
+- iPhone : seule exception, Apple Music « conseillé » et aucun compte Spotify exigé (voir `docs/agents/ios.md`).
+
+### Samsung
+
+- **Blocage automatique** : il refuse les applis venues d'ailleurs que les stores, mises à jour comprises. Depuis One UI 8.5, il se réactive seul 30 min après avoir été coupé, sauf si on coupe aussi cette option sur son écran (relevé dans le code de One UI 8.5 par Android Authority). Un refus de l'installateur (`STATUS_FAILURE_BLOCKED`, et sur Samsung aussi échec ou annulation) garde l'APK (`UpdateState.Blocked`) et ouvre une fenêtre de verre à l'accueil (`UpdateBlockedWindow`) : le chemin, l'option à couper en gras, « Réessayer » (`Updater.retry`), « Plus tard » (oublie l'APK).
+- « Ouvrir le Blocage automatique » (`MainActivity.openAutoBlocker`, `<queries>`) essaie l'écran de `com.samsung.android.rampart` (son entrée, sinon une de ses activités exportées dont le nom ressemble à l'écran principal : Samsung n'en documente aucune), sinon les réglages de sécurité. Aucune appli ne peut couper ce blocage elle-même.
+- **Jamais en veille** : Samsung endort les applis peu ouvertes (alertes muettes, démarrage auto raté). Étape « Samsung · jamais en veille » à l'accueil (Samsung seulement, conseillée, **hors du compte** : Zenith ne peut pas lire la liste ; cochée une fois l'écran ouvert, clé `samsung_sleep`) et ligne « Ouvrir la batterie de Samsung » dans les réglages : `com.samsung.android.lool` (deux noms d'écran connus essayés), sinon la page de l'appli.
+
+## Mises à jour (`Updater.kt`)
+
+- L'auteur et les conducteurs installent l'APK de la release `latest`, puis l'appli se met à jour seule. Chaque APK garde la même signature (voir `docs/agents/architecture.md`).
+- **Vérification** à chaque retour au premier plan puis toutes les 2 min tant que l'appli est devant (`repeatOnLifecycle(RESUMED)`, 1 min minimum entre deux). Ne pas rallonger ces délais : une release sortie juste après une vérification n'était vue que des dizaines de minutes plus tard et l'auteur devait forcer l'arrêt.
+- **États** (`UpdateState`) : `Idle`, `Checking`, `Downloading`, `Ready`, `NeedsConfirmation`, `Failed`, `Blocked`. Carte « Mises à jour » dans les réglages (section Application) : état et bouton « Rechercher maintenant », qui force la vérification quel que soit l'état (sauf téléchargement ou installation en cours). Une release encore sans APK revient à `Idle`. Une installation sans réponse depuis 2 min ne bloque plus les vérifications.
+- **Installation** : à l'arrêt, dès le téléchargement fini ; jamais pendant une conduite ni pendant l'attente d'un démarrage caché (l'APK attend, « installée à l'arrêt »). La copie de l'APK se fait hors du fil de l'écran (`Updater.install` : gel visible sur un stockage lent). L'APK est supprimé après l'installation.
+- **Confirmation d'Android** : elle passe par l'état `NeedsConfirmation` et n'est ouverte que quand l'activité est au premier plan. Lancée depuis le `BroadcastReceiver` en arrière-plan, Android la bloquait et la mise à jour restait figée.
+- Après une première auto-mise à jour, Zenith devient l'installateur de l'appli et Android 12+ installe les suivantes sans confirmation (`USER_ACTION_NOT_REQUIRED`).
+- `versionCode` = numéro d'exécution de `release.yml`.
+
+### Nouveautés après une mise à jour (`WhatsNew.kt`, `core/ReleaseNotes`)
+
+- Une fois après chaque mise à jour, sur l'accueil (0,9 s après, jamais pendant une conduite, ni par-dessus une autre fenêtre), une fenêtre de verre « Nouveautés · Version 0.1.N » liste ce qui change par sections (Nouveautés, Corrections, Améliorations). Réglages › Application › « Nouveautés de la version … » la rouvre.
+- Première installation : rien (clé `whats_new_seen`). Texte gardé (`whats_new_notes`, `whats_new_notes_for`) : les réglages la montrent hors ligne.
+- Source sur Android : le texte de la release GitHub `v0.1.N`, écrit par la CI (`scripts/release_notes.py`) avec les titres des commits depuis le tag `v0.1.*` précédent : seulement `feat:` (Nouveautés), `fix:` (Corrections), `perf:` (Améliorations), et seulement ceux qui touchent `app/`, `ios/`, `core/`, `core-ios/`. Lu par `core/ReleaseNotes` (testé, 12 lignes au plus).
+- **Donc un titre de commit `feat:`, `fix:` ou `perf:` est lu tel quel par les conducteurs.**
+
+## Plantages (`CrashGuard`, `MapGuard`)
+
+- Après un plantage Java (ou une carte coupée par `MapGuard`), l'accueil propose « Zenith s'est fermé la dernière fois · toucher pour envoyer le rapport » (`CrashGuard.report`, `filesDir/crash.txt`), partagé seulement si le conducteur le touche.
+- Le rapport contient : appareil, version, trace, GPU, mémoire (utilisée / maximum), tuiles et radars chargés, état de la conduite (`CrashGuard.state`). La ligne de la trace d'un `OutOfMemoryError` n'est que la victime, pas la cause.
+- `CrashGuard` : pas de relance automatique d'une conduite dans les 2 min qui suivent un plantage (sinon le service relancé par Android rouvre droit sur ce qui a planté).
+- `MapGuard` : une carte morte deux fois à l'ouverture reste coupée jusqu'à la version suivante (boîte noire à la place). Toute erreur de carte laisse une boîte noire, jamais un plantage.
+
+## Autoradio et Android 10
+
+L'auteur teste sur un autoradio Android 10 (minSdk 26). Pièges déjà rencontrés, à ne pas rouvrir :
+
+- **MapLibre : `org.maplibre.gl:android-sdk-opengl`** (OpenGL ES 3). `android-sdk` 13.7.1 est compilé pour Vulkan seul, sans repli : sur un GPU sans Vulkan correct (autoradios « tablettes chinoises »), plantage natif sans message dès que la carte se crée, puis à chaque ouverture. Ne jamais revenir à `android-sdk` ni passer à `android-sdk-vulkan`.
+- **`LocationListener`** : avant Android 11, `onStatusChanged`, `onProviderEnabled` et `onProviderDisabled` n'ont pas de corps par défaut ; une classe qui ne les écrit pas plante (`AbstractMethodError`) au premier changement d'état du GPS, juste après « Démarrer ». `DriveService` les écrit vides : ne pas les retirer.
+- **Lint `NewApi` en erreur** sur `app` et `core` dans `build-apk.yml` et `release.yml` : tout appel à une API plus récente doit être sous un test de version.
+- **Pas de voix française** (ou aucun moteur de synthèse) : seuls les bips, jamais du français lu par une voix étrangère ; la ligne « Annonces vocales » des réglages dit d'installer « Services vocaux Google » (`Speaker.frenchMissing`, voir `docs/agents/son-musique.md`).
+- **Pas de picture-in-picture**, **écrans de réglages absents**, **horloge sans pile**, **date GPS fausse**, **GPS absent**, **stockage lent** : traités plus haut dans cette fiche.
+- **Batterie à l'écran** cachée sur un autoradio (voir `docs/agents/interface.md`).
+- APK `arm64-v8a` seulement (`abiFilters`) : MapLibre embarque du code natif.
+
+## Android Auto : pas d'écran (décision de l'auteur)
+
+- Une appli Car App Library (type `template`) n'apparaît dans Android Auto que si elle vient d'une source de confiance (Play Store, partage ou test interne, tous liés au compte développeur payant). « Sources inconnues » des paramètres développeur ne couvre que les applis média, messagerie et « parked » (doc Google `training/cars/testing`). Le code (écran complet, alertes par-dessus Waze) a été retiré pour alléger l'appli.
+- Dans la voiture, Zenith passe par le son (Bluetooth ou Android Auto) : bips et voix sur les haut-parleurs, Waze ou Maps à l'écran. Sur le téléphone, par-dessus Waze ou Maps : la petite fenêtre.
+- Voies gratuites étudiées et écartées : KingInstaller (installation enregistrée au nom du Play Store, fiable jusqu'à Android 13, souvent bloquée dès 15, plus de mise à jour automatique), applis « parked » (seulement voiture garée), root ou boîtier AAWireless en mode développeur.
+- Ne pas reconstruire d'écran Android Auto sans nouvelle demande de l'auteur. Si un jour : seule la catégorie navigation donne une surface, rendue par une `Presentation` sur un écran virtuel privé avec `ViewTreeLifecycleOwner` et `ViewTreeSavedStateRegistryOwner` (voir l'historique git, commit `50e541b`).
+
+## Non vérifié sur un téléphone
+
+Rien ne tourne dans le conteneur. En particulier, jamais essayé sur un appareil :
+
+- le démarrage caché jusqu'à la route (`DriveConfirm`) et l'invitation unique ;
+- le téléphone gardé éveillé (effet réel sur les alertes en retard, coût en batterie) ;
+- la position du réseau en secours du GPS ;
+- sur un Samsung : la fenêtre de mise à jour bloquée, l'ouverture du Blocage automatique (nom exact de l'écran selon la version de One UI), l'option des 30 min, l'écran « jamais en veille » ;
+- le démarrage à l'allumage sur l'autoradio ;
+- l'étape « Localisation coupée » et son retour par les réglages rapides ;
+- les mises à jour sans forcer l'arrêt.

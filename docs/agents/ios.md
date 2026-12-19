@@ -1,0 +1,195 @@
+# iPhone : ce qui est propre à iOS
+
+Fiche pour les agents : l'appli iPhone (`ios/`, `core-ios/`), ce qu'iOS interdit ou fait autrement, et les pièges déjà rencontrés. Les règles valables pour toute tâche sont dans `AGENTS.md`.
+
+La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche de son sujet ; ici, seulement la façon dont l'iPhone la réalise.
+
+## À ne pas casser
+
+- **Même appli, autres moyens.** Chaque fichier Swift dit en tête de quel fichier Android il est le portage : mêmes noms, minutages, couleurs, sons et textes. Une modification se fait sur les deux applis dans le même push.
+- **Aucune règle réécrite en Swift.** Règles d'écran (`Cockpit`), moteur d'alertes, textes dits, démo, météo, GPX, choix du lecteur et Canvas viennent du cœur Kotlin par `Bridge`.
+- **Aucune exception Kotlin ne remonte dans Swift** : elle tue l'appli. Tout appel qui peut lever passe par `Bridge`, qui l'attrape.
+- **Pas de Mac, pas de compte Apple payant.** Le runner macOS de la CI est la seule compilation Swift ; l'IPA n'est pas signée, SideStore la signe sur le téléphone. Ni App Store, ni TestFlight, ni push Apple.
+- **Jamais de `.xcodeproj` ni d'`Info.plist` dans git** : XcodeGen les fabrique sur le runner depuis `ios/project.yml`.
+- **Jamais de `UIUserInterfaceStyle` fixe dans `project.yml`** : il fige toute l'appli en sombre et casse le thème « Automatique ».
+- **Jamais une tuile de routes lue entière en mémoire** : toujours en flux (`GzipSource`). Sinon iOS tue l'appli derrière Waze.
+- **Une seule session audio** (`AudioFocus`), jamais rendue tant qu'un son de Zenith joue. Pas d'option `.interruptSpokenAudioAndMixWithOthers`.
+- **Toutes les autorisations sont obligatoires, sauf Apple Music (« conseillé »).** La position « Lorsque l'app est active » n'est pas acceptée.
+- **Le verre est celui d'iOS** (`glassEffect`), les interrupteurs sont ceux d'iOS (`Toggle`). Ne pas remettre de couche presque opaque ni de `GlassSwitch`.
+- **Pas d'avertissement « attends avant de mettre à jour »** : une mise à jour ne prend pas d'App ID, ce serait faux.
+- **Une clé non documentée n'est posée que si l'objet y répond** (`controlsStyle`) : une clé inconnue ferait planter.
+
+## Ce qu'iOS interdit ou fait autrement
+
+À tenir identique au tableau « Ce qui change sur iPhone » du README : toute nouvelle différence y entre dans le même push.
+
+| Sujet | Android | iPhone |
+|---|---|---|
+| Petite fenêtre au-dessus de Waze | fenêtre libre, carte complète | image dans l'image vidéo, carte des routes proches dessinée par Zenith |
+| Écran verrouillé | notification (vitesse, « Arrêter ») | Activité en direct et Dynamic Island, avec « Arrêter » |
+| Musique lue | tous les lecteurs (accès aux notifications), sinon compte Spotify | Spotify (compte connecté) et Apple Music seulement |
+| Commandes de Spotify | toujours avec l'accès aux notifications | seulement avec Spotify Premium |
+| Démarrage à la voiture | Bluetooth, par l'écran compagnon d'Android | automatisation de l'app Raccourcis |
+| Démarrage à l'allumage (autoradio) | oui | sans objet : iOS ne lance aucune appli au démarrage |
+| Mises à jour | installées seules | proposées, une confirmation dans SideStore |
+| Samsung (blocage, veille) | fenêtre et réglage | sans objet |
+| Téléphone gardé éveillé (`WAKE_LOCK`) | oui | sans objet : la position en arrière-plan garde l'appli en marche |
+| Position du réseau quand le GPS se tait | écoutée à part | iOS mêle déjà Wi-Fi et antennes à ses positions |
+| Nombre de satellites | donné par Android | absent : compté par paliers de précision |
+| Volume monté en conduite | API du volume | glissière d'un `MPVolumeView` hors écran |
+| Batterie à l'écran | pourcentage et pile | pile seule |
+| Verre liquide | imité | celui d'iOS, interrupteurs d'iOS 27 |
+| Nouveautés après mise à jour | texte de la release GitHub | ligne du build dans `sidestore.json` |
+| Autorisation musique | obligatoire (accès ou compte Spotify) | Apple Music conseillé, aucun compte Spotify exigé |
+
+## Découpage du code
+
+- `core-ios/` : les sources de `core/src/main` compilées par Kotlin/Native en `ZenithCore.xcframework`. `Bridge.kt` et `Views.kt` sont l'entrée de Swift ; `GzipSource.kt` lit les tuiles en flux (zlib).
+- `ios/project.yml` : le projet (XcodeGen). `ios/Zenith/` l'appli, `ios/ZenithWidget/` l'extension `ZenithLiveActivity`, `ios/Shared/` ce qui est commun aux deux (`DriveActivity`, `DriveIntents`).
+- Même découpage qu'Android : `DriveEngine` = `DriveService`, `DriveModel` = `DriveState`, `SettingsStore` = `UserSettings`, `MusicCenter` = `NowPlaying`, `AudioFocus` = `AudioDucker`, `TonePlayer` = `Tones`, et les mêmes noms pour `Speaker`, `UiSound`, `WarpSound`, `DriveData`, `Updater`, `WhatsNew`, `CrashGuard`, `MotionStarter`, `TripRecorder`, `SkyWatch`.
+- Les mêmes clés de réglages qu'Android (`flight_fx`, `alerts_pause`, `say_gps`, `auto_start`, `appearance`, `auto_start_invite`…) : un changement de valeur par défaut passe par une nouvelle clé sur les deux applis.
+
+## Pont Kotlin → Swift
+
+- Swift ne voit que des classes simples (`CoreSnapshot`, `CoreRadar`, `CoreEvent`…), converties en types Swift dans `ios/Zenith/Core/CoreTypes.swift`. Seuls ce fichier, le moteur, les données et la musique importent `ZenithCore`.
+- Un nombre absent vaut `-1`.
+- Les annonces arrivent déjà décidées : `Bridge.setAnnounce` reçoit les réglages, `CoreEvent.cue` / `text` / `urgent` disent le son, la phrase et l'urgence. La démo suit aussi les réglages d'annonces et le profil.
+- Autres entrées utiles : `Bridge.roadsNear` (routes à 600 m pour la petite fenêtre), `Bridge.gpsVoice` (« GPS perdu » dit), `Bridge.autoStartAllowed` (pause du démarrage automatique après « Arrêter »).
+- Non fait : attraper dans le rapport de plantage une exception Kotlin non prévue (tous les appels qui peuvent lever passent déjà par `Bridge`).
+
+## Projet Xcode et CI (`ios.yml`)
+
+- Swift 5 (`SWIFT_VERSION` 5.0, concurrence `minimal`), iOS 26 minimum (verre liquide natif), iPhone et iPad. L'appli se lie à `libz` et `libc++` (`OTHER_LDFLAGS`). Modes de fond : `location` et `audio` seulement (`fetch` retiré, inutilisé).
+- Runner `xcode-27` (Xcode 27, SDK d'iOS 27) : les commandes d'iOS prennent l'aspect d'iOS 27, le minimum reste iOS 26. Avec Xcode 26, elles gardaient l'aspect d'iOS 26.
+- Étapes : tests du cœur, framework Kotlin/Native, XcodeGen, compilation sans signature (`CODE_SIGNING_ALLOWED=NO`), IPA. Les erreurs de compilation sont regroupées dans l'étape « Build errors ».
+- Déclenché par un push ou une pull request qui touche `ios/`, `core/src/main`, `core-ios/`, Gradle ou `scripts/sidestore_source.py`, ou à la main. Sur une branche ou une PR : l'IPA est un artefact (`zenith-ipa`). Sur `main` : release `ios` (prerelease, jamais latest) avec `zenith-N.ipa` et `sidestore.json`.
+- La source SideStore précédente doit se relire avant d'être réécrite, sinon le job échoue (une source illisible faisait supprimer les anciennes IPA).
+- L'identifiant Spotify vient de la variable de dépôt `SPOTIFY_CLIENT_ID`, mise dans `Info.plist` (`SpotifyClientID`) par la CI. Une PR venue d'un fork ne l'a pas : c'est normal.
+- **Vérifier sans Mac** : le cœur se compile pour iOS depuis Linux (`./gradlew -Pzenith.ios=true :core-ios:compileKotlinIosArm64 --no-configuration-cache`). Le Swift ne se compile que sur le runner : pousser la branche, lire « Build errors ».
+
+## SideStore, quotas et mises à jour
+
+- Installation par SideStore avec un identifiant Apple gratuit, source `https://github.com/LightZirconite/zenith/releases/download/ios/sidestore.json` (format AltStore). Version `0.1.N` comparée par SideStore, `buildVersion` = N comparé par l'appli.
+- **Quota du compte gratuit** : 10 App ID par 7 jours, 3 applis actives. Une mise à jour réutilise l'App ID du même identifiant (vérifié dans le code de SideStore, `FetchProvisioningProfilesOperation.registerAppID`) ; seule la première installation en prend un, plus un par extension gardée.
+- **« Keep extension » conseillé** : depuis iOS 13.5 une extension ne compte pas dans les 3 applis actives, elle coûte un App ID, une fois. « Remove extension » reste possible : plus d'Activité en direct, tout le reste marche. `LiveActivityManager.installed` (présence de `ZenithLiveActivity.appex` dans l'appli) le détecte : rien n'est alors demandé à iOS, et les réglages expliquent comment la récupérer.
+- **Mises à jour** (`Updater.swift`) : la source est vérifiée à chaque retour devant puis toutes les 2 min ; « Installer » ouvre `sidestore://install?url=…` (vérifié dans `URLHandler.swift` de SideStore). iOS interdit l'installation silencieuse : il reste une confirmation dans SideStore. SideStore renouvelle la signature (7 jours avec un identifiant gratuit).
+- **Nouveautés** (`WhatsNew.swift`) : le texte vient de la ligne du build dans `sidestore.json`, écrite par la CI (`scripts/release_notes.py`) à partir des titres de commits depuis le champ `commit` du premier build de la source. Même fenêtre et mêmes clés que sur Android.
+
+## Autorisations et premier lancement
+
+- Obligatoires : position puis « Toujours », notifications, mouvements et forme. Apple Music est « conseillé » : sa ligne reste à l'accueil et dans les réglages, mais ne compte ni dans la barre ni dans le bouton (`Permissions.missing`, `OnboardingStep.required`).
+- La position « Lorsque l'app est active » ne suffit pas, même démarrage automatique coupé (refus de l'auteur).
+- **Localisation du téléphone coupée** : l'étape « Position » ne compte comme faite qu'avec l'autorisation **et** le service de localisation allumé (`CLLocationManager.locationServicesEnabled`, lu hors du fil principal ; iOS dit l'appli « refusée » quand le service est coupé). Coupé, l'écran d'autorisations revient et explique quoi faire.
+- Démarrage automatique désactivé : l'autorisation de mouvements n'est plus demandée (`SettingsStore.motionWanted`).
+- **Invitation Spotify** : à l'accueil, une carte de verre propose « Se connecter » / « Pas de Spotify » tant que le compte n'est pas connecté et que l'invitation n'a pas été refusée (clé `spotify_declined`). Jamais obligatoire.
+- **Invitation unique « Démarrage automatique »** : `AutoStartInviteWindow` dans `RootView`, `SettingsStore.autoStartInvite` (clé `auto_start_invite`), mêmes règles qu'Android (voir `docs/agents/conduite.md`).
+
+## Conduite
+
+- **Position** : `kCLLocationAccuracyBestForNavigation`, en arrière-plan avec « Toujours ». Une position mémorisée par iOS de plus de 10 s n'est pas un point de la conduite (sinon « Position verrouillée » trop tôt).
+- **Satellites** : iOS ne donne pas leur nombre ; le décollage en compte un par palier de précision atteint (150, 65, 25, 10 m) (`DriveEngine.satellites`).
+- **GPS perdu** : mêmes délais que le cœur ; pas d'écoute à part de la position réseau. La voix passe par `DriveEngine.watchSignal` et `Bridge.gpsVoice`.
+- **Boussole du point bleu** : `startUpdatingHeading`, `trueHeading`, seulement pendant que le point est affiché sur un écran visible, jamais dans la petite fenêtre.
+- **Carte fluide** : redessinée par un `CADisplayLink` (glissement entre deux points, règles dans `core/Glide`).
+- **Pluie** : 15 s au plus par relevé météo.
+- **GPX** : le fichier est créé au premier point (jamais de trajet vide).
+- **Conduite reprise quand iOS tue l'appli en route** : clés `drive_origin` et `drive_alive` ; reprise dans les 15 min avec la même origine, jamais traitée comme une conduite à confirmer.
+- **Appli balayée pendant une conduite** : la conduite se termine proprement, l'Activité en direct quitte l'écran verrouillé.
+
+### Démarrage en roulant (`MotionStarter`)
+
+- Position « Toujours » + changements significatifs de position (iOS réveille Zenith tous les 500 m environ, appli fermée) + coprocesseur de mouvement (`CMMotionActivityManager`) : voiture → conduite ; marche, course ou vélo sûrs → fin de trajet.
+- La conduite ainsi démarrée reste **cachée** jusqu'à la confirmation par le GPS (`core/DriveConfirm`, voir `docs/agents/conduite.md`) : ni notification, ni son, ni Activité en direct. Confirmée, la notification « Zenith est en route » le dit. Jamais confirmée en 5 min : elle s'arrête sans trace.
+- **Seulement à la montée en voiture** (clé `motion_quiet_since`) : iOS redit « en voiture » à chaque changement. Après « Arrêter » ou une conduite jamais confirmée, rien ne redémarre tant que le téléphone n'a pas été vu hors du véhicule (arrêté ou à pied), 12 h au plus. Toute autre fin (garé, à pied, voiture déconnectée) est une fin de trajet : le prochain départ n'attend rien.
+- **Fin de trajet lue au réveil** : appli endormie, iOS ne donne aucune activité. Chaque réveil (changement de position) relit l'historique du coprocesseur depuis la pause : marche, course ou vélo sûrs = trajet fini, la pause se lève.
+- La pause après « Arrêter » d'une conduite démarrée seule suit `core/AutoStartPause` par `Bridge.autoStartAllowed`. La sortie du véhicule suit `core/VehicleExit`.
+
+### Démarrage à la connexion de la voiture (Raccourcis)
+
+- iOS ne donne aux applis ni la connexion Bluetooth ni CarPlay. Une automatisation de l'app Raccourcis lance les actions de Zenith (`ios/Shared/DriveIntents.swift`, App Intents) : `CarConnectedIntent` « Voiture connectée » (conduite en fond, origine `.car`, pas d'arrêt par `ParkDetector`), `CarDisconnectedIntent` « Voiture déconnectée » (arrête seulement une conduite démarrée par la voiture), et pour Siri `StartDriveIntent` / `StopDriveIntent`.
+- Ce sont des `LiveActivityIntent` : iOS les exécute dans l'appli et elles peuvent lancer l'Activité en direct même en fond. Le bouton « Arrêter » de l'Activité en direct utilise `StopDriveIntent`.
+- Réglage « Démarrage automatique » coupé : « Voiture connectée » ne fait plus rien (iOS ne permet pas à une appli de couper l'automatisation elle-même) ; « Voiture déconnectée » et l'arrêt automatique restent. Les réglages expliquent la mise en place.
+
+## Données sur l'iPhone (`DriveData.swift`)
+
+- **Tuiles lues en flux** : `core-ios/GzipSource` (zlib) alimente la même lecture qu'Android (`core/Utf8Blocks`, testé). Avant, la tuile était gonflée entière puis copiée en texte Swift puis Kotlin : environ 150 Mo pour Paris.
+- Seules les tuiles à moins de 12 km restent chargées (`keepM`), comme sur Android.
+- **Téléchargements** : les listes de radars ont leur propre file (les tuiles n'attendent pas derrière `radars.json`). Pas de limite courte pour un téléchargement entier : 15 s sans un octet, 15 min en tout (la tuile de Paris, 9,5 Mo, recommençait sans fin sur un réseau faible avec 120 s).
+- Les routes proches pour la petite fenêtre (`DriveModel.nearbyRoads`) ne sont calculées que quand elle peut s'afficher.
+
+## Son (`AudioFocus`)
+
+- **Une seule session audio par appli.** Baisse : `.playback` + `.duckOthers`. Pause : session non mixable (Spotify et Musique s'interrompent). Retour : désactivation avec `.notifyOthersOnDeactivation` (ils reprennent). Mode `.default`, pas `.voicePrompt` : les boutons de volume marchent pendant une alerte.
+- **Pas de `.interruptSpokenAudioAndMixWithOthers`** : cette option mettait en pause podcasts et vidéos, qui ne repartaient pas quand la session ne pouvait pas être rendue (vidéo Canvas ou petite fenêtre en marche).
+- Sons de boutons, vidéo Canvas, petite fenêtre, décollage : session mixable (`ensureActive`), la musique n'est jamais touchée.
+- La session n'est jamais rendue tant qu'un son de Zenith joue (`track` sur chaque lecteur).
+- **Pause réelle pendant les alertes** (réglage `alerts_pause`) : iOS n'interrompt une autre appli que quand une session non mixable *devient active* ; pendant une conduite, celle de Zenith l'est presque toujours déjà, et changer seulement sa catégorie laissait la musique jouer, baissée. `AudioFocus.pauseNow` rend la session inactive un instant puis la réactive non mixable, dans un blanc entre deux sons de Zenith (sinon ils seraient coupés ; 4 s au plus, puis la musique reste baissée). Une phrase qui met la musique en pause attend ce moment (`acquire(pause:whenReady:)`) ; le temps passé compte dans son silence d'avant. Bips de danger : `TonePlayer.play(.danger, pauseMusic:)`.
+- **Limite d'iOS** : en fond, iOS peut refuser d'interrompre une autre appli ; la musique reste alors baissée.
+- **Services audio relancés par iOS** (`mediaServicesWereReset`) : les lecteurs de sons et la voix sont refaits. Après un appel, la session est reprise.
+- **Voix** : la voix française est cherchée au lancement, en fond (`Speaker.prewarm`), pour que « Démarrer » réponde tout de suite.
+- **Musique pendant le décollage** : baissée, jamais mise en pause (un lecteur en pause ne reprend qu'en rendant la session, ce qui couperait les sons de l'appli) ; la baisse se lève 0,8 s après le boum. Volume, musique et Activité en direct sont lancés 0,35 s après l'appui sur « Démarrer ».
+- **Volume monté en conduite** (`VolumeRaiser`) : iOS n'a pas d'API ; la glissière d'un `MPVolumeView` hors écran le fait, Zenith devant. Elle est retirée de la fenêtre après usage.
+- **Spotify sur un autre appareil** (`SpotifyRemoteDuck`, règles dans `core/SpotifyDuck`) : branché sur `AudioFocus`, baisse au premier son, retour dès que la baisse s'arrête (sans attendre que la session soit rendue), même si un appel a pris la session. iOS 16+ ne donne aux applis que « iPhone » comme nom d'appareil alors que Spotify dit « iPhone de … » : un téléphone n'est donc jamais baissé à distance (voir `docs/agents/son-musique.md`).
+- **Ouvrir une autre appli** : `UiSound.open(url)`, le son du bouton part quand iOS dit qu'elle s'est ouverte.
+
+## Musique
+
+- iOS ne laisse lire le lecteur d'aucune autre appli. Deux sources seulement (`MusicCenter`) :
+  - **Spotify** par la Web API avec le compte du conducteur (`SpotifyAuth`, PKCE, retour `zenith://spotify-callback`, `SpotifyPlayer`). Précédent / pause / suivant seulement en Premium.
+  - **Apple Music** par `MPMusicPlayerController.systemMusicPlayer` (`AppleMusicPlayer`, sans compte).
+- **Une seule app Spotify, celle de l'auteur** : personne d'autre n'a d'app à créer. Limites de Spotify en mode développement : 5 comptes, ajoutés par l'auteur dans User Management ; depuis février 2026 il exige un compte Premium ; l'ouverture à tous (« Extended Quota ») est réservée aux entreprises.
+- Canvas : même cœur et mêmes services qu'Android (`CanvasStore`, `CanvasVideo`).
+- **Carte Musique** (`MediaBar.swift`) : toute la carte s'enfonce sous le doigt et ouvre le lecteur. `MediaSwipe` ignore un appui moins de 0,35 s après un glissement (sinon le cœur ou un bouton se déclenchait, la bande suivant le doigt).
+- **« Lance ta musique »** : affiché si le compte Spotify est connecté ou Apple Music autorisé, et que rien ne joue ; ouvre Spotify si le compte est connecté, sinon Musique.
+
+## Petite fenêtre (`ios/Zenith/Pip/`)
+
+- iOS n'a aucune fenêtre flottante libre : c'est l'image dans l'image vidéo (`AVPictureInPictureController` sur un `AVSampleBufferDisplayLayer` nourri d'images de `PipScreen`). Elle s'ouvre seule en quittant Zenith pendant une conduite (réglage « Petite fenêtre automatique »). Le calque doit être à l'écran (`PipAnchor` dans `RootView`).
+- **La carte y est dessinée par Zenith** : MapLibre ne dessine ni hors écran ni en fond (pas de GPU pour une appli en fond). `PipMap` trace les routes déjà chargées autour de la voiture, la route suivie en surbrillance, les radars, les itinéraires et les routes des voitures radar (`PipMap.drawPatrols`).
+- **Fluide avec le Canvas** (`PipController.renderLayered`) : la vidéo est posée à 24 images/s par Core Graphics ; le reste (carte, vitesse, puces) est dessiné par SwiftUI à part, sur une image transparente refaite 4 fois par seconde (10 quand le cadre rouge pulse, 8 quand il neige). Ne pas revenir à toute la fenêtre redessinée à chaque image.
+- **Météo** : la pluie qui tombe sautait à ce rythme ; elle n'y est que des gouttes posées sur la vitre, sans glisser (`WeatherCanvas.still`). La neige garde 8 images/s.
+- **Pas d'allure de lecteur vidéo** : la clé non documentée `controlsStyle` = 1 d'AVKit retire lecture / pause, barre de progression et sauts ; restent la croix et le retour à Zenith. La valeur 2 les retirerait aussi : on ne pourrait plus fermer. Posée seulement si le contrôleur répond à `setControlsStyle:`.
+- Revenir dans Zenith par son icône ferme la petite fenêtre (`didBecomeActive` → `stopPictureInPicture`).
+- Elle reste sombre quel que soit le thème (`.environment(\.colorScheme, .dark)`).
+- L'auteur veut la garder (« mieux que rien ») : ne pas la retirer.
+
+## Activité en direct et Dynamic Island
+
+- Extension `ZenithLiveActivity` (`ios/ZenithWidget/`), mise à jour locale par l'appli. Jamais de push : impossible avec un identifiant Apple gratuit.
+- Une seule Activité : vitesse, limite, radar et barre, « Arrêter la conduite » ; elle montre aussi « GPS perdu » et « Voiture radar possible ».
+- Elle ne peut démarrer qu'avec Zenith devant, ou depuis une `LiveActivityIntent` (Raccourcis, Siri). Une conduite démarrée seule en roulant n'en a pas tant que Zenith n'est pas ouvert.
+- iOS n'affiche pas l'Activité en direct d'une appli au premier plan : dans Zenith, l'île d'alerte est dessinée par l'appli (`AlertIsland.swift`) et naît exactement sur la Dynamic Island, du même noir. Par-dessus Waze, c'est la vraie Dynamic Island.
+- La barre d'état se range pendant la conduite et tant que l'île parle (`immersiveBars`).
+
+## Interface propre à iOS
+
+- **Verre** (`Style.swift`, `glass`) : chaque surface (puces, cartes, boutons, carte Musique, dock, fenêtres, blocs des réglages, accueil) est le Liquid Glass d'iOS (`glassEffect`), teinté juste assez pour lire sur la carte et le Canvas (`Zen.glass` : noir 30 % la nuit, blanc 35 % le jour ; `Zen.group` pour les réglages).
+- Dans un `tap`, le verre réagit au doigt comme celui d'iOS (`.interactive()`) ; la lumière dessinée par Zenith s'efface alors (`GlassBeneathKey`), le gonflement à ressort et le son restent.
+- Boutons principaux en verre teinté (comme `glassProminent`) : Démarrer, « C'est parti », « Super », « Réactiver », « Se connecter », « Activer », lecture / pause.
+- Un seul verre par groupe (`GlassEffectContainer`) : la rangée Waze · Arrêter · Maps et le dock du paysage.
+- **Interrupteurs** : le `Toggle` d'iOS, montré sans être touché (toute la ligne le bascule).
+- **Pages de réglages** (`SettingsPage`, `MenuRow`) : `safeAreaBar` + `scrollEdgeEffectStyle(.soft)` (les lignes passent sous la barre et s'estompent) ; retour par le bouton rond ou un glissement depuis le bord gauche. Une description n'est jamais coupée : ni `lineLimit(1)` ni texte rétréci.
+- **Thème** (`Theme.swift`, couleurs dynamiques `Zen`) : le choix est posé sur chaque fenêtre (`Appearance.apply`, `overrideUserInterfaceStyle`, `.unspecified` = comme le téléphone). Pas `preferredColorScheme` : une fois passé à sombre, `nil` ne revient pas au réglage du téléphone. L'écran de lancement reste sombre.
+- **Batterie** : `UIDevice.batteryLevel` n'est donné qu'à 5 % près (aucune API publique plus fine) ; seule la petite pile est affichée, sans chiffre, relue toutes les 15 s.
+- **Paysage** : le panneau de la scène va jusqu'au bord droit (8 pt), sous l'encoche s'il le faut.
+- **Animations coupées** (`flight_fx`) : le résumé du trajet s'affiche quand même (`reachedMap`).
+- **Routes des voitures radar** : `DriveModel.nearbyPatrols`, calque `patrols` de `DriveMap.swift`.
+
+## Rapport de plantage (`CrashGuard.swift`)
+
+- Exception Objective-C ou signal fatal (piège Swift, abandon Kotlin/Native) → `crash.txt`, proposé à l'accueil comme sur Android.
+- Le rapport garde l'exception d'origine (elle n'est plus remplacée par « Signal 6 »), la mémoire (`phys_footprint`) et les tuiles chargées, remises dans l'en-tête à chaque chargement de tuiles (`CrashGuard.note`).
+- Un manque de mémoire tue l'appli sans signal : pas de rapport dans ce cas.
+
+## Non vérifié sur un téléphone
+
+Rien ne tourne dans le conteneur, et le Swift n'est compilé que par `ios.yml`. En particulier, jamais vérifié sur l'iPhone :
+
+- la petite fenêtre sans commandes de lecteur (`controlsStyle`) et sa fluidité avec le Canvas ;
+- la vraie pause de la musique pendant les alertes (`pauseNow`), et son refus possible en fond ;
+- le volume monté par `MPVolumeView` ;
+- le sens du faisceau de la boussole, téléphone debout sur un support ;
+- le verre liquide, les interrupteurs et l'aspect iOS 27 des commandes ;
+- le thème « Automatique » qui suit le téléphone ;
+- Spotify baissé sur un autoradio ou une enceinte (jamais essayé en voiture) ;
+- le démarrage en roulant caché jusqu'à la confirmation, et la reprise d'une conduite après que iOS a tué l'appli.

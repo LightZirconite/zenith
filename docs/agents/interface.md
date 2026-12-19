@@ -1,0 +1,209 @@
+# Interface : tout ce qui se voit
+
+Fiche pour les agents : style, écran de conduite, carte, décollage, réglages, thème, météo, petite fenêtre. Les règles valables pour toute tâche sont dans `AGENTS.md`.
+
+Fichiers : Android `app/src/main/kotlin/zenith/app/` ; iPhone `ios/Zenith/UI/` (mêmes noms en `.swift`), `ios/Zenith/Pip/`, `ios/Zenith/Audio/`. Règles d'écran dans le cœur : `core/Cockpit.kt`, `Island.kt`, `Gauge`, `Glide.kt`, `Puck`, `Compass`, `Daylight`, `Weather.kt` (`Sky`), `TripStats`.
+
+## À ne pas casser
+
+- **Android et iPhone identiques** : mêmes noms, mêmes durées, mêmes couleurs, mêmes sons, mêmes textes. Toute retouche d'écran se fait des deux côtés dans le même travail.
+- **Rien d'interactif n'est muet ni figé** : chaque bouton passe par `tap` (pression liquide, son, vibration). Le son part une fois l'action réussie.
+- **Les règles d'écran vont dans `core`** (`Cockpit`, `Island`, `Sky`…) avec des tests, et valent pareil sur l'écran de conduite et dans la petite fenêtre. Ne pas les réécrire en Compose ni en Swift.
+- **Couleurs par le thème** : tout écran passe par `zen` (Android) / `Zen` (iPhone), jamais un blanc ou un noir écrit en dur, sauf ce qui reste sombre exprès (voir « Thème »).
+- **Paysage = dock à gauche et scène dans un panneau** (façon CarPlay). Ne pas revenir à une colonne ou un rail de boutons, ni à des boutons au milieu.
+- **Aucune carte de radar dans l'écran de conduite** : c'est l'île d'alerte qui parle. **Aucun cadre le long des bords de l'écran** (les coins changent d'un téléphone à l'autre).
+- **Retour dans les étoiles** : ni cercle qui se referme, ni grand trait qui rétrécit, ni éclair.
+- **Animations de départ et d'arrivée désactivées par défaut** (clé `flight_fx`). Un changement de valeur par défaut passe par une nouvelle clé, pour valoir aussi sur les applis déjà installées.
+- **Une description de réglage n'est jamais coupée** et s'écrit en mots simples, dans une phrase entière.
+- **La carte ne fait jamais planter l'appli** : toute erreur de carte laisse une boîte noire.
+- **Crédits « © OpenStreetMap · OpenFreeMap » sur l'accueil** (licence), pas sur la carte.
+- **Un geste est volontaire et réversible** ; rien ne bouge sous le doigt. **Toute nouveauté visible a sa place dans la démo**, sans casser les sons ni les transitions existants.
+
+## Les goûts de l'auteur
+
+Ce qu'il veut :
+
+- Immersion totale : transitions partout, fondus, ressorts, « satisfaisant à utiliser ». De l'imagination sur toute l'appli, pas seulement là où il demande.
+- L'allure d'iOS 27 : verre liquide, boutons qui gonflent sous le doigt, listes groupées, interrupteur et pile d'écrans d'iOS.
+- Un son doux sur chaque bouton, sans exception.
+- Simple : un écran, une vitesse, une limite, la prochaine alerte. Chaque ajout mérite sa place.
+- Le Canvas de la musique très en avant (« trop stylé »), sauf dès qu'il y a un danger ; le fondu entre la carte et le Canvas, aussi en paysage.
+- Calme pendant la recherche du GPS, puis tout va vite dès que la position est là ; l'image calée sur le son.
+- Beau partout : portrait, paysage, tablette, petit écran de voiture.
+- Bien réglé par défaut : un nouveau réglage arrive avec la valeur qu'il choisirait.
+
+Ce qu'il a refusé (ne pas y revenir) :
+
+- Une ligne ou un cadre rouge autour du téléphone ; des cartes de radar dans l'écran de conduite.
+- Clochettes aiguës, clics, impacts agressifs, fins de son nettes ; un bouton sans son.
+- En paysage : boutons au milieu de l'écran, boutons larges, bloc centré qui flotte.
+- Flèche à côté du texte des boutons Waze / Arrêter / Maps (« moche ») ; icônes à côté des textes et grosses cases de chiffres sur l'accueil.
+- Au décollage : cadran à graduations, satellites en rectangles, orbites dessinées, contour autour de la Terre, points verts et traits ; un sas d'une seconde puis une plongée lente (« lents, un peu cons »).
+- Au retour : portail, liseré, éclair, Terre en plein écran, Terre très centrée (« bizarre »).
+- Liseré et ombre de couleur autour de l'île sur Android.
+- Pluie faite de traînées presque invisibles (« il faut de vraies gouttes »).
+- Le geste « toucher la pochette pour inverser carte et Canvas » ; un bord net entre la carte et le Canvas.
+- Petite fenêtre carrée par défaut (« énorme »).
+- Réglages en jargon, descriptions coupées, tout sur une seule longue page (« le bordel »).
+
+## Style (`Style.kt` / `Style.swift`)
+
+- **Verre** : toutes les surfaces (puces, cartes, boutons, carte Musique, dock, fenêtres, blocs des réglages) sont en verre. Android l'imite (aucune API pour flouter ce qui est derrière une vue) : `Modifier.glass`, remplissage translucide éclairé par le haut (`GlassSheen`), liseré `GlassRim` (brillant en haut à gauche, presque éteint au milieu, reflet en bas à droite). Les boutons pleins ont le même reflet par `Modifier.glass(shape, couleur)`. iPhone : le vrai verre d'iOS, voir `docs/agents/ios.md`.
+- **Boutons principaux en verre teinté** : Démarrer, « C'est parti », « Réactiver », « Se connecter », « Activer », lecture / pause.
+- **Pression liquide** : `Modifier.tap` (indication `LiquidPress`, pas l'onde Material), à poser **avant** `glass` pour que toute la surface bouge. Sous le doigt la surface gonfle (`lift` : 1,05 par défaut, 1,12 à 1,15 pour les petits boutons ronds, 1 pour une ligne de liste, moins de 1 pour une grande carte) et s'éclaire depuis le point touché, dans sa forme (`shape`, `PressLight` ; `PressShade` sur un bouton blanc). Relâchée, elle revient avec un rebond, même pour un appui très bref. Un appui long ouvre (son et vibration longue).
+- **Interrupteur** : `GlassSwitch` sur Android, 64 × 28 dp, pastille 37 × 24 qui, tenue, gonfle en lentille de verre au-delà de la piste, file avec un ressort ; la piste vire au vert. iPhone : l'interrupteur d'iOS.
+- **Mouvements à ressort** : panneau de limite qui « saute » et envoie un anneau quand la limite change, puces qui arrivent en rebondissant, passage accueil ↔ compteur en zoom doux, mot « Démarrer » / « Arrêter » qui roule, reflet qui traverse une carte qui arrive (`Modifier.sheen`), blocs en cascade (`Modifier.cascade`).
+- **Chiffres de vitesse à chasse fixe** (`tnum`) : le nombre ne bouge pas en changeant ; il roule en 250 ms.
+- **Pages** (réglages, autorisations) : `LargeTitlePage`, grand titre façon iOS qui se range dans la barre en défilant, flèche retour sur la même ligne que le titre (« ‹ Réglages ») qui le suit dans la barre ; fond `SpaceBackdrop` (le ciel de l'accueil) ; 640 dp de large au plus, centrées (`PAGE_MAX_WIDTH`). Sous la barre, les lignes s'estompent sur 28 dp une fois la page défilée.
+- **Listes groupées** : `Section` (titre gris en capitales, un seul bloc de verre), lignes `ToggleRow`, `InfoRow`, `ActionRow` (bleu), `MenuRow`, filet fin entre deux lignes, « Retirer » en rouge.
+- **Entre les écrans** (`MainActivity.screenTransition`) : la pile d'iOS. L'écran poussé arrive de la droite ; celui d'en dessous glisse d'un tiers à gauche, recule un peu et s'assombrit ; l'inverse au retour ; ressort sans rebond. L'écran d'autorisations s'éloigne vers le spectateur quand l'accueil monte.
+
+## Sons d'interface (`UiSound`)
+
+- Synthétisés à chaque lancement (aucun fichier embarqué), joués par un `SoundPool` (4 voix, 48 kHz) sur Android. Doux, attaque et fin en fondu.
+- Un son par geste : `TAP`, `ON` / `OFF`, `OPEN` / `CLOSE` (réglages, autre appli, autorisation, retour), `SUCCESS` (autorisation accordée, « C'est parti », démo), `LIKE` / `UNLIKE`, `PLAY` / `PAUSE`, `TICK` et `SWIPE` (glissement de la carte Musique), `RECENTER` (carte recadrée), `SILENT`.
+- « Démarrer » et « Arrêter » sont `SILENT` quand les animations de vol sont activées (le vol est leur son) ; désactivées, ils jouent `ON` et `OFF`.
+- Chaque appui donne aussi une vibration légère du retour tactile du téléphone (`TOGGLE_ON/OFF` sur Android 14+, `CONFIRM` pour un succès).
+- **Le son vient une fois l'action faite** : `tap` lance d'abord l'action (`UiSound.attempt`). Une action qui échoue (appli absente, écran refusé, pas de lecteur) appelle `UiSound.failed()` : bouton muet et petite vibration « non » (`UiSound.refused`). Ouvrir une autre appli sur iPhone : `UiSound.open(url)`. Toute nouvelle action qui peut échouer appelle `UiSound.failed()`.
+- Volume des médias (`USAGE_GAME`), jamais le volume système (muet en mode vibreur). Aucun focus audio : la musique n'est pas touchée. Niveau : `Loudness.tapGain`, voir `docs/agents/son-musique.md`.
+- Réglage « Sons de l'interface » (clé `ui_sounds`, activé). Les alertes de conduite n'en dépendent pas.
+
+## Thème (`Theme.kt` / `Theme.swift`)
+
+- Réglage « Apparence » (clé `appearance`) : **Automatique** par défaut (suit le téléphone, en direct), Clair, Sombre. Android : `Palette`, `zen`, `ZenithTheme`, icônes de la barre suivies. iPhone : couleurs dynamiques `Zen` (mécanisme dans `docs/agents/ios.md`).
+- Clair : fond gris clair iOS (#F2F2F7), verre blanc, textes noirs, ciel de l'accueil pâle (`drawSky(day)` / `drawDaySky`), carte claire (style OpenFreeMap `positron` retouché), logo encre (`ic_logo_ink`), « Démarrer » noir.
+- **Restent sombres** : le décollage, le tunnel et la Terre, la petite fenêtre (`WithPalette(DarkPalette)` / `.environment(\.colorScheme, .dark)`), l'île d'alerte (noire comme la Dynamic Island), l'écran de lancement. Les panneaux de limite restent blancs.
+- **Nuit** (`core/Daylight`, soleil sous −6°, vérifié chaque minute) : carte et Canvas assombris (× 0,78).
+
+## Écran de conduite, portrait (`DriveScreen`)
+
+- De haut en bas : la carte (80 % de la hauteur, `MAP_HEIGHT`), l'anneau de vitesse avec le panneau de limite, la carte Musique, puis une rangée de même hauteur, texte seul : « Waze » · « Arrêter » · « Maps ».
+- **Barre d'état cachée pendant toute la conduite** (`ImmersiveBars` / `immersiveBars`, de « Démarrer » au retour à l'accueil), sa place gardée : rien ne saute. À l'accueil, la barre du téléphone reste.
+- **Heure** en haut à gauche (`Clock` / `ClockLabel`, 16 pt demi-gras, chasse fixe, à la minute). **Batterie** en haut à droite, à la hauteur de l'heure, à droite de la caméra (`BatteryCorner` / `batteryCorner`) : pourcentage et petite pile, verte en charge, rouge à 20 % et moins ; cachée sur un autoradio. iPhone : la pile sans le chiffre (voir `docs/agents/ios.md`).
+- **Puces** (GPS faible, tunnel, itinéraire de contrôle, démo…) empilées sous l'heure, collées au coin haut gauche. « Voiture radar possible » remplace la puce de l'itinéraire et celle du GPS tant qu'elle est là. Heure, batterie et puces s'effacent quand l'île sort.
+- **Boutons selon la vitesse** (`Cockpit.cruising`) : dès 30 km/h (`CRUISE_FROM_KMH`), « Arrêter » devient plus bas et plus discret et les raccourcis Waze / Maps se replient ; ils reviennent sous 12 km/h (`CRUISE_UNDER_KMH`). L'écart évite le clignotement en ville.
+- Sur tablette, la colonne fait 640 dp au plus, centrée.
+
+## Écran de conduite, paysage (téléphone couché, tablette, écran de voiture)
+
+Le portrait couché, sur le modèle de CarPlay. Constantes dans `DriveScreen.kt`, mêmes valeurs en Swift.
+
+- **Dock à gauche**, 96 dp/pt (`DOCK_WIDTH` / `dockWidth`). En conduite, de haut en bas : l'heure, la batterie dessous, des **tuiles** carrées avec leur nom dessous (Waze et Maps : tuiles de couleur à flèche, nos propres dessins, pas les icônes des autres applis ; musique : pochette et titre), et **Démarrer / Arrêter en bas** (`StartStop`, 15 sp/pt). À l'accueil : la tuile Réglages en haut (le bouton rond n'existe pas en paysage) et Démarrer en bas, au même endroit qu'Arrêter. Tuiles de 48 à 64 selon la hauteur ; elles arrivent une à une après l'atterrissage. En roulant, rien ne se replie dans le dock : seul « Arrêter » devient plus discret.
+- **Lecteur rangé dans sa tuile** : un appui sur la pochette sort la carte Musique compacte (420 de large au plus) du dock vers la droite, à la hauteur de la tuile (anneau blanc autour de la tuile) ; un second appui la range. Elle se range seule après 7 s sans toucher (`PLAYER_OPEN_MS` / `playerOpenS`), à une alerte, sans musique ou à l'arrêt. Rien ne joue : tuile « Musique » à note, qui ouvre l'appli de musique.
+- **La scène dans un panneau** aux coins arrondis (rayon 28, à 8 des bords, liseré fin ; `PANEL_RADIUS`, `PANEL_GAP`). Dedans : **la carte près du dock** (66 % du panneau, `LAND_MAP_WIDTH` ; voiture à 30 % de la largeur, `LAND_CAR_X`), fondue dans **le Canvas à droite** (62 % du panneau, 85 % en mode musique : `LAND_CANVAS_WIDTH`, `LAND_CANVAS_WIDE`), et **la vitesse par-dessus le Canvas** (centrée à 70 % du panneau, `LAND_SPEED_ROOM` ; anneau de 140 à 330 selon la place). Puces en haut à gauche du panneau.
+- Les fondus sont ceux du portrait, retournés : le masque de la carte (`LandMapAlone`, `LandMapOverCanvas`, `LandMapInMusicMode`) et celui du Canvas (`LandBackdropMask`, `LandBackdropMaskFocus`) sont l'inverse l'un de l'autre, point pour point à l'écran, pour qu'ils s'additionnent sans bande sombre.
+- iPhone : le panneau va jusqu'au bord droit (8 pt), sous l'encoche s'il le faut. Android respecte la barre de navigation.
+
+## Vitesse et limite
+
+- **Anneau de vitesse** (`SpeedRing`, `core/Gauge`) : arc de 270° ouvert en bas, rempli à la couleur de la vitesse, repère de la limite qui se recale avec un ressort, panneau de limite dans l'ouverture.
+- Le grand chiffre vient de `DriveState.liveSpeed` (voir `docs/agents/conduite.md`). Sans position (« GPS perdu »), la vitesse disparaît au lieu de rester figée.
+- **Limite devinée** (`LimitSource.AREA`, ou déduite de la classe) : anneau gris autour du panneau.
+- **Goutte sur le panneau** : quand la règle de pluie a baissé la limite (`DriveSnapshot.rainLowered`), une goutte bleue (flocon s'il neige) se pose sur l'épaule du panneau ; seulement là où la pluie baisse la limite (130, 110, 90).
+
+## Île d'alerte (`AlertIsland`, règles dans `core/Island.kt`)
+
+- Une île noire sort de la caméra et dit ce qui compte : approche (genre de radar, distance, barre orange, petit panneau ; « sens non vérifié » quand le sens n'est pas connu), « Ralentis » (grand, rouge, « 18 km/h au-dessus », barre rouge), tronçon (moyenne, reste), « Radar passé » 2,5 s (vert, rouge si flash probable), danger de la route (`Island.State.HAZARD`, jaune, compacte, après tout ce qui concerne les radars).
+- iPhone : elle naît exactement sur la Dynamic Island, même noir (iOS n'affiche pas l'Activité en direct d'une app au premier plan). Android : elle naît du trou de la caméra (`displayCutout`) ; sans trou centré, en haut au milieu.
+- Finition Android : noir à peine éclairé par le haut, reflet blanc très fin, sa couleur (orange, rouge, bleu, vert) en lumière douce dessous. Grandie, elle descend juste assez pour que ses coins restent dans ceux de l'écran (`cornerSafeTop`, rayon donné par `RoundedCorner` sur Android 12+, 32 dp supposés avant).
+- **Trop vite près d'un radar** : en plus de « Ralentis », une lumière rouge douce respire depuis l'île, en haut au milieu (`DangerGlow`, dégradé radial, 0,9 s par battement), sans trait.
+- **Radar passé** (`RadarPassWave`) : une bande de lumière balaie l'écran de haut en bas, comme sous un portique, verte (rouge si le radar aurait flashé) ; pareil en fin de tronçon.
+- Le prochain radar reste visible sur la carte (épingle). Les itinéraires de contrôle n'ont pas d'île : puce « Itinéraire de contrôle · 12 km ».
+
+## Carte (`DriveMap`)
+
+- MapLibre, tuiles vectorielles OpenFreeMap (gratuites, sans clé) : style `dark` retouché (fond noir pour le fondu) ou `positron` retouché en clair ; rechargé quand l'apparence change. Bibliothèque et garde-fous de plantage : `docs/agents/conduite.md`.
+- **Caméra** : voiture à 45 % de la hauteur de la carte (`carAt`), plus bas de 5 % au plus à grande vitesse. Inclinaison de 38° en ville à 48° sur autoroute, moins quand la vue dézoome pour un radar lointain. Zoom entre 12,5 et 17 : il dézoome avec la vitesse et, au besoin, pour cadrer le prochain radar de la route (jusqu'à 4 km). Zoom lissé (0,9 s), cap lissé (0,7 s au pas, 0,25 s dès 50 km/h : le cap GPS tremble à basse vitesse), changements de pose en fondu sur 2 s.
+- **Regarder ailleurs** : on peut glisser et pincer ; la carte se recadre seule 5 s après la fin du geste (`LOOK_AROUND_MS`, élan compris), ou tout de suite d'un appui. Le retour est un vol de 0,9 s, pas un saut.
+- **Position fluide** (`core/Glide.kt`) : entre deux points GPS, la flèche et la caméra avancent à la vitesse de la voiture le long de la route suivie (sinon tout droit selon le cap), 1,8 s au plus, pas sous 5 km/h. Au point suivant, l'écart fond en 0,6 s, sans jamais reculer ; au-delà de 60 m, saut direct. Carte redessinée environ 30 fois par seconde (`MapHolder.tick` ; `CADisplayLink` sur iOS).
+- **Flèche ou point** (`core/Puck.look`, `core/Compass.facing`) : en roulant, une flèche posée à plat sur la route (dès 8 km/h). À l'arrêt ou tant que le sens de la marche n'est pas connu (sous 4 km/h ; entre les deux, rien ne change) : un point bleu cerclé de blanc avec un faisceau de 60° vers où regarde le téléphone (à plat : son haut ; debout sur un support : son dos). Passage en fondu de 0,25 s. La boussole (`PhoneHeading.kt`, capteur de rotation, nord vrai ; iPhone : `trueHeading`) ne tourne que quand le point est affiché sur un écran visible, jamais dans la petite fenêtre ; sans boussole (autoradio), le point seul.
+- **Dernière position** : à « Démarrer », la carte s'ouvre à la dernière position connue du téléphone (moins de 24 h, `Puck.lastKnownUsable`), en point pâle, effacé au premier vrai point (`DriveState.lastKnown` / `DriveModel.lastKnown`). Pour l'image seulement, jamais pour les alertes.
+- **Radars** : des épingles debout sur la route (`radarPin`) : panneau de limite blanc cerclé de la couleur du radar, chiffre noir, ou petite caméra sans limite ; pointe jusqu'à la route, ombre douce, lueur couchée dessous. Celui de l'alerte est un tiers plus grand et devant. Images dessinées une fois par couleur, limite et état. La limite montrée est celle du conducteur (`SpeedRules.radarLimit` : 110 pour un radar à 130 sous la pluie ou en jeune permis), aussi en petite fenêtre.
+- **Lignes** : route suivie en surbrillance bleue (le chemin probable) ; itinéraire de contrôle en orange pointillé ; routes des voitures radar à cette heure, à moins de 3 km, en orange plein, large et translucide (7 px, opacité 0,38), sous la route suivie (calque `patrols`, `DriveState.nearbyPatrols`, recalculé toutes les 3 s). Ce n'est pas du trafic.
+- En petite fenêtre l'activité est en pause mais visible : la carte ne suit que start / stop du cycle de vie, une `MapView` en pause se figerait.
+
+## Carte et Canvas
+
+- Le fond musical (`MusicBackdrop` dans `MediaBar.kt`) est à l'échelle de l'écran : le Canvas Spotify, sinon la pochette floutée (copie de 24 px agrandie, plus `Modifier.blur` sur Android 12+). Il couvre tout l'écran mais son masque (`BackdropMask`) ne le montre qu'à partir de 20 % de la hauteur.
+- **Sans musique**, la carte se fond dans le fond à 62 % de l'écran (`mapAlone`). **Avec musique**, le Canvas est **sous** la carte, qui s'efface par un masque d'opacité (`verticalFade`, `MapOverCanvas` : moitié-moitié vers le milieu de l'écran, puis une longue traîne pâle où l'on devine encore des routes).
+- Luminosité : Canvas à pleine opacité (0,45 pendant une alerte), pochette à 0,62, voile noir 0,12 → 0,24 → 0,58 du haut vers le bas. Pendant une alerte, la carte et la vitesse restent les héros.
+- **Mode musique selon la vitesse** (`Cockpit`) : lent ou arrêté, le Canvas monte et la carte ne garde que le haut (`MapInMusicMode`, haut du Canvas en long fondu : `BackdropMaskFocus`). Entier sous 8 km/h (`MUSIC_FULL_UNDER_KMH`), plus rien dès 40 km/h (`MUSIC_NONE_FROM_KMH`), en courbe douce entre les deux, animé lentement.
+- **« Musique en avant »** (section Écran, clé `canvas_first`, **activé par défaut**) : le Canvas garde au moins 70 % de son mode musique même à pleine vitesse (`Cockpit.MUSIC_ON_ROAD`). Désactivé : plus rien dès 40 km/h.
+- Dans tous les cas, un radar, un tronçon ou un danger rendent toute la carte (`Cockpit.alerting`), puis la musique revient. Même règle dans la petite fenêtre (`MeltStopsSlow`).
+- Toucher la carte Musique hors de ses boutons ouvre le lecteur (détail des gestes : `docs/agents/son-musique.md`).
+
+## Décollage et retour (`Warp`, `Globe`, `WarpSound`)
+
+Réglage « Animations de départ et d'arrivée » (section Écran, clé `flight_fx`, **désactivé par défaut** ; l'ancienne clé `flight` est oubliée).
+
+- **Désactivé** : ni tunnel, ni Terre, ni sons du vol, la musique n'est pas touchée. La conduite est « atterrie » d'emblée (`landed`), la carte s'ouvre par le portail dès la première position. À l'arrêt, pas de retour dans les étoiles (`comingHome` faux) : la scène s'efface et l'accueil revient tout de suite, avec le résumé du trajet (iOS : `reachedMap`).
+- **Activé, le départ** : à l'accueil un ciel d'étoiles dérive derrière le logo. « Démarrer » : le logo file vers le spectateur, un tube d'étoiles se forme (1,2 s, `TUNNEL_MS`) et accélère sur 5 s, plus vite à chaque satellite. Au cœur du tunnel (`HEART_Y`, 42 % de la hauteur), **la Terre** : continents en points lumineux (masque terre / mer de 2,5° embarqué en texte), océan sombre avec le reflet du soleil, halo d'atmosphère large et doux sans trait au bord, ombre douce côté nuit, lumières des villes. Les satellites sont de petits satellites (corps, panneaux bleus) ; à chacun, un lien bleu courbe se trace vers une balise sur la position du conducteur (la France tant qu'elle n'est pas connue, `Globe.aimAt`), avec un « tac » doux.
+- **Légende** sous le globe (à 0,55 s), en texte seul qui roule : « Contact des satellites… » → « Triangulation · 2 sur 4 » → « Position verrouillée » ; quatre voyants ; une note douce par satellite (mi, sol#, si, puis accord de mi).
+- **Fin de la recherche** : au premier point avec vitesse fiable, ou 15 s après un point sans vitesse (`WEAK_FIX_WAIT_MS`) ; vol d'au moins 2 s (`MIN_FLIGHT_MS`). **Le vol attend les routes** : le tunnel continue tant que les tuiles autour de la position ne sont pas chargées (`DataStatus.roadsReady`), avec « Chargement des routes… », 20 s au plus (`ROADS_WAIT_MS`). La démo n'attend pas ; ses satellites sont simulés (un toutes les 0,65 s).
+- **Le saut** : 250 ms (`HOLD_MS`) où « Position verrouillée » s'affiche et un anneau part de la balise, puis 0,95 s (`DIVE_MS`) : la légende file vers le spectateur (`onDive`), la Terre fonce sur la position jusqu'à remplir l'écran, éclair à 66 % du saut (`JUMP_IMPACT_MS`), boum (`onLanded`). La scène, construite dès « Démarrer », s'ouvre en **portail** circulaire depuis le cœur en 0,5 s (`PORTAL_MS`), en dézoomant (1,35 → 1) avec une onde de choc ; la vitesse arrive en zoom à ressort, la musique et les raccourcis à 0,2 et 0,35 s.
+- **La Terre vise par le plus court chemin** (`Globe.wrap`, ressort qui garde sa vitesse, `Globe.step(aim, firm)`) : sinon une position à l'est de la cible lui fait faire un tour complet avant le zoom.
+- **Sons** (synthétisés) : moteurs 1,5 s (`ENGAGE_MS`), bourdonnement en boucle éteint en fondu au verrouillage, puis un seul son pour verrouillage, saut et boum (note grave qui monte d'une octave, ruée, boum rond, accord chaud qui s'éteint lentement).
+- **L'image suit le son** : chaque son du saut et du retour est une piste neuve ; son horodatage (`AudioTimestamp`, `WarpSound.heardAt`) dit quand le premier échantillon sort vraiment, Bluetooth compris (350 ms au plus). L'horloge de l'image part de là et ne recule jamais ; le retard est absorbé par le temps du verrouillage.
+- **Ouvert en pleine conduite** : directement la carte. Seul un écran ouvert pendant une conduite déjà en cours saute le vol (`openedMidDrive`) : la démo, dont le premier point arrive en quelques millisecondes, ne doit pas le sauter.
+- **Le retour** (à l'arrêt d'une conduite arrivée sur la carte), 1,3 s (`HOMECOMING_MS`), le décollage à l'envers : la scène recule et s'efface en 0,4 s (`CLOSE_MS`) ; les étoiles refluent vers le cœur, de plus en plus lentement ; la Terre, toujours en rotation, part en courbe vers le haut à droite, rapetisse en 0,8 s (`RECEDE_MS`) et devient un point de lumière qui s'éteint. L'accueil revient du côté du spectateur (zoom 2,4 → 1, léger rebond) **pendant** que la Terre s'éteint (dès 0,4 s), ses boutons à 0,55–0,65 s, le résumé à 0,8 s. Son : souffle doux qui descend et accord chaud (`homecomingWave`). Vol coupé avant la carte : seul le tunnel ralentit.
+- La musique pendant le vol : `docs/agents/son-musique.md`.
+
+## Accueil, résumé, fenêtres
+
+- **Accueil** : le logo qui respire (174 dp, halo rouge qui s'épanouit à l'ouverture puis se calme), une seule ligne « 9 318 radars · à jour à 15:35 » (point vert sous 24 h, orange au-delà ; le nombre défile en comptant à l'ouverture), bouton Réglages rond en haut à droite, « Démarrer » qui émet de temps en temps une onde lumineuse, crédits « © OpenStreetMap · OpenFreeMap » (complets dans les réglages). Pas d'icône à côté des textes.
+- **Résumé du trajet** (`core/TripStats`) : à l'arrêt, une carte « Trajet terminé · 23 km · 32 min · 4 radars passés · 92 km/h au plus », 9 s ou jusqu'à un appui.
+- **Fenêtres de verre sur l'accueil**, jamais pendant une conduite ni l'une sur l'autre : Nouveautés, mise à jour bloquée (`UpdateBlockedWindow`), invitation au démarrage automatique (`AutoStartInviteWindow`). Leur logique : `docs/agents/conduite.md`.
+- **Premier lancement** (`Onboarding`) : une barre se remplit au fil des autorisations, chaque étape accordée s'allume (coche qui rebondit, anneau de lumière), le bouton roule de « encore 3 » à « C'est parti » qui pulse en vert.
+- **Démo cachée** : appui long sur le logo de l'accueil ; puce « Démo » à l'écran. Contenu du trajet : `docs/agents/alertes.md`.
+
+## Réglages (`SettingsScreen` / `SettingsView`)
+
+- **Comme l'app Réglages d'iOS** : un menu (carte d'état en tête : radars, date de la base, « À jour » ; puis trois groupes : Apparence, Son et voix, Ce qui est annoncé, Limites de vitesse · Écran, Musique, En voiture, Petite fenêtre · Application). Chaque ligne a sa tuile de couleur, ce qu'elle vaut en gris (« Automatique », « Voix », « Radars + 5 », « Bandeau », « À jour »…) et un chevron.
+- Une **sous-page** par catégorie (`SettingsPage`, `MenuRow`), poussée depuis la droite ; retour par le bouton rond en verre à chevron, le geste retour d'Android ou un glissement depuis le bord gauche sur iPhone.
+- **Mots simples** : chaque ligne dit ce qu'elle fait dans une phrase entière (« Zenith se lance seul quand… », « Désactivé : … »), sans jargon (pas de « marge déduite », « limite sûre », « Open-Meteo »). Les explications longues vont en pied de groupe, en paragraphes courts. Une description passe à la ligne autant qu'il faut (iOS : ni `lineLimit(1)` ni texte rétréci). Mêmes textes sur Android et iOS.
+- La ligne « Météo à l'écran » dit le dernier relevé (« Pluie · relevé à 18:42 ») ou pourquoi il n'y en a pas (position inconnue, réseau).
+- Ne pas nommer l'objet des réglages `Settings` sur Android (conflit avec `android.provider.Settings`) : `UserSettings`.
+
+## Météo à l'écran (`WeatherLayer`, `SkyWatch`, règles `Sky` dans `core/Weather.kt`)
+
+- Pluie, neige, orage (pluie forte et éclairs lointains doux, jamais pendant une alerte), brouillard (bancs pâles qui glissent). Image seule, aucun son. Réglage « Météo à l'écran » (clé `weather_fx`, activé).
+- Règles dans le cœur : `Sky.of` (genre par code WMO, force par code et eau mesurée) ; `Sky.strength` (une alerte ou un tronçon la repousse à 35 %, le mode musique à 40 %). Densité et lumière suivent la **racine** de la force : une pluie légère se voit d'un coup d'œil.
+- Relevée dès l'ouverture à la dernière position connue (`SkyWatch`, au plus toutes les 10 min), puis à chaque relevé de la conduite (la requête de la pluie automatique, faite aussi si celle-ci est coupée).
+- Dessinée **sur la carte seulement**, avec le masque de la carte au-dessus du Canvas : jamais sur le Canvas, la vitesse ni les boutons. À l'accueil : sur les étoiles, fondue avant « Démarrer », pas dans le tunnel. En petite fenêtre aussi, avec moins de particules (`areaShare`).
+- **Pluie** : traînées fines en profondeur (lointaines courtes et pâles, proches longues et claires) qui penchent et accélèrent avec la vitesse ; sur la vitre, une buée de gouttelettes et de vraies gouttes (`drops`), lues comme des lentilles d'eau, dont certaines glissent en laissant une traînée de perles, puis sèchent.
+- **Neige** en profondeur : flocons lointains nets, moyens avec halo, quelques-uns très proches, gros et flous ; certains à six branches qui tournent.
+- La démo passe par chaque temps (45 s chacun, `SkyWatch.demo`), à l'écran seulement : ses limites et ses annonces restent celles d'une route sèche.
+- Méthode : régler le rendu sur un aperçu en JS (Playwright, même algorithme) avant de le porter en Kotlin et en Swift.
+
+## Petite fenêtre, Android (`PipScreen`)
+
+- Zenith en miniature : la carte remplit toute la fenêtre, voiture au milieu (assombrie, plus sombre vers le bas), pastille du prochain radar en haut, grosse vitesse et panneau de limite en bas, cadre rouge qui pulse si trop vite près d'un radar (la fenêtre a des coins connus : c'est le seul endroit où un cadre reste). Tailles proportionnelles à la fenêtre (unité = 1 % du petit côté). Toujours en thème sombre.
+- **Taille** : Android la déduit de la forme seule. Par défaut un bandeau 16:9 ; réglage « Petite fenêtre carrée » pour la grande (clé `pip_large`).
+- **Canvas** : il remplit la fenêtre **derrière** la carte, qui reste entière en haut et devient à peine transparente vers le bas (`MeltStops` ; plus à basse vitesse, `MeltStopsSlow`). Il n'apparaît qu'à sa première image, plus discret pendant une alerte, sans jamais couvrir une route.
+- **Un seul lecteur vidéo à la fois** : passer en petite fenêtre retire l'écran de conduite (lecteur libéré) avant de créer celui de la fenêtre.
+- Itinéraires de contrôle et routes des voitures radar y sont dessinés comme sur la carte.
+- Ouverture, fermeture en fin de conduite, superposition : `docs/agents/conduite.md`. Petite fenêtre de l'iPhone : `docs/agents/ios.md`.
+
+## Écran de lancement et logo
+
+- Thème `Theme.Zenith` noir, logo sur fond sombre (Android 12+).
+- Icône adaptative : dessin réduit à 86 % et descendu de 3 (moyeu du cadran à 57, juste sous le milieu), pour respirer dans tous les masques. Vérifier tout changement de logo par un rendu (Playwright) dans un masque rond et un carré arrondi.
+
+## Pièges
+
+- **Compose, ligne titre + étiquette** : dans une `Row`, un long titre prend toute la largeur et l'étiquette se replie lettre par lettre. Titre en `Modifier.weight(1f, fill = false)`, étiquette `maxLines = 1, softWrap = false`.
+- **`AndroidView` n'appelle sa fabrique qu'une fois** : pour une nouvelle vidéo, `CanvasVideo` est sous `key(file)`, sinon l'ancienne `TextureView` reste branchée sur un lecteur libéré.
+- **Android 10** (autoradio de l'auteur) : toute API plus récente passe par un test de version (`RoundedCorner` et flou Android 12+, retours tactiles Android 14+) ; la CI le refuse sinon.
+- **Redessins limités** : boussole, carte et météo ne tournent que quand elles sont vues.
+
+## Non vérifié sur un téléphone
+
+Rien ne tourne dans le conteneur ; le Swift n'est compilé que par `ios.yml`. À faire confirmer par l'auteur :
+
+- Paysage façon CarPlay : seule une maquette aux mesures du code lui a été montrée.
+- Thème clair et automatique, réglages en menu, heure et batterie, verre et interrupteur sur Android.
+- Départ et arrivée raccourcis, boum calé sur l'éclair (haut-parleur et Bluetooth), fluidité du globe.
+- Position fluide entre deux points (fluidité, batterie), caméra selon la vitesse, épingles des radars.
+- Point bleu et faisceau : son sens, téléphone debout sur un support, surtout sur iPhone.
+- Météo à l'écran et goutte sur le panneau ; île sur Android (coins, trou de caméra), lumière rouge.
+- « Musique en avant », aussi en petite fenêtre ; petite fenêtre 16:9 avec le Canvas en fond.

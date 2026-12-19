@@ -1,0 +1,227 @@
+# Alertes : la logique du cœur
+
+Fiche pour les agents : route suivie, radars, alertes, annonces et bancs d'essai (`core/`). Les règles valables pour toute tâche sont dans `AGENTS.md`.
+
+Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) : une règle changée ici change Android et iPhone ensemble. Les sens et limites fabriqués par la CI sont dans `docs/agents/donnees.md` ; ce que l'écran en fait (île, puces, carte) dans `docs/agents/interface.md` ; le son lui-même dans `docs/agents/son-musique.md`.
+
+## À ne pas casser
+
+- **N'annoncer que la route suivie.** Le « prochain radar » et la prochaine limite viennent du chemin probable, distance par la route. Ne jamais revenir à une recherche en ligne droite quand une route est reconnue (l'ancien cône de ±35° sur 15 km annonçait un radar à 14 km sur une autre route).
+- **Un radar réel ne doit jamais être raté : dans le doute, on alerte.** Sens inconnu = les deux sens. Mieux vaut une alerte de trop qu'un radar muet, et mieux vaut rien afficher qu'une information fausse.
+- **Un passage non compté vaut mieux qu'un faux « flash probable ».**
+- **Une limite devinée n'est jamais dite ni prêtée à un radar** (limite déduite de la classe ou du lieu : anneau gris à l'écran, c'est tout).
+- **Un même seuil pour « trop vite » partout** : « Limite X », bips de danger, lumière rouge, île « Ralentis » (`ActiveAlert.overLimit`, `warnAt`).
+- **Rien à la maison ni garé** : tant que `MotionGate` n'a pas vu la voiture rouler, rien n'est annoncé ni affiché comme prochain.
+- **Toute règle ici a son test**, et la géométrie se vérifie sur plusieurs graines de bruit (`MapMatcherTest`) : une seule graine cache les vrais problèmes.
+- **Après tout changement de la logique d'alerte, relancer `:core:audit` et `:core:sweep`** sur les mêmes tuiles et comparer.
+- **Toute nouveauté visible a sa place dans la démo** (`DemoDrive`, ordre vérifié par `DemoDriveTest`).
+- **Les tuiles ne repassent jamais par un arbre JSON ni par une liste d'objets par point** (mémoire pleine autour de Paris).
+
+## Vue d'ensemble
+
+- `DrivingSession` est le pipeline, déterministe : un point GPS entre, un `DriveSnapshot` et des `AlertEvent` sortent. Rejouer un GPX donne exactement la conduite en direct.
+- Ordre : filtre de Kalman → `MotionGate` (roule-t-on ?) → `SpeedStabilizer` (vitesse affichée) → `MapMatcher` (route reconnue) → `RoadHorizon` (chemin probable, routes atteignables, radars accrochés) → `AlertEngine` (radars, trop vite) → `SectionTracker`, `ControlZones`, `HazardWatch`, `PatrolWatch` → `Announcer` (son et texte).
+- Le moteur attend environ une seconde entre deux points : les applis ne lui en donnent qu'un toutes les 900 ms au plus (voir `docs/agents/conduite.md`).
+- `DriverProfile` (jeune permis, pluie, `earlySpeeding`, `possibleRadars`) est appliqué en direct à `DrivingSession.profile`.
+
+## Voiture qui roule vraiment (`MotionGate`)
+
+- Départ : vitesse filtrée et Doppler à 9 km/h au moins (2,5 m/s), position déplacée d'au moins 20 m et d'au moins 2 fois la précision annoncée (plafonnée à 40 m) en 2 à 10 s, vitesse moyenne sur ce déplacement à 9 km/h au moins, sur 3 points de suite. Le bruit GPS tourne autour d'un point, il ne voyage pas.
+- Arrêté (feu, bouchon, sous 5,4 km/h) : rien de nouveau, les radars suivis restent figés (le cap et la route sont du bruit à l'arrêt).
+- Immobile 60 s dans 20 m : garé (`Motion.PARKED`), plus rien d'affiché jusqu'au départ ; ensuite les radars déjà annoncés reviennent sans nouvelle annonce.
+- Origine : un « radar passage à niveau » annoncé à la maison, téléphone posé près d'une route.
+
+## Vitesse affichée (`SpeedStabilizer`)
+
+- 0 sous 5 km/h (sortie sous 2,5) : le GPS donne 1 à 6 km/h de bruit à l'arrêt. Rien d'affiché tant que la précision dépasse 30 m.
+- Un Doppler précis est affiché tel quel ; seul un point imprécis est lissé.
+- Démarrage du GPS : 0 pendant les 4 premières secondes de positions utilisables (un GPS qui s'allume donne un Doppler faux, jusqu'à 20 km/h), sauf si la vitesse colle deux fois de suite avec le chemin parcouru (déplacement plus grand que le flou des deux positions, entre la moitié et le double de la vitesse) : une voiture déjà lancée est montrée en 2 s environ. Vaut aussi pour la vitesse des alertes.
+
+## Route reconnue et limite affichée (`MapMatcher`, `DrivingSession`)
+
+- Map-matching HMM avec hystérésis : sans elle, la limite clignote (130 → 70) à chaque sortie d'autoroute. L'hystérésis suit aussi la continuation du segment courant, avec une pénalité de changement de classe ; elle est désactivée pendant les 5 premiers points.
+- Arrivée au bout d'un segment, la voiture passe tout de suite sur celui qui le prolonge (sinon l'ancienne limite restait 20 à 40 m après le panneau).
+- Une route reconnue à plus de 30 m, ou de la précision du GPS + 10 m (parking, voie privée absente des tuiles), ne donne aucune limite affichée ; elle reste la route des radars.
+- Une limite étiquetée pour un seul sens d'une route à double sens ne vaut pas pour l'autre (`RoadSegment.limitKmh`).
+- Source de la limite (`LimitSource`) : explicite ou implicite OSM = sûre ; déduite de la classe ou du lieu (`AREA`) = anneau gris, jamais dite, jamais prêtée à un radar.
+- Prochaine limite : premier changement le long du chemin probable, jusqu'à 2 km (`limitAheadM`).
+- Limite du conducteur (`SpeedRules.effectiveLimit`) : pluie 130 → 110, 110 → 100, 90 → 80 ; jeune permis pareil. `DriveSnapshot.rainLowered` dit quand la pluie l'a baissée.
+
+## Horizon routier (`RoadHorizon.kt`)
+
+### Radars accrochés aux routes (`RadarSnapper`)
+
+- Chaque radar est rattaché aux chaussées à moins de 30 m. Toutes celles à moins de 10 m de la plus proche sont gardées (radar entre deux chaussées : alerte des deux côtés).
+- Sens, un seul des trois champs par radar : `dir` (sûr) à 50° près ; `toward` (texte officiel) à 60° ; `axis` = les deux sens des routes le long de cette ligne, pas les routes en travers ; aucun = les deux sens de toutes les routes où il est posé. `Radar.senseKnown` faux : l'île dit « sens non vérifié ».
+- Sans sens mesuré, une route à sens unique donne le sens.
+- Un sens qui ne colle à aucune route sur place est un sens faux : le radar va aussi sur la route où il est posé (`standingOn`). Sinon un radar d'autoroute accroché à une rue à 24 m n'était jamais annoncé sur l'autoroute.
+- Une caméra de tronçon ne prend que les sens à un quart de tour du sien.
+- Sans route à 30 m : la seule route la plus proche jusqu'à 75 m (positions officielles sur le bas-côté), plutôt que le cône.
+- Repli sûr : radar à plus de 30 m de toute route (et rien à 75 m), ou pas de tuile chargée → logique du cône devant la voiture (±35°), qui lit les mêmes champs de sens ; le « prochain » est alors limité à 3 km (`fallbackUpcomingM`).
+
+### Chemin probable et routes atteignables
+
+- `mostProbablePath` suit la route (même nom ou `ref`, puis même classe, puis virage nettement le plus droit) et **s'arrête au premier embranchement ambigu**. C'est la ligne bleue de la carte : l'auteur la trouve juste et veut que les alertes s'y fient le plus possible.
+- `reachable` : Dijkstra sur toutes les branches jusqu'à 3,2 km, portée constante (sinon un radar suivi sortirait de la portée en ralentissant et serait annoncé deux fois).
+- Un radar hors du chemin probable n'alerte qu'à 500 m (`branchAlertM`) : la bretelle n'alerte pas toute l'autoroute, mais prévient avant la sortie. Une branche derrière la voiture n'est jamais annoncée (demi-tour par un rond-point).
+- « Prochain radar » : cherché jusqu'à 15 km le long de la route (`upcomingRangeM`).
+
+## Moteur d'alertes (`AlertEngine`)
+
+### Quand un radar est annoncé
+
+- Distance d'annonce : 20 s de route plus le freinage confortable (1,5 m/s²), entre 300 m et 3 km (`AlertSettings`).
+- Texte : « Radar fixe dans 400 mètres, limité à 80 ». Un radar qui ne mesure pas la vitesse (feu rouge, passage à niveau) : carillon, sans limite.
+- Radar mobile : gardé seulement s'il a moins de 3 h (`mobileMaxAgeMs`) ; sa date vient du champ `at`, que `RadarPack` ne garde que pour les types mobiles. Sans date, un mobile vieux d'une semaine serait annoncé comme en direct.
+- Les caméras de tronçon ne donnent jamais « flash probable » : seule la moyenne compte.
+
+### Trop vite, « Limite X », « Ralentis »
+
+- Trop vite = à partir de la vitesse où un radar fixe flashe, marge déduite (`SpeedRules.flashThresholdKmh` : 36 pour 30, 56 pour 50, 86 pour 80, 96 pour 90, 117 pour 110, 138 pour 130), jugé sur la vitesse affichée (`shownKmh`), pas sur la vitesse filtrée. Avec le réglage « Prévenir dès 3 km/h au-dessus » (`earlySpeeding`) : limite + 3.
+- « Limite X » (loin de tout radar) n'est dit que : sur une limite sûre ; route reconnue à 25 m au plus (`spokenMatchM`) ; 6 s après un changement de limite (`overspeedGraceMs`) ; sur 2 points de suite ; jamais dans les 60 m (ou 2 s) avant une limite plus haute (fin de zone 30). Sans ces règles, le banc `:core:limits` comptait environ un « Limite X » faux par trajet de 6 km en roulant pile à la limite.
+- Répétition : une nouvelle annonce attend 30 s, ou 10 s repassé sous la limite (sinon « Limite 80 » en boucle quand la vitesse oscille autour du seuil).
+- « Ralentis, 80 » près d'un radar : seulement à partir de `warnAt` (même seuil que l'île), quand le freinage nécessaire dépasse le confortable, calculé 1,5 s plus tôt (`reactionS` : le temps d'entendre et de freiner).
+- Au passage : vitesse retenue (`SpeedRules.retainedSpeed` : 5 km/h sous 100, 5 % au-dessus), « Radar passé à 92, flash probable, 1 point » avec les points en jeu (`pointsLost`).
+
+### Limite d'un radar
+
+- La sienne si la source en donne une, corrigée pour le conducteur (`SpeedRules.radarLimit` : 110 pour un radar à 130 sous la pluie ou en jeune permis).
+- Radar sans limite (411 fixes, 35 débuts et 30 fins de tronçon au 03/12/2026) : la limite sûre de la route où il est posé (`ownLimit`), plus celle de la route où roule la voiture 1 km avant ; à défaut seulement, celle de la route suivie. Jamais une limite devinée du lieu.
+
+### Doublons et copies
+
+- Un radar du même type à moins de 150 m (`twinM`) d'un radar déjà annoncé est la même caméra vue par une autre source : suivi en silence. Sauf si leurs sens mesurés diffèrent de plus de 25° (`TWIN_DIRECTION_DEG` : deux caméras d'un passage à niveau ou d'un carrefour, les deux sont annoncées). Fixe et discriminant comptent comme la même famille.
+- Une copie d'un radar passé depuis moins de 90 s (`justPassed`, `sameCamera`, `JUST_PASSED_MS`) est ignorée : sinon « radar dans 300 m » juste après le radar.
+
+### Demi-tour (`turnedRound`)
+
+- Un radar dont la route va contre le cap de la voiture (plus de 120°, `AGAINST_DEG`) et qu'on n'atteint que par un détour (plus de 2,5 fois la ligne droite et plus de 150 m de plus), ou qui est derrière après avoir été frôlé à 40 m (`drivenBy`, `DRIVEN_BY_M`), n'est ni annoncé, ni affiché comme prochain, ni suivi. Un radar suivi qui le devient est passé ou quitté normalement.
+- Frôler un radar à moins de 40 m ne le range « derrière » que si la voiture longeait sa route (à 45° près, `alongside`, `Track.alongAtMin`) : depuis une rue qui croise, il peut être encore devant.
+- Un radar annoncé qui se rapproche comme prévu (`onCourse`) n'est jamais pris pour un demi-tour, même si la route tourne le dos à sa caméra avant de la rejoindre (route en U).
+- Compromis connu : sur un lacet serré, un radar de la branche d'après peut être annoncé un peu plus tard (au virage).
+
+### Passé, tourné avant, relâché
+
+- « Passé » (flash probable, vague, compte du résumé) seulement si la distance par la route était presque nulle quand elle a disparu (30 m, `REACHED_M`, ou deux points) ; sinon la voiture a tourné avant : sortie silencieuse.
+- Distance presque nulle puis qui bondit de plus de 100 m (`JUMP_M`) = passé : un radar juste avant un carrefour redevenait « devant » par le tour du pâté de maisons.
+- Un radar frôlé à moins de 40 m puis quitté compte comme passé (`PASSED_NEAR_M` : sinon les feux rouges étaient réannoncés après le carrefour).
+- Relâché : un radar suivi dont la distance par la route remonte de plus de 200 m au-dessus de son minimum (`GROWING_M`), et au-delà de la distance d'alerte. Cas type : annoncé par une route de côté plus courte, la voiture prend le long chemin.
+- Relâché puis repris dans les 2 min (`Dropped`, `DROPPED_MS`) : muet seulement si sa distance colle avec ce qui a été roulé depuis (attendue = minimum − roulé, à 150 m près ; sans route, moins de 150 m roulés) ; sinon il est annoncé de nouveau.
+- Rappel avec la vraie distance : un radar annoncé dont la distance dépasse de 150 m (`STALE_M`) ce que le trajet depuis l'annonce laisse attendre est redit, sur 2 points de suite, à 120 m au moins (`REMIND_MIN_M`), seulement sur le chemin probable ou à moins de 500 m.
+- Ne pas refaire : compter « passé » un radar dont la distance n'était pas presque nulle en ajoutant ce qui a été roulé depuis (points perdus). Essayé : un virage 80 m avant le radar donnait un faux « flash probable » sur certaines graines.
+
+### Radars autonomes possibles (`RadarType.WORKZONE`, `RadarType.possible`)
+
+- Ce sont les « Chantier » de Lufop : des emplacements où un radar autonome est parfois posé, personne ne sait s'il y est aujourd'hui.
+- Annoncé à l'approche (« Radar autonome possible dans 400 mètres »), « Ralentis » gardé si on arrive trop vite, jamais de « flash probable » ni de verdict au passage.
+- Réglage « Radars autonomes possibles » (`say_possible`, activé) : désactivé, ils ne sont ni annoncés ni affichés (`DriverProfile.possibleRadars`).
+
+## Tronçons (`SectionTracker`)
+
+- Début et fin connus : moyenne en direct entre les deux caméras, « Fin du tronçon » avec la moyenne.
+- Tronçon sans début : une fin (`SECTION_END`) qui porte `len` crée un début virtuel (`<id>>start`, `VIRTUAL_START`, type `SECTION_START`) placé sur le chemin probable `len` mètres avant la fin. Il est annoncé, affiché comme prochain, et son passage démarre la moyenne. Seulement si le sens est connu (sens mesuré ou chaussée à sens unique), sinon un tronçon s'afficherait dans l'autre sens.
+- Voiture déjà dans le tronçon (démarrage, tuile chargée tard) : « Tronçon en cours » avec ce qui reste, s'il reste au moins 300 m (`minResumeM`).
+- Calé sur la caméra de fin : les longueurs officielles sont arrondies. Dès que la caméra de fin est suivie à moins de 400 m ou 20 % de l'endroit attendu (`SECTION_END_SLACK_M`, `SECTION_END_SLACK`), ce qui reste est la route jusqu'à elle (`SectionTracker.anchor`) et le tronçon finit à son passage. La moyenne s'arrête à l'instant du passage, interpolé entre deux points.
+- À l'arrêt, le bruit GPS n'avance pas la distance ; un point en retard est ignoré.
+
+## Itinéraires de contrôle (`ControlZones.kt`)
+
+- Zones `ITINERARY` de `radars.json` : un radar autonome tourne entre plusieurs cabines le long de la ligne.
+- Entrée : rouler à moins de 40 m de la ligne et dans son axe (±35°, les deux sens) pendant 3 points, avec au moins 300 m de zone devant. Sortie : hors de la ligne pendant 5 points en roulant (un arrêt ne compte pas). Pas d'entrée sans rouler (plus de 3 m/s).
+- À l'entrée : carillon + « Itinéraire de contrôle sur X kilomètres, radar possible ». Rien à la sortie. Pas de seconde annonce dans les 3 min (rond-point hors de la ligne).
+
+## Dangers de la route (`Hazards.kt`, `HazardWatch`)
+
+- Genres (`HazardKind`, mêmes indices que `build_roads.py`) : 0 passage à niveau, 1 virage dangereux, 2 enfants. `TileReader` les pose sur leur segment, avec leur sens.
+- Annoncés seulement sur le chemin probable, dans leur sens, une fois (pas avant 10 min, `FORGET_MS`), environ 12 s avant (`rangeM` : 200 à 450 m) : carillon + « Passage à niveau dans 300 mètres », « Virage dangereux… » (seulement au-dessus de 50 km/h), « Attention, enfants… ».
+- Deux dangers du même genre à moins de 50 m n'en font qu'un (`SAME_M`). Un passage à niveau qui a son radar (à 80 m) est laissé au radar.
+- État `HAZARD` de l'île jusqu'au passage ; réglage « Dangers de la route » (`say_hazards`, activé).
+- Ne pas refaire : déduire les virages de la géométrie (sur une route de montagne, une annonce par virage).
+
+## Voitures radar (`Patrols.kt`, `ParisTime`)
+
+- C'est une probabilité tirée de mesures passées, pas une détection : les routes et les heures où les voitures radar privées ont roulé le plus souvent.
+- `PatrolSlots` (identique à `build_patrols.py`) : bits 0 à 7 = tranches de 3 heures, bits 8 à 14 = jours (lundi d'abord), heure de Paris. Une route est « chaude » quand le bit de la tranche et celui du jour sont mis. `PortableTest` compare `ParisTime` à l'heure de Java.
+- `PatrolWatch` : après 200 m de suite sur une route chaude (`ENTER_M`), carillon et « Voiture radar possible sur cette route » (`AlertEvent.PatrolEntered`) ; la puce reste jusqu'à 500 m après la fin (`LEAVE_M` : un carrefour ou un trou dans les données ne coupe pas) ; pas redit avant 30 min (`AGAIN_MS`). Rien à l'arrêt ni sur une route seulement croisée.
+- Réglage « Voitures radar » (`say_patrols`, activé) : désactivé, la puce reste, sans le son.
+- `RoadNetwork.patrolled` donne à la carte les routes chaudes à moins de 3 km (testé).
+
+## GPS perdu et tunnels
+
+- Tunnel : sans point depuis 2,5 s, `DrivingSession.coast` avance la voiture le long de la route suivie à sa dernière vitesse, 60 s au plus (`MAX_COAST_MS`), puce « Tunnel · position estimée ».
+- `GpsLoss` : « GPS perdu » (ou « Localisation désactivée ») après 15 s sans position en roulant, 60 s à l'arrêt (moins de 10 km/h au dernier point), hors estimation de tunnel. La vitesse disparaît au lieu de rester figée. À l'arrêt, une position réseau de moins de 20 s veut dire « pas perdu » (`ROUGH_FRESH_MS`, Android, voir `docs/agents/conduite.md`) ; en roulant elle ne compte pas. Elle n'est jamais donnée au moteur d'alertes.
+- Ne pas revenir à 5 s : dans une maison, la puce GPS perd les satellites par moments, « GPS perdu » s'affichait tout le temps.
+- `GpsLossVoice` : carillon et « GPS perdu, plus d'alertes » (ou « Localisation désactivée, plus d'alertes ») 10 s après la puce, une fois par perte, pas redit avant 5 min ; « GPS retrouvé » seulement si la perte avait été dite. Réglage « GPS perdu » (`say_gps`, activé).
+
+## Pluie (`Weather.kt`, `RainDetector`)
+
+- Réglage « Pluie automatique », activé. Pendant la conduite, Open-Meteo (gratuit, sans clé, `models=meteofrance_seamless`) toutes les 10 min à la position arrondie à 0,1°.
+- Pluie au premier relevé humide : précipitations ≥ 0,1 mm, ou code WMO de pluie, neige, averse, orage. Une bruine faible (code 51) sans eau mesurée ne compte pas : le modèle la donne souvent sur route sèche.
+- Fin après deux relevés secs de suite. 40 min sans relevé lisible : la pluie est oubliée sans rien dire (`RainDetector.forget`). Réglage coupé puis remis : détecteur neuf. À l'arrêt, retour au sec.
+- Carillon + voix au changement. Aucune puce ni commande manuelle : c'est automatique.
+- La météo dessinée à l'écran (`Sky`) est dans `docs/agents/interface.md`.
+
+## Ce qui est annoncé (`Announcer`)
+
+- La règle (son, texte, urgence) est `Announcer.plan(event, AnnouncePrefs)`. iOS la reçoit déjà appliquée (`CoreEvent.cue/text/urgent`, `Bridge.setAnnounce`) : ne pas la réécrire en Swift.
+- Toujours annoncés : approche d'un radar, « Ralentis », début de tronçon.
+- À la carte, section de réglages « Ce qui est annoncé » :
+
+| Réglage | Clé | Défaut |
+|---|---|---|
+| Excès de vitesse (« Limite X ») | `say_speeding` | activé |
+| Prévenir dès 3 km/h au-dessus | `early_speeding` | désactivé |
+| Bips de danger | `danger_beeps` | activé |
+| Résultat au passage (flash probable, moyenne) | `say_pass` | activé |
+| Itinéraires de contrôle | `say_zones` | activé |
+| Dangers de la route | `say_hazards` | activé |
+| Radars autonomes possibles | `say_possible` | activé |
+| Voitures radar | `say_patrols` | activé |
+| GPS perdu | `say_gps` | activé |
+
+- « Annonces vocales » coupé : les mêmes sons, sans la voix.
+- Urgent (`Announcement.urgent` : ralentis, limite, flash) : passe devant, les annonces plus vieilles en attente sautent.
+- Parler seulement quand c'est vraiment utile : des conducteurs se sont plaints que « ça parle alors qu'on est à peine au-dessus ».
+
+## Bips de danger (`DangerBeeps`)
+
+- Trop vite près d'un radar : un bip toutes les 2 s, 1 s sous 500 m, 0,5 s sous 200 m.
+- Le rythme a sa propre horloge (`due` demandé toutes les 100 ms, `TICK_MS`) : décidé une fois par point GPS, il ne dépassait jamais un bip par seconde. Entre deux points, le radar se rapproche à la vitesse de la voiture.
+- Plus de bips si l'alerte n'a pas été revue depuis 3 s (`STALE_MS`).
+
+## Démo (`DemoDrive.kt`)
+
+- Environ 3 min 45 sur la vraie D 107, tuile de Corse embarquée (`core/src/main/resources/demo/roads_85_19.json`).
+- Dans l'ordre : radar 1 passé trop vite, radar 2 à la limite, itinéraire de contrôle, virage dangereux, route de voitures radar (400 m après le virage, finie avant le tronçon), village à 50, tronçon de 800 m dont seule la fin est connue.
+- Mêmes sons, voix, carte, notification et petite fenêtre qu'une vraie conduite ; ni GPS, ni GPX, ni téléchargement. Les limites absentes de la D 107 sont complétées pour la démo seulement.
+- La démo suit les réglages d'annonces et le profil. Sa météo à l'écran ne change ni ses limites ni ses annonces.
+
+## Tuiles en mémoire (`TileReader`, `RoadTiles`, `RoadNetwork`)
+
+- Lecture en flux (`RoadTiles.parse(CharSource)`), points dans un seul tableau (`PointList`), noms et limites partagés, index par nœud en deux tableaux triés (`RoadNetwork.segmentsAt`).
+- Seules les tuiles à moins de 12 km restent chargées (`KEEP_M` sur Android, `keepM` sur iOS).
+- Mesuré le 01/12/2026 sur Paris et ses 8 voisines : 310 → 129 Mo, lecture identique à l'ancienne (486 000 segments comparés). Avant, deux plantages `OutOfMemoryError` sur un tas de 256 Mo.
+
+## Bancs d'essai (`core/src/jvm`)
+
+Tuiles utiles : Paris `97_4`, Lyon `91_9`, Marseille `86_10`, Lille `101_6`, Bordeaux `89_-2`, Toulouse `87_2`, A6 `95_7`, campagne `90_5` + `95_0`. Les bancs locaux n'ont ni Lufop (aucun radar « possible ») ni routes de voitures radar : ces deux sujets sont couverts par `PatrolsTest` et `DemoDriveTest`.
+
+- **Rejouer un trajet** : `./gradlew :core:replay --args="trajet.gpx radars.json tuiles/"`. Liste les annonces d'un GPX partagé depuis l'appli (Réglages › Dernier trajet › Partager). C'est la réponse à tout cas rapporté par l'auteur qu'on ne reproduit pas : demander le GPX.
+- **Limites** (`LimitAudit`) : `./gradlew :core:limits --args="tuiles/ [trajets] [graine]"`. Trajets à la limite sur les vraies tuiles, bruit de 4 m, décalage latéral de ±5 m : limite affichée fausse, « Limite X » dit à tort. Dernier relevé (Lyon, 300 trajets) : hors des 40 m après un changement, la limite affichée est celle de la tuile à 99,9 % ; 150 limites fausses juste après un changement. Ce qui reste vient surtout des données.
+- **Trajets simulés** (`FieldAudit`) : `./gradlew :core:audit --args="radars.json tuiles/ [trajets] [graine]"`. Trajets de 6 km qui suivent la route comme un conducteur (au hasard aux vrais embranchements), bruit GPS, comparés au trajet réel : radars ratés, annonces hors route, « prochain » faux, faux flash, annoncé deux fois. Dernier relevé (18/12/2026, 400 trajets, 8 zones) : 0 radar raté, 0 annonce hors route ; « prochain faux » Lyon 32 sur 4 008 instants, Marseille 10 sur 1 991, 0 ailleurs ; « annoncé deux fois » Paris 7, Bordeaux 1.
+- **Radar par radar** (`RadarSweep`) : `./gradlew :core:sweep --args="radars.json tuiles/ [variantes] [graine] [id]"`. Chaque radar, par chaque sens qu'il mesure, par une route tirée au hasard en remontant les vrais embranchements, avec des variantes (vitesse de 55 à 100 % de la limite et parfois au-dessus, bruit de 2 à 12 m, sans Doppler, arrêt en chemin, points perdus, départ de Zenith juste avant le radar). Classement : ok, jamais annoncé, suivi sans annonce, annoncé tard (moins de 6 s), distance dite plus grande que la vraie, en double, après le radar, passé sans le dire, alerte de route de côté (doute gardé exprès). Un identifiant en dernier argument trace chaque seconde (`nom#id` de la route). Comparable d'un passage à l'autre (un dé par arrivée) ; liste les radars non testés. Dernier relevé (18/12/2026, 8 zones, 5 variantes, graine 1) : 630 radars testables, ok 3 847, « passé sans le dire » 91.
+
+## Limites connues
+
+- Bretelles parallèles : la voiture reconnue sur la bretelle d'à côté, le passage n'est pas compté (`fr-51544`). C'est l'essentiel des « passé sans le dire » restants, avec des feux rouges de Lille et des départs de Zenith juste avant le radar.
+- « Flash probable hors route » 2 fois sur l'A6 (`fr-51439`).
+- Un radar posé sur un boulevard et son tunnel, annoncé une fois puis muet au second passage dans les 90 s (`fr-143`, trajet simulé).
+- Simulation seulement : un radar dans un tunnel sous une route de surface du même sens (tunnel de la Joliette) n'est pas vu si le bruit place la voiture sur la route du dessus. En vrai, le GPS se coupe et la voiture continue sur la route reconnue à l'entrée.
+- « Suivi sans annonce » : radars annoncés tôt par une route de côté (distance dite plus courte) puis suivis ; l'île les montre.
+- Sens inconnu = alerte dans les deux sens : plus d'alertes de « route de côté ». C'est le prix du doute, voulu.
+- Cas de l'auteur non reproduit (16/11/2026) : un radar passé sans rien dire, une distance qui monte de 1 à 1,6 km puis disparaît. Il faut le GPX du trajet.
+
+## Non vérifié sur un téléphone
+
+- Rien de cette fiche n'a tourné sur un téléphone : tout vient des tests, des bancs et de la démo.
+- En particulier : vitesse à 0 pendant les premières secondes du GPS, délais de « GPS perdu » dans une maison et en ville, annonce des voitures radar avec les vraies tuiles, rappel d'un radar avec la vraie distance.

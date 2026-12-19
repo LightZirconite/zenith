@@ -1,0 +1,156 @@
+# Son des alertes et musique
+
+Fiche pour les agents : le son des alertes (focus audio, voix, bips, Bluetooth, niveaux) et la musique (carte Musique, lecteurs, Canvas, compte Spotify). Les règles valables pour toute tâche sont dans `AGENTS.md`.
+
+Voisins : la mise en page du Canvas et de la carte, le mode musique selon la vitesse et les sons de boutons (`UiSound`) sont dans `docs/agents/interface.md` ; ce qui est annoncé et le rythme des bips (`Announcer`, `DangerBeeps`) dans `docs/agents/alertes.md` ; la session audio d'iOS, la musique sur iPhone et sa petite fenêtre dans `docs/agents/ios.md`.
+
+## À ne pas casser
+
+- **Musique en pause pendant les alertes**, activé par défaut (clé `alerts_pause`) : la voix et les bips de danger mettent la musique en pause ; désactivé, ils la baissent seulement. Les anciennes clés `voice_pause` et `pause_music` sont supprimées au chargement : ne pas les relire.
+- **Jamais de coupure nette** : la musique est baissée d'abord, mise en pause 0,65 s plus tard, et rendue en fondu.
+- **Au décollage, la musique est seulement baissée, jamais en pause.** Ne pas revenir à la pause : un lecteur mis en pause ne repart que s'il le veut bien (YouTube surtout ne repartait pas).
+- **Un seul propriétaire du focus audio** pour les bips et la voix (`AudioDucker` sur Android, `AudioFocus` sur iPhone) : deux propriétaires se rendent le focus l'un à l'autre.
+- **Sons originaux synthétisés** (`Tones.kt`), jamais ceux de Coyote (protégés). Doux : fondus d'entrée et de sortie, pas de fin nette, pas de clochette aiguë ni d'impact agressif.
+- **Les alertes et la voix ne sont jamais baissées par `Loudness`** : seuls les sons de boutons et du décollage le sont.
+- **Un geste sur la carte Musique est toujours volontaire et réversible** (voir « Gestes »).
+- **La carte Musique ne montre un lecteur qu'après qu'une musique a joué pendant ce trajet** (`MusicGate`) : pas de titre fantôme resté en pause depuis la veille.
+- **Canvas** : seul un MP4 HTTPS de `*.scdn.co` est accepté, téléchargé une fois puis joué en local, muet ; toute erreur est silencieuse (la pochette reste). Aucun cookie `sp_dc` ni compte dans les services Canvas.
+- **Ne pas contourner les paramètres restreints d'Android** pour l'accès aux notifications (par exemple en déclarant une autre source d'installation).
+- **Un téléphone n'est jamais baissé à distance par l'API Spotify** : le système le baisse déjà (`SpotifyDuck`).
+
+## Focus audio : baisse et pause
+
+Android : `AudioDucker.kt`. iPhone : `AudioFocus` (détail dans `docs/agents/ios.md`).
+
+- Baisse : `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` (Android descend la musique à environ 20 % et la remonte, en fondu). Pause : `AUDIOFOCUS_GAIN_TRANSIENT`, prise 0,65 s après la baisse (`FADE_MS`).
+- `AudioDucker.acquire(pause)`, `release(pause, holdMs)`, `duckFor(durationMs, holdMs, pause)`. La musique est rendue 0,9 s après le dernier son (`HOLD_MS` = 900 ; 1,5 s était jugé trop long : « il a fini de parler et ça ne remonte pas »).
+- Bips de danger : `Tones.play(DANGER, pauseMusic)`. Entre deux bips (jusqu'à 2 s d'écart) la musique reste baissée ou en pause au lieu de pomper : maintien de 2,6 s (`DANGER_HOLD_MS`), donc reprise 2,6 s après le dernier bip.
+- Un carillon seul (itinéraire de contrôle, danger, voiture radar sans la voix) ne fait que baisser la musique, même avec le réglage activé.
+- La voix finie, si des bips continuent avec le réglage désactivé, la musique rejoue baissée : il faut rendre le focus puis le reprendre en baisse (un lecteur en pause ne reprend qu'au retour du focus).
+- Bips de danger muets pendant que la voix parle.
+- À surveiller : certains lecteurs (YouTube surtout) ne repartent pas seuls après une pause. Si la musique ne repart pas après une alerte, le réglage désactivé ne fait que la baisser. Piste pas faite (demander à l'auteur avant) : relancer nous-mêmes le lecteur par sa session média.
+
+## Voix (`Speaker.kt`)
+
+- Synthèse vocale d'Android, en français. Alerte urgente (ralentis, limite, flash) : `QUEUE_FLUSH`, les annonces plus vieilles en attente sautent ; le reste en `QUEUE_ADD`.
+- Pas de voix française, ou aucun moteur de synthèse (autoradios) : seuls les bips, jamais du français lu par une voix étrangère. `Speaker.frenchMissing` : la ligne « Annonces vocales » des réglages dit d'installer « Services vocaux Google ».
+- Réglage « Annonces vocales » désactivé : les mêmes sons, sans la voix.
+- Moteur pas encore prêt : seule la dernière phrase attend, 3 s au plus (`PENDING_MAX_MS`), pour ne pas dire « radar dans 300 mètres » après le radar.
+- Moteur mort en pleine phrase : chaque phrase a une échéance (8 s + 0,15 s par caractère + 6 s par phrase en attente : `MIN_SPEECH_MS`, `MS_PER_CHAR`, `QUEUED_MS`), passée laquelle elle compte comme finie. Sans elle, « en train de parler » restait vrai pour toujours : plus de bips de danger, musique basse jusqu'à « Arrêter ».
+
+## Bips (`Tones.kt`) et Bluetooth
+
+- Sons synthétisés à 44 100 Hz, aucun fichier. Le rythme des bips de danger est décidé par le cœur (`DangerBeeps`, voir `docs/agents/alertes.md`).
+- Sortie Bluetooth (A2DP, SCO, BLE) : 300 ms de silence avant un son (`BLUETOOTH_LEAD_MS`), sinon la voiture avale le début.
+- Bips et sons du décollage (`WarpSound`, dans `Warp.kt`) sont épinglés sur la sortie Bluetooth média quand elle existe (`AudioDucker.bluetoothMedia`, `setPreferredDevice` ; A2DP ou LE Audio, pas SCO) : l'auteur entendait un son sur le téléphone puis, un peu après, sur le Bluetooth. Cause exacte pas trouvée. La voix (TTS) et les sons de boutons (`SoundPool`) ne peuvent pas être épinglés : si le double son reste, demander lequel.
+- Le volume des sons système (`USAGE_ASSISTANCE_SONIFICATION`) est muet en mode vibreur sur beaucoup de téléphones : un son qu'on doit entendre passe par le volume des médias.
+
+## Niveaux : `Loudness` et volume monté
+
+- **Volume monté en conduite** (`core/DriveVolume`, réglage « Volume monté en conduite », clé `raise_volume`, activé) : au départ d'une conduite, le volume des médias monte à 60 % (`FLOOR`) s'il est plus bas ; à l'arrêt il revient où il était, sauf si le conducteur l'a changé entre-temps (`restoreTo`). Une conduite démarrée en roulant et encore cachée ne touche pas au volume (voir `docs/agents/conduite.md`).
+- **Sons de boutons et du décollage au même niveau partout** (`core/Loudness.kt`) : ils suivent le volume des médias, que le conducteur monte pour les alertes. `Loudness` modélise la sortie par la courbe média par défaut d'Android (1 % −56 dB, 20 % −34, 60 % −11, 100 % 0) et plafonne ces sons à −17 dB (`CAP_DB`), leur niveau vers 50 % de volume : au-dessus ils baissent d'autant (80 % : −11,5 dB ; maximum : −17 dB), en dessous ils sont inchangés. Impossible de jouer plus fort que le volume réglé.
+- Sons des boutons 6 dB plus bas que ceux du décollage : `Loudness.tapGain` = `uiGain` + `TAP_DB` (−6 dB).
+- Ne pas revenir à un plafond de −10 dB sur une courbe en carré : il ne baissait que de 6 dB à 80 %, trop peu.
+
+## Musique pendant le décollage et le retour
+
+- À « Démarrer », `WarpSound.musicAway()` prend le focus en baisse (environ 0,5 s) : la musique reste basse pendant tout le vol. Au boum de l'arrivée elle reste baissée sous l'accord, puis `musicBack()` la remonte 0,8 s plus tard (`MUSIC_RISE_MS`). Même chose sur iPhone.
+- Elle revient aussitôt si le vol est interrompu (« Arrêter »), si l'écran s'éteint ou si l'app est quittée pendant le vol ; et sans attendre le saut si la recherche GPS dépasse 12 s (`MUSIC_AWAY_MAX_MS`).
+- Musique déjà en pause avant « Démarrer » : elle reste en pause (un lecteur qu'on démarre prend lui-même le focus, Android ne permet pas de le faire monter en fondu).
+- Retour dans les étoiles : la musique baisse un instant sous le son (`homecoming`, `duckFor` avec 0,5 s de maintien).
+- `WarpSound` a son propre `AudioDucker` (contexte de l'activité, donc client de focus distinct de celui du service).
+- Animations de départ et d'arrivée désactivées (clé `flight_fx`, le défaut) : la musique n'est pas touchée.
+
+## Carte Musique (`MediaBar.kt`, `NowPlaying.kt`, `core/Music.kt`)
+
+- Pour **tout lecteur** qui publie une session média (Spotify, YouTube, YouTube Music, Deezer…) : pochette, titre, artiste (ou chaîne), précédent / lecture-pause (disque blanc) / suivant, fine ligne de progression en bas.
+- Progression : `PlaybackState.position` + `lastPositionUpdateTime` + `playbackSpeed`, durée `METADATA_KEY_DURATION`, redessinée 4 fois par seconde sans recomposition ; pas de ligne sans durée.
+- La carte est une fine bande de verre (72 dp, 58 dp en compact), la même que les puces et boutons de l'écran de conduite.
+- **Toucher la carte hors de ses boutons ouvre le lecteur**, et toute la carte s'enfonce sous le doigt ; appui long : pareil. Ouverture par `sessionActivity`, sinon le lanceur de l'appli. Android 14+ : le `PendingIntent` de la session est créé par le lecteur en arrière-plan, il faut `setPendingIntentBackgroundActivityStartMode` pour qu'il démarre avec le droit de Zenith ; le repli `getLaunchIntentForPackage` exige les `<queries>` du manifeste.
+- Ne pas revenir au geste « toucher la pochette pour inverser carte et Canvas » ni aux sons `MUSIC_UP` / `MUSIC_DOWN` : retirés à la demande de l'auteur.
+- **`MusicGate`** (dans `core/Music.kt`, testé) : remis à zéro à chaque conduite (`reset`) ; `shows(playing)` ne devient vrai qu'une fois une musique entendue, puis le reste (une musique mise en pause ensuite reste affichée). Utilisé par `NowPlaying` et `MusicCenter` (iOS).
+- **« Lance ta musique »** : pendant une conduite, si Zenith peut voir les lecteurs (Android : accès aux notifications ou compte Spotify ; iPhone : compte Spotify ou Apple Music autorisé) et que rien ne joue, une bande de même taille le dit. La toucher ouvre la dernière appli de musique écoutée (clé `last_player`), sinon la première installée de `PlayerChoice.TO_OPEN` (`PlayerChoice.toOpen`, testé). Elle laisse la place au lecteur en fondu dès qu'un titre arrive. Sans accès aux lecteurs : rien (Zenith ne peut pas savoir si la musique joue).
+- En paysage, le lecteur est rangé dans une tuile du dock (voir `docs/agents/interface.md`).
+
+### Gestes
+
+- Glisser vers la gauche = titre suivant, vers la droite = précédent.
+- Jamais par accident : glissement long (`SWIPE_THRESHOLD` 72 dp de bande, environ 120 dp de doigt, avec résistance), nettement horizontal (dérive verticale inférieure à la moitié du trajet) ; une vibration et « Suivant › / ‹ Précédent » signalent le seuil ; revenir avant de lâcher annule ; un second changement attend 1 s (`SWIPE_COOLDOWN_MS`).
+- Sons du glissement : `TICK` et `SWIPE` (`UiSound`).
+- Spotify par compte connecté sans Premium : aucune commande ne marche, donc boutons grisés et glissement coupé.
+
+### Vidéos YouTube (`VideoTitle`)
+
+- Pour une vidéo classique regardée sur YouTube (`com.google.android.youtube` ; YouTube Music est déjà propre) : « Artiste - Titre (Clip officiel) » par « ArtisteVEVO » s'affiche « Titre » par « Artiste » (balises entre parenthèses retirées, suffixes VEVO / Topic / Officiel des chaînes).
+- Miniature en 16:9 ; boutons « −10 » / « +10 » secondes à la place de précédent / suivant (`NowPlaying.seekBy`) ; le glissement change toujours de vidéo.
+- Pas de Canvas pour une vidéo YouTube (idée en attente : `docs/agents/a-faire.md`).
+
+## Quel lecteur suit la carte (`PlayerChoice`)
+
+- Toutes les sessions sont suivies, pas seulement celle affichée.
+- Ce qui joue gagne, une plateforme de musique d'abord (`PlayerChoice.MUSIC` : Spotify, Deezer, YouTube Music, Apple Music, Amazon, Tidal, SoundCloud, Qobuz…).
+- Rien ne joue : la dernière plateforme de musique plutôt qu'une vidéo en pause.
+- À rang égal, la carte garde celle affichée (pas de clignotement).
+- Une vidéo YouTube qui joue pendant que Spotify est en pause prend la carte ; Spotify revient quand elle s'arrête.
+
+## Pourquoi l'accès aux notifications (Android)
+
+- `MediaSessionManager.getActiveSessions` exige `MEDIA_CONTENT_CONTROL` (réservé au système) ou un `NotificationListenerService` activé. `MediaListener` est ce service, vide : il ne lit aucune notification.
+- Écartés : le `MediaBrowserService` des lecteurs (Spotify, YouTube Music et d'autres n'acceptent que des applis sur liste blanche) ; le SDK App Remote de Spotify (identifiant client, empreinte de l'APK, autorisation, AAR hors Maven, pour Spotify seul).
+- Android 13+, appli installée hors store : l'accès est un « paramètre restreint » ; le parcours en trois étapes (`media_step`) et la place de la musique dans les autorisations sont dans `docs/agents/conduite.md`.
+- L'accès n'est plus la seule voie : le compte Spotify le remplace (voir plus bas).
+
+## Spotify : identifiant du titre et cœur
+
+- L'appli Spotify met `spotify:track:<id>` dans `METADATA_KEY_MEDIA_ID` (parfois `METADATA_KEY_MEDIA_URI`). Seule la session de `com.spotify.music` donne un id (`SpotifyTrack.idFromSession`).
+- Les diffusions `com.spotify.music.metadatachanged` donnent aussi l'id, mais seulement si l'utilisateur active « Device Broadcast Status » : inutile.
+- **Cœur** (titres likés) : actions personnalisées de la session Spotify, `ADD_TO_COLLECTION` tant que le titre n'est pas liké, `REMOVE_FROM_COLLECTION` ensuite (Spotify propose l'inverse de l'état), envoyées par `sendCustomAction` : ni API Web ni compte. Affiché seulement si la carte fait au moins 340 dp de large. Sons `LIKE` / `UNLIKE`.
+
+## Canvas (`SpotifyCanvas.kt`, `CanvasVideo.kt`, `core/Canvas.kt`, `core/src/jvm/CanvasFinder.kt`)
+
+Réglage « Canvas Spotify », clé `spotify_canvas`, activé par défaut. Le Canvas tourne en boucle libre : pas de synchro avec la lecture (décision de l'auteur, impossible d'être exactement calé).
+
+- **Pas d'API officielle.** L'adresse de la vidéo est demandée à deux services gratuits et non officiels, sans compte ni clé, tenus par d'autres projets :
+  1. le magasin de Canvas de Spicy Lyrics : `regional.canvasstore.slnode.spicylyrics.org/provider/canvaslist/<id>` ;
+  2. seulement s'il échoue, le serveur d'AuraMusic : `canvas.auramusic.site/api/canvas?trackId=<id>` (plus lent, parfois 15 s sans réponse).
+- « Pas de Canvas » (environ un titre sur deux) est une vraie réponse, gardée un jour (`NONE_TTL_MS`) ; une vidéo trois jours (`VIDEO_TTL_MS`) ; si tout échoue, pause de 1 min qui double jusqu'à 30 min (`FIRST_PAUSE_MS`, `MAX_PAUSE_MS`).
+- User-Agent honnête (`Zenith (+https://github.com/LightZirconite/zenith)`).
+- **Pour tous les lecteurs** : hors Spotify et hors vidéo YouTube, `NowPlaying` remplit `canvasQuery` (titre, artiste, album, durée) et `CanvasFinder.search` demande à AuraMusic (`/api/canvas?song=&title=&artist=&album=&durationMs=`) le titre Spotify correspondant et son Canvas. La réponse est gardée sous la clé de recherche (casse et accents ignorés) et sous l'id Spotify. Couverture partielle (28/10/2026 : « Djadja » trouvé, « Jefe » et « Blinding Lights » non) : sans Canvas, la pochette floutée reste.
+- **Vidéo** : MP4 H.264 1080×1920 de 3 à 8 s, sans son, environ 3,6 Mo (16 Mo au plus acceptés). Téléchargée une fois dans `cache/canvas/<id>.mp4` (60 Mo en tout, les plus anciennes partent), puis jouée en local : une lecture en boucle depuis le réseau pourrait la retélécharger à chaque tour.
+- **Lecture** : `MediaPlayer` + `TextureView` (aucune dépendance), muet, en boucle, recadré au centre par matrice. Il ne joue que si la musique joue et que l'activité est démarrée (écran allumé, devant ou en petite fenêtre) ; il est libéré avec le composable. Toute erreur (lecteur, fichier, réseau) est silencieuse : la vidéo est oubliée et la pochette reste.
+- `AndroidView` n'appelle sa fabrique qu'une fois : `CanvasVideo` est sous `key(file)`, sinon l'ancienne `TextureView` resterait branchée sur un lecteur libéré.
+- Un seul lecteur vidéo à la fois : passer en petite fenêtre retire l'écran de conduite (lecteur libéré) avant de créer celui de la fenêtre.
+- Sans Canvas : la pochette floutée (copie de 24 px agrandie, plus `Modifier.blur` sur Android 12+). L'ambiance à l'écran (`MusicBackdrop`, masques, opacités, mode musique) est dans `docs/agents/interface.md`.
+- **Services morts ou payants** (testés le 28/10/2026), à ne pas rebrancher : Paxsenix demande une clé (401 `key_required`) ; plusieurs déploiements Vercel de `spotify-canvas-api` ont disparu (`DEPLOYMENT_NOT_FOUND`) ou répondent 500 ; l'API publique d'Odesli (song.link) répond 401 `PUBLIC_API_ACCESS_DEPRECATED` ; les autres projets exigent un cookie `sp_dc` d'un compte connecté : jamais dans Zenith.
+
+## Compte Spotify sur Android (`SpotifyAuth.kt`, `SpotifyPlayer.kt`)
+
+Portage de l'iPhone, pour ceux qui n'arrivent pas à débloquer l'accès aux notifications.
+
+- Une seule app Spotify, celle de l'auteur : `SPOTIFY_CLIENT_ID` (variable du dépôt) → `BuildConfig`. Vide (compilation d'un fork) : « Identifiant Spotify absent de cette version ». Limite de Spotify en mode développement : 5 comptes ajoutés par l'auteur, Premium exigé du propriétaire.
+- PKCE dans le navigateur, retour `zenith://spotify-callback` sur `MainActivity` (singleTask), état vérifié, jetons dans les préférences privées (`spotify`), rafraîchis une minute avant expiration.
+- Lu seulement pendant une conduite (`NowPlaying.start/stop`) : toutes les 3 s en lecture avec Zenith devant, 5 s derrière Waze, 10 s sans lecture ; 429 → `Retry-After`.
+- Il entre dans `NowPlaying` comme une session de plus de `com.spotify.music` (`PlayerChoice`, Canvas par id, cœur par `/v1/me/library`). Si la vraie session de Spotify existe (accès donné), elle gagne et l'API n'est pas lue : pas de double carte.
+- Sans Premium (403 `PREMIUM_REQUIRED`) : précédent / pause / suivant grisés, glissement coupé. Appris à la première commande, réappris à chaque conduite.
+- Réglages : ligne « Compte Spotify », « Se connecter à Spotify » / « Se déconnecter ». Le compte compte comme l'étape « Musique » des autorisations (voir `docs/agents/conduite.md`).
+
+## Spotify baissé sur un autre appareil (`core/SpotifyDuck.kt`, testé)
+
+Quand Spotify joue en Connect (autoradio, enceinte), la baisse du téléphone ne l'atteint pas. Avec le compte connecté, Zenith baisse cet appareil par la Web API aux mêmes moments que la musique du téléphone.
+
+- `GET /v1/me/player` puis `PUT /v1/me/player/volume?volume_percent=&device_id=`.
+- Seulement si l'appareil actif n'est pas un téléphone (type autre que `Smartphone`), accepte le volume, joue, et si le compte n'est pas connu comme non Premium. Un téléphone n'est jamais baissé à distance : iOS 16+ ne donne aux apps que « iPhone » comme nom, Spotify dit « iPhone de … », l'iPhone était pris pour un autre appareil et baissé deux fois.
+- Volume baissé au quart (`SHARE` 0,25), 10 % au moins (`FLOOR`) ; remis seulement s'il est encore à la valeur baissée (le conducteur ne l'a pas changé).
+- **Remontée en fondu** : paliers à 45 %, 75 %, 92 %, 100 % de l'écart (`SpotifyDuck.rampUp`), 120 ms entre deux requêtes (`RAMP_STEP_MS`). Si Zenith reparle pendant la remontée, elle s'arrête et l'appareil redescend au même niveau (le volume d'origine est gardé).
+- Jamais bloquant : le son part tout de suite, les requêtes suivent en fond.
+- Android : branché sur `AudioDucker` (à la prise du focus, rendu 0,9 s après le dernier son). iPhone : mêmes règles par `Bridge`, `SpotifyRemoteDuck` branché sur `AudioFocus` (voir `docs/agents/ios.md`).
+
+## Non vérifié sur un téléphone
+
+- Pause de la musique pendant les alertes, et sa reprise selon le lecteur (YouTube surtout).
+- Sons épinglés sur le Bluetooth : le double son (téléphone puis Bluetooth) a-t-il disparu ?
+- Spotify baissé sur l'autoradio ou une enceinte, et sa remontée en fondu (non vérifié en voiture).
+- Musique baissée pendant le décollage puis remontée au boum.
+- Niveau des sons de boutons et du décollage par rapport aux alertes, selon le volume.
+- Canvas sur Deezer, YouTube Music et Apple Music ; glissement et boutons ±10 s sur une vidéo YouTube.
+- Bande « Lance ta musique » et ouverture du bon lecteur.

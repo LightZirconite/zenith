@@ -13,7 +13,7 @@ Merci de vouloir améliorer Zenith. Une règle avant tout : **une seule Zenith, 
 - **Gratuit et ouvert pour toujours** : rien de payant, pas de pub, pas de suivi.
 - **Android et iPhone ensemble** : toute modification est faite sur les deux applis.
 
-Le détail (décisions prises, pièges, conventions) est dans [AGENTS.md](AGENTS.md). Si tu travailles avec un agent (Claude ou autre), il le lira.
+Les règles sont dans [AGENTS.md](AGENTS.md), le détail par sujet (décisions prises, pièges) dans [docs/agents/](docs/agents/). Si tu travailles avec un agent (Claude ou autre), il les lira, en commençant par [docs/agents/contribuer.md](docs/agents/contribuer.md).
 
 ## Comment contribuer
 
