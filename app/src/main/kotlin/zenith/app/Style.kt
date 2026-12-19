@@ -7,7 +7,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -183,7 +183,22 @@ fun LargeTitlePage(
                     },
                 )
             }
-            Column(Modifier.weight(1f).verticalScroll(scroll)) {
+            // The rows soften as they pass under the bar, as iOS's scroll edge does; at the top, nothing to soften.
+            Column(
+                Modifier.weight(1f)
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        val k = collapse(scroll)
+                        if (k > 0f) {
+                            drawRect(
+                                Brush.verticalGradient(0f to Color.Black.copy(alpha = 1f - k), 1f to Color.Black, endY = 28.dp.toPx()),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        }
+                    }
+                    .verticalScroll(scroll),
+            ) {
                 Spacer(Modifier.height(4.dp))
                 // The back button beside the large title ("‹ Réglages"), as the author asked.
                 Row(
@@ -381,12 +396,21 @@ fun Chevron(color: Color, modifier: Modifier = Modifier) {
 fun GlassSwitch(on: Boolean, interaction: MutableInteractionSource? = null) {
     val pressed = interaction?.collectIsPressedAsState()?.value == true
     val track by animateColorAsState(if (on) SwitchOn else zen.switchOff, tween(250), label = "track")
-    val width by animateDpAsState(if (pressed) 33.dp else 27.dp, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "knobWidth")
-    val x by animateDpAsState(if (on) 47.dp - width else 0.dp, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow), label = "knobX")
-    Box(Modifier.size(width = 51.dp, height = 31.dp).clip(RoundedCornerShape(50)).background(track).padding(2.dp)) {
+    // Held down, the knob swells past the track into a lens of glass; let go, it settles white again.
+    val lens by animateFloatAsState(if (pressed) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "lens")
+    val across by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow), label = "across")
+    val knobW = 37.dp + 12.dp * lens
+    val knobH = 24.dp + 10.dp * lens
+    // The knob's middle: 2 dp from the start of the 64 dp track, 23 dp of travel.
+    val middle = 20.5.dp + 23.dp * across
+    val pill = RoundedCornerShape(50)
+    Box(Modifier.size(width = 64.dp, height = 28.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.matchParentSize().clip(pill).background(track))
         Box(
-            Modifier.offset(x = x).size(width = width, height = 27.dp).shadow(3.dp, RoundedCornerShape(50))
-                .background(Color.White, RoundedCornerShape(50)),
+            Modifier.offset(x = middle - knobW / 2).size(width = knobW, height = knobH)
+                .shadow((3f * (1 - lens)).dp, pill)
+                .background(Color.White.copy(alpha = 1f - 0.7f * lens), pill)
+                .border(0.75.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.9f * lens), Color.White.copy(alpha = 0.15f * lens))), pill),
         )
     }
 }

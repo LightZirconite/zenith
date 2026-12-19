@@ -58,6 +58,7 @@ Zenith ne vient pas de l'App Store : il s'installe avec [SideStore](https://side
 | Démarrage à l'allumage (autoradio Android) | oui, sur un appareil sans téléphone | sans objet (iOS ne lance aucune app au démarrage) |
 | Samsung (blocage des mises à jour, mise en veille) | fenêtre et réglage qui y mènent | sans objet |
 | Batterie à l'écran pendant la conduite | pourcentage et petite pile | petite pile seule (iOS ne donne le niveau qu'à 5 % près) |
+| Verre liquide des boutons et des cartes | imité (Android ne sait pas flouter ce qui est derrière) | le verre d'iOS lui-même, interrupteurs d'iOS 27 |
 
 ## Zenith et Waze
 

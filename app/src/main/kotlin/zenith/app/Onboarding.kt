@@ -428,7 +428,7 @@ private fun GoButton(missing: Int, onClick: () -> Unit) {
                 glow = if (zen.dark) PressShade else PressLight,
                 onClick = onClick,
             )
-            .clip(RoundedCornerShape(18.dp)).background(zen.prominent).padding(vertical = 18.dp),
+            .glass(RoundedCornerShape(18.dp), zen.prominent).padding(vertical = 18.dp),
     ) {
         AnimatedContent(
             missing,
@@ -545,7 +545,7 @@ private fun InviteButton(label: String, fill: Color?, textColor: Color, sound: U
     Box(
         Modifier.fillMaxWidth().padding(top = 10.dp)
             .tap(shape = shape, sound = sound, lift = 1.04f, glow = if (fill == null) zen.press else if (fill == zen.prominent && !zen.dark) PressLight else PressShade, onClick = onClick)
-            .then(if (fill != null) Modifier.clip(shape).background(fill) else Modifier.glass(shape))
+            .glass(shape, fill)
             .padding(vertical = 15.dp),
         contentAlignment = Alignment.Center,
     ) {

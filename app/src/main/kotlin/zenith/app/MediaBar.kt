@@ -408,7 +408,7 @@ private fun PlayButton(playing: Boolean, enabled: Boolean, onClick: () -> Unit) 
                 onClick = onClick,
             )
             .graphicsLayer { alpha = if (enabled) 1f else 0.35f }
-            .clip(CircleShape).padding(3.dp).background(zen.prominent, CircleShape)
+            .clip(CircleShape).padding(3.dp).glass(CircleShape, zen.prominent)
             .semantics { contentDescription = if (playing) "Pause" else "Lecture" },
         contentAlignment = Alignment.Center,
     ) {
