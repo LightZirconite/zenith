@@ -129,7 +129,7 @@ struct WhatsNewWindow: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Zen.onProminent)
                     .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Zen.prominent))
+                    .glass(RoundedRectangle(cornerRadius: 18, style: .continuous), color: Zen.prominent)
                     .tap(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), sound: .close, glow: PressShade, action: onClose)
                     .padding(.top, 18)
             }

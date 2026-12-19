@@ -175,7 +175,7 @@ private struct SpotifyInvite: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(.black)
                         .frame(maxWidth: .infinity, minHeight: 46)
-                        .background(Capsule().fill(Color(.sRGB, red: 0x1E / 255, green: 0xD7 / 255, blue: 0x60 / 255, opacity: 1)))
+                        .glass(Capsule(), color: Color(.sRGB, red: 0x1E / 255, green: 0xD7 / 255, blue: 0x60 / 255, opacity: 1))
                         .tap(shape: Capsule(), sound: .open, glow: PressShade, action: onConnect)
                 }
             }
@@ -225,7 +225,7 @@ private struct AutoStartInviteWindow: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.black)
                     .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(.sRGB, red: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, opacity: 1)))
+                    .glass(RoundedRectangle(cornerRadius: 18, style: .continuous), color: Color(.sRGB, red: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, opacity: 1))
                     .tap(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), sound: .success, glow: PressShade) { onAnswer(true) }
                     .padding(.top, 18)
                 Text("Laisser désactivé")

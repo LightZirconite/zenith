@@ -916,12 +916,16 @@ private struct SettingsToggleRow: View {
     }
 }
 
-/** The switch of a row, its knob stretching while the finger is on the row. */
+/** The switch of a row: iOS's own, its glass knob and all; the whole row toggles it. */
 private struct PressedSwitch: View {
     let on: Bool
-    @Environment(\.tapPressed) private var pressed
 
-    var body: some View { GlassSwitch(on: on, pressed: pressed) }
+    var body: some View {
+        Toggle("", isOn: .constant(on))
+            .labelsHidden()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
 }
 
 /** A row that only says something; [done] puts a green check at its right. */

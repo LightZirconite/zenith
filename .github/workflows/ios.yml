@@ -37,7 +37,8 @@ concurrency:
 
 jobs:
   ios:
-    runs-on: macos-26
+    # Xcode 27: the app is built with the iOS 27 SDK, so iOS draws its own controls the iOS 27 way.
+    runs-on: xcode-27
     timeout-minutes: 60
     env:
       BUILD: ${{ github.run_number }}

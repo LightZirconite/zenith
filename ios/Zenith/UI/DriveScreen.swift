@@ -475,7 +475,8 @@ struct DriveScreen: View {
             insertion: Moves.fade(Moves.tween(400, delay: 300)).combined(with: Moves.zoom(0.6, Moves.spring(0.6, 400))),
             removal: Moves.fade(Moves.tween(200)).combined(with: Moves.zoom(0.8, Moves.tween(250)))
         )
-        return VStack(spacing: 0) {
+        // One Liquid Glass for the dock, as CarPlay's: the tiles flow out of each other as they pop in.
+        return GlassEffectContainer(spacing: 4) { VStack(spacing: 0) {
             // In the status bar's room, folded away while driving: the time, the battery under it.
             ZStack {
                 if driving { ClockLabel().transition(.opacity) }
@@ -514,7 +515,7 @@ struct DriveScreen: View {
             Spacer(minLength: 0)
             StartStop(running: running, compact: running && flight.cruising, height: running ? 52 : 58, fontSize: 15)
                 .frame(width: Self.dockWidth - 16)
-        }
+        } }
     }
 
     /** What changes the layout: those changes glide instead of jumping. */
@@ -644,13 +645,16 @@ struct DriveScreen: View {
     @ViewBuilder
     private var buttons: some View {
         let running = model.running
-        HStack(spacing: 10) {
-            if shortcutsShown, let first = navApps.first {
-                NavAppButton(app: first).transition(Self.appFold)
-            }
-            StartStop(running: running, compact: running && flight.cruising)
-            if shortcutsShown, navApps.count > 1 {
-                NavAppButton(app: navApps[1]).transition(Self.appFold)
+        // One Liquid Glass for the row: the buttons flow into each other as the apps fold away.
+        GlassEffectContainer(spacing: 4) {
+            HStack(spacing: 10) {
+                if shortcutsShown, let first = navApps.first {
+                    NavAppButton(app: first).transition(Self.appFold)
+                }
+                StartStop(running: running, compact: running && flight.cruising)
+                if shortcutsShown, navApps.count > 1 {
+                    NavAppButton(app: navApps[1]).transition(Self.appFold)
+                }
             }
         }
     }

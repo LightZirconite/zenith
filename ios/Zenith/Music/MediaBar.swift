@@ -327,8 +327,8 @@ private struct MediaPlayButton: View {
     let enabled: Bool
 
     var body: some View {
-        Circle()
-            .fill(Zen.prominent)
+        Color.clear
+            .glass(Circle(), color: Zen.prominent)
             .padding(3)
             .overlay {
                 Image(systemName: playing ? "pause.fill" : "play.fill")

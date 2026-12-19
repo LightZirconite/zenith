@@ -253,8 +253,7 @@ private struct OnboardingGoButton: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 18)
-        .background(Zen.prominent)
-        .clipShape(shape)
+        .glass(shape, color: Zen.prominent)
         .animation(.spring(response: 0.31, dampingFraction: 0.75), value: missing)
         .background {
             if ready {
@@ -349,7 +348,7 @@ private struct OnboardingStepCard: View {
                         .fixedSize()
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(Capsule().fill(OnboardingPalette.accent))
+                        .glass(Capsule(), color: OnboardingPalette.accent)
                         .transition(.asymmetric(
                             insertion: .scale(scale: 0.3).combined(with: .opacity),
                             removal: .scale(scale: 0.6).combined(with: .opacity)

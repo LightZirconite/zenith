@@ -69,16 +69,14 @@ enum Zen {
     static let dim = dynamic(dark: rgb(0x8E8E93), light: rgb(0x8A8A8E))
     /** The page behind everything. */
     static let background = dynamic(dark: .black, light: rgb(0xF2F2F7))
-    /** Translucent glass of the drive screen: chips, cards, buttons. */
-    static let glass = dynamic(dark: rgb(0x1F1F24, 0xA6 / 255), light: rgb(0xFFFFFF, 0xC7 / 255))
-    /** A grouped list's block, as in iOS Settings. */
-    static let group = dynamic(dark: rgb(0x1C1C1F, 0.8), light: .white)
+    /** The tint of the Liquid Glass of the drive screen (chips, cards, buttons): light, words stay readable over the map. */
+    static let glass = dynamic(dark: rgb(0x000000, 0.3), light: rgb(0xFFFFFF, 0.35))
+    /** The tint of a grouped list's block of glass, as in iOS Settings. */
+    static let group = dynamic(dark: rgb(0x1C1C1F, 0.5), light: rgb(0xFFFFFF, 0.7))
     /** The hairline between two rows of a group. */
     static let hairline = dynamic(dark: UIColor.white.withAlphaComponent(0.1), light: rgb(0x3C3C43, 0.29))
     /** The soft shadow that keeps a word readable over the map. */
     static let halo = dynamic(dark: .black, light: .white)
-    /** A switch turned off. */
-    static let switchOff = dynamic(dark: rgb(0x39393D), light: rgb(0xE9E9EA))
     /** Links and actions. */
     static let accent = dynamic(dark: rgb(0x0A84FF), light: rgb(0x007AFF))
     /** The one big button (Start, "C'est parti"): white by night, black by day, and its word. */

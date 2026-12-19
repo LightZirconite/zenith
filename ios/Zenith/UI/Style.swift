@@ -24,55 +24,21 @@ func blendStops(_ from: [FadeStop], _ to: [FadeStop], _ k: Double) -> [FadeStop]
     zip(from, to).map { a, b in (a.at + (b.at - a.at) * CGFloat(k), a.opacity + (b.opacity - a.opacity) * k) }
 }
 
-/**
- * The rim of a glass surface, as liquid glass catches the light: bright on the upper left edge,
- * almost gone along the middle, a softer glint on the lower right.
- */
-private let GlassRim = LinearGradient(
-    stops: [
-        .init(color: .white.opacity(0.3), location: 0),
-        .init(color: .white.opacity(0.07), location: 0.35),
-        .init(color: .white.opacity(0.05), location: 0.7),
-        .init(color: .white.opacity(0.16), location: 1),
-    ],
-    startPoint: .topLeading,
-    endPoint: .bottomTrailing
-)
-
-/** Light catching the top of a glass surface. */
-private let GlassSheen = LinearGradient(
-    stops: [.init(color: .white.opacity(0.09), location: 0), .init(color: .clear, location: 0.5)],
-    startPoint: .top,
-    endPoint: .bottom
-)
-
-private let SwitchOn = Color(.sRGB, red: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, opacity: 1)
-private let SwitchOff = Zen.switchOff
-
 extension EnvironmentValues {
-    /** Inside a [tap] surface: the finger is on it (a switch inside stretches its knob). */
-    @Entry var tapPressed: Bool = false
+    /** Inside a [tap]: the glass beneath answers the finger itself (iOS's interactive Liquid Glass). */
+    @Entry var glassTouch: Bool = false
 }
 
 extension View {
     /**
-     * A glass surface of [shape]: iOS's Liquid Glass beneath (the backdrop bends and softens), the
-     * translucent dark fill of the drive screen lit from above, a rim catching the light. Clipped
-     * to [shape]; a [sheen] after it stays inside.
+     * A surface of iOS's own Liquid Glass in [shape], as the system's bars and buttons: the backdrop
+     * bends and blurs through it, its edges catch the light. [color] tints it: the drive screen's
+     * light tint by default (enough for words over the map and the Canvas), a group's, or the
+     * prominent button's; clear, the bare glass. Inside a [tap], the glass answers the finger (it
+     * swells and lights up from the touch). Content clipped to [shape]; a [sheen] after it stays inside.
      */
     func glass<S: Shape>(_ shape: S, color: Color = Glass) -> some View {
-        background {
-            ZStack {
-                shape.fill(color)
-                shape.fill(GlassSheen)
-            }
-        }
-        // Half the stroke is clipped away: a 0.75 pt rim inside the edge.
-        .overlay { shape.stroke(GlassRim, lineWidth: 1.5) }
-        .clipShape(shape)
-        // On an empty view, outside the clip: the glass bends what lies behind without touching the content.
-        .background { Color.clear.glassEffect(.regular, in: shape) }
-        .preference(key: GlassShapeKey.self, value: AnyShape(shape))
+        modifier(GlassSurface(shape: shape, tint: color))
     }
 
     /** A band of light crossing the surface once as it appears, like glass catching the sun. After [glass]. */
@@ -121,6 +87,31 @@ extension View {
 /** A fade's stops as a mask's: opacity is all that counts. */
 private func gradientStops(_ stops: [FadeStop]) -> [Gradient.Stop] {
     stops.map { Gradient.Stop(color: .black.opacity(min(max($0.opacity, 0), 1)), location: $0.at) }
+}
+
+/** The Liquid Glass of [glass]: tinted, interactive inside a [tap]. */
+private struct GlassSurface<S: Shape>: ViewModifier {
+    let shape: S
+    let tint: Color
+    @Environment(\.glassTouch) private var touch
+
+    func body(content: Content) -> some View {
+        let tinted: SwiftUI.Glass = tint == .clear ? .regular : .regular.tint(tint)
+        content
+            .clipShape(shape)
+            .glassEffect(touch ? tinted.interactive() : tinted, in: shape)
+            .preference(key: GlassShapeKey.self, value: AnyShape(shape))
+            .preference(key: GlassBeneathKey.self, value: true)
+    }
+}
+
+/** A [glass] lies beneath: its own touch light takes the place of the [tap]'s. */
+private struct GlassBeneathKey: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
 }
 
 /** The shape of the glass beneath, so the light crossing it ([sheen]) stays inside. */
@@ -294,12 +285,13 @@ private struct LiquidPressSurface<S: Shape>: View {
 
     @State private var swell: CGFloat = 1
     @State private var light: Double = 0
+    @State private var onGlass = false
     @State private var downAt = Date.distantPast
 
     var body: some View {
         label
             .foregroundStyle(Zen.text)
-            .environment(\.tapPressed, pressed)
+            .environment(\.glassTouch, true)
             .contentShape(shape)
             .overlay {
                 GeometryReader { geo in
@@ -310,9 +302,11 @@ private struct LiquidPressSurface<S: Shape>: View {
                         .animation(.easeOut(duration: 0.18), value: point)
                 }
                 .clipShape(shape)
-                .opacity(light)
+                // On Liquid Glass, iOS lights the glass from the touch itself.
+                .opacity(onGlass ? 0 : light)
                 .allowsHitTesting(false)
             }
+            .onPreferenceChange(GlassBeneathKey.self) { beneath in onGlass = beneath }
             .scaleEffect(swell)
             .onChange(of: pressed) { _, down in
                 if down { pressDown() } else { letGo() }
@@ -374,23 +368,6 @@ struct LargeTitlePage<Leading: View, Bottom: View, Content: View>: View {
                 .ignoresSafeArea()
             // Tablet or car screen: a readable column in the middle rather than rows across the whole width.
             VStack(spacing: 0) {
-                ZStack {
-                    Text(title)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(Zen.text)
-                        .lineLimit(1)
-                        .opacity(Double(collapse))
-                        .offset(y: (1 - collapse) * 10)
-                    // Once the large title has gone into the bar, the back button follows it there.
-                    HStack(spacing: 0) {
-                        if collapse > 0.5 { leading().transition(.opacity) }
-                        Spacer(minLength: 0)
-                    }
-                    .animation(.easeOut(duration: 0.2), value: collapse > 0.5)
-                }
-                .frame(height: 44)
-                .padding(.horizontal, 20)
-
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         // The back button beside the large title ("‹ Réglages"), as the author asked.
@@ -415,6 +392,26 @@ struct LargeTitlePage<Leading: View, Bottom: View, Content: View>: View {
                     min(max((geometry.contentOffset.y + geometry.contentInsets.top) / 56, 0), 1)
                 } action: { _, k in
                     collapse = k
+                }
+                // The bar over the page, iOS's way: the rows scroll under it and soften at its edge.
+                .scrollEdgeEffectStyle(.soft, for: .top)
+                .safeAreaBar(edge: .top) {
+                    ZStack {
+                        Text(title)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Zen.text)
+                            .lineLimit(1)
+                            .opacity(Double(collapse))
+                            .offset(y: (1 - collapse) * 10)
+                        // Once the large title has gone into the bar, the back button follows it there.
+                        HStack(spacing: 0) {
+                            if collapse > 0.5 { leading().transition(.opacity) }
+                            Spacer(minLength: 0)
+                        }
+                        .animation(.easeOut(duration: 0.2), value: collapse > 0.5)
+                    }
+                    .frame(height: 44)
+                    .padding(.horizontal, 20)
                 }
 
                 bottom()
@@ -494,33 +491,5 @@ private struct ChevronPath: Shape {
         path.addLine(to: CGPoint(x: rect.minX + w / 2, y: rect.midY))
         path.addLine(to: CGPoint(x: rect.maxX - w / 2, y: rect.maxY - w / 2))
         return path
-    }
-}
-
-/**
- * The iOS switch, 51 × 31: the knob springs across and the track turns green; held down
- * ([pressed]), the knob stretches toward where it will go.
- */
-struct GlassSwitch: View {
-    let on: Bool
-    var pressed: Bool = false
-
-    var body: some View {
-        let knob: CGFloat = pressed ? 33 : 27
-        Capsule()
-            .fill(on ? SwitchOn : SwitchOff)
-            .animation(.easeInOut(duration: 0.25), value: on)
-            .frame(width: 51, height: 31)
-            .overlay(alignment: .leading) {
-                Capsule()
-                    .fill(.white)
-                    .frame(width: knob, height: 27)
-                    .shadow(color: .black.opacity(0.28), radius: 3, y: 1.5)
-                    .offset(x: 2 + (on ? 47 - knob : 0))
-                    // Across on its own spring; the stretch quicker. The switch's own wins when both change.
-                    .animation(.spring(response: 0.31, dampingFraction: 0.62), value: on)
-                    .animation(.spring(response: 0.16, dampingFraction: 0.7), value: pressed)
-            }
-            .accessibilityHidden(true)
     }
 }
