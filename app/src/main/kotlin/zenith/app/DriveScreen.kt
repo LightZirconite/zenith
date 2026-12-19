@@ -232,11 +232,14 @@ private val MapInMusicMode = listOf(0f to 1f, 0.15f to 1f, 0.25f to 0.6f, 0.33f 
 /**
  * Landscape (the phone across, in a holder): everything to touch stands in a rail on the left,
  * nearest the driver's hand, one under the other from the top; the speed in the middle; the map
- * on the right. The rail takes this share of the width, within [RAIL_MIN] and [RAIL_MAX].
+ * on the right. The rail is narrow (the driver's thumb, not half the screen): this share of the
+ * width for its content, within [RAIL_MIN] and [RAIL_MAX], wide enough for the music card's three
+ * buttons; [RAIL_PAD] around it.
  */
-private const val RAIL_SHARE = 0.3f
-private const val RAIL_MIN = 232f
-private const val RAIL_MAX = 320f
+private const val RAIL_SHARE = 0.2f
+private const val RAIL_MIN = 176f
+private const val RAIL_MAX = 220f
+private const val RAIL_PAD = 20f
 
 /** Landscape while driving: the share of the room right of the rail where the map shows whole. */
 private const val LAND_MAP_SHARE = 0.58f
@@ -444,14 +447,14 @@ fun DriveScreen(
     // middle, the map on the right.
     val screen = LocalConfiguration.current
     val landscape = screen.screenWidthDp > screen.screenHeightDp
-    val railWidth = (screen.screenWidthDp * RAIL_SHARE).coerceIn(RAIL_MIN, RAIL_MAX)
-    // A phone across: little height, so smaller buttons and a one-line music card in the rail.
+    val railWidth = (screen.screenWidthDp * RAIL_SHARE).coerceIn(RAIL_MIN, RAIL_MAX) + RAIL_PAD
+    // A phone across: little height, so smaller buttons in the rail.
     val shortLand = screen.screenHeightDp < 480
     // The car in the middle of the map's visible part, right of the speed.
     val mapStartDp = railWidth + (screen.screenWidthDp - railWidth) * (1f - LAND_MAP_SHARE)
     val landCarX = ((mapStartDp + screen.screenWidthDp) / 2f / screen.screenWidthDp - (1f - LAND_MAP_WIDTH)) / LAND_MAP_WIDTH
     // The whole drive takes the whole screen: the phone's status bar folds away, Zenith shows the
-    // time and the battery itself in its place, at the top left ([TopStrip]).
+    // time itself in its place at the top left ([TopStrip]), the battery at the top right ([BatteryCorner]).
     var islandUp by remember { mutableStateOf(false) }
     ImmersiveBars(hidden = running || homeBound)
     val palette = zen
@@ -714,14 +717,13 @@ fun DriveScreen(
                 Crossfade(media == null, animationSpec = tween(350), label = "musicPrompt") { none ->
                     val playing = media
                     if (none || playing == null) {
-                        MusicPrompt(compact = landscape, onOpen = onMusicLaunch)
+                        MusicPrompt(compact = landscape, stacked = landscape, onOpen = onMusicLaunch)
                     } else {
                         MediaBar(
                             playing,
                             compact = landscape,
-                            // In the rail of a tall screen (tablet, car screen): the controls under
-                            // the title, the whole card in the rail's width.
-                            stacked = landscape && !shortLand,
+                            // In the landscape rail: the controls under the title, the card the rail's width.
+                            stacked = landscape,
                             onOpen = onMediaOpen,
                             onLike = onMediaLike,
                             onPrevious = onMediaPrevious,
@@ -811,6 +813,14 @@ fun DriveScreen(
                 TopStrip(visible = running && landed, height = statusTop)
                 StatusChips(running && landed, gps, data, demo, snapshot, Modifier.padding(top = 10.dp))
             }
+            BatteryCorner(
+                visible = running && landed,
+                height = statusTop,
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                    .padding(end = 20.dp)
+                    .alpha(cornerAlpha),
+            )
         } else {
             // Landscape (phone in a holder across, tablet, car screen): every control in a rail on the
             // left, within reach, one under the other from the top: Start or Stop, the two apps, the
@@ -873,6 +883,15 @@ fun DriveScreen(
                 // The map's own part of the screen, on the right.
                 Spacer(Modifier.width(mapRoom))
             }
+            // The battery at the top right, over the map, level with the time in the rail.
+            BatteryCorner(
+                visible = running && landed,
+                height = statusTop,
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
+                    .padding(end = 16.dp)
+                    .alpha(if (islandUp) 0f else 1f),
+            )
         }
         // Radars, sections and passes: the island out of the camera, over everything.
         if (running && landed) AlertIsland(snapshot, passedAtMs, passFlash, landscape, Modifier.fillMaxSize(), onShown = { islandUp = it })
@@ -1324,17 +1343,25 @@ private fun StartStop(
 }
 
 /**
- * In the status bar's room, folded away while driving: the time and, on a phone, its battery,
- * at the top left, iOS-like. Nothing at home or in flight (the phone's own bar is there, or nothing).
+ * In the status bar's room, folded away while driving: the time at the top left, iOS-like (the
+ * battery is at the top right, [BatteryCorner]). Nothing at home or in flight (the phone's own bar
+ * is there, or nothing).
  */
 @Composable
 private fun TopStrip(visible: Boolean, height: Dp) {
     Box(Modifier.height(height), contentAlignment = Alignment.CenterStart) {
         AnimatedVisibility(visible = visible, enter = fadeIn(tween(500, delayMillis = 300)), exit = fadeOut(tween(200))) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Clock()
-                BatteryLevel(Modifier.padding(start = 10.dp))
-            }
+            Clock()
+        }
+    }
+}
+
+/** The top right corner, as on the phone's own bar: the battery, level with the time on the left. */
+@Composable
+private fun BatteryCorner(visible: Boolean, height: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.height(height), contentAlignment = Alignment.CenterEnd) {
+        AnimatedVisibility(visible = visible, enter = fadeIn(tween(500, delayMillis = 300)), exit = fadeOut(tween(200))) {
+            BatteryLevel()
         }
     }
 }

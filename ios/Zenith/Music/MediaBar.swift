@@ -52,7 +52,7 @@ struct MediaBar: View {
     let media: MediaInfo
     /** Lower, a smaller cover: the phone across, the speed first. */
     var compact = false
-    /** In the landscape rail of a tall screen: the buttons under the title, the card the rail's width. */
+    /** In the landscape rail: the buttons under the title, the card the rail's width (the heart only if wide enough). */
     var stacked = false
 
     @State private var swipe: CGFloat = 0
@@ -114,7 +114,8 @@ struct MediaBar: View {
             VStack(spacing: 4) {
                 words.padding(.horizontal, 12).padding(.top, 10)
                 HStack(spacing: 0) {
-                    if let liked = media.liked { MediaHeartButton(liked: liked) }
+                    // A narrow rail keeps room for the three buttons only.
+                    if let liked = media.liked, width >= 200 { MediaHeartButton(liked: liked) }
                     Spacer(minLength: 0)
                     controls
                     Spacer(minLength: 0)
@@ -241,34 +242,48 @@ struct MediaBar: View {
  */
 struct MusicPrompt: View {
     var compact = false
+    /** In the landscape rail: the note above the words, the same height as the stacked player. */
+    var stacked = false
 
     var body: some View {
-        let cover: CGFloat = compact ? 40 : 52
-        HStack(spacing: compact ? 10 : 12) {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(MusicLook.coverWell)
-                .frame(width: cover, height: cover)
-                .overlay {
-                    Image(systemName: "music.note")
-                        .font(.system(size: cover * 0.42, weight: .semibold))
-                        .foregroundStyle(Zen.text.opacity(0.85))
-                }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Lance ta musique")
-                    .font(.system(size: compact ? 15 : 16, weight: .semibold))
-                    .foregroundStyle(Zen.text)
-                    .lineLimit(1)
-                Text("Spotify ou Apple Music · touche pour ouvrir")
-                    .font(.system(size: compact ? 12 : 13))
-                    .foregroundStyle(MusicLook.dim)
-                    .lineLimit(1)
+        let cover: CGFloat = stacked ? 34 : compact ? 40 : 52
+        let note = RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(MusicLook.coverWell)
+            .frame(width: cover, height: cover)
+            .overlay {
+                Image(systemName: "music.note")
+                    .font(.system(size: cover * 0.42, weight: .semibold))
+                    .foregroundStyle(Zen.text.opacity(0.85))
             }
-            .shadow(color: Zen.halo.opacity(0.8), radius: 6)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        let words = VStack(alignment: .leading, spacing: 2) {
+            Text("Lance ta musique")
+                .font(.system(size: compact || stacked ? 15 : 16, weight: .semibold))
+                .foregroundStyle(Zen.text)
+                .lineLimit(1)
+            Text("Spotify ou Apple Music · touche pour ouvrir")
+                .font(.system(size: compact || stacked ? 12 : 13))
+                .foregroundStyle(MusicLook.dim)
+                .lineLimit(stacked ? 2 : 1)
+        }
+        .shadow(color: Zen.halo.opacity(0.8), radius: 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        Group {
+            if stacked {
+                VStack(alignment: .leading, spacing: 8) {
+                    note
+                    words
+                }
+                .padding(.vertical, 12)
+            } else {
+                HStack(spacing: compact ? 10 : 12) {
+                    note
+                    words
+                }
+            }
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
-        .frame(height: compact ? 58 : 72)
+        .frame(height: stacked ? 112 : compact ? 58 : 72)
         .glass(MusicLook.shape)
         .clipShape(MusicLook.shape)
         .contentShape(MusicLook.shape)

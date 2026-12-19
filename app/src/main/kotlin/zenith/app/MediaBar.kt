@@ -180,7 +180,7 @@ fun MediaBar(
     media: MediaInfo,
     /** Lower, a smaller cover: the phone across, the speed first. */
     compact: Boolean = false,
-    /** A narrow column (the rail on the left, the phone across): the cover and title, the buttons under them. */
+    /** A narrow column (the rail on the left, the phone across): the cover and title, the buttons under them (the heart only if wide enough). */
     stacked: Boolean = false,
     /** A tap off the buttons: the player itself. */
     onOpen: () -> Unit = {},
@@ -286,7 +286,8 @@ fun MediaBar(
         }
         val controls: @Composable () -> Unit = {
             val like = media.like
-            if (like != null && (roomForLike || stacked)) HeartButton(like.liked, onLike)
+            // A narrow rail keeps room for the three buttons only.
+            if (like != null && (roomForLike || (stacked && maxWidth >= 200.dp))) HeartButton(like.liked, onLike)
             val control = media.canControl
             if (media.video) SeekButton("−10", "Reculer de 10 secondes") { onSeek(-10_000) } else GlyphButton(Glyph.PREVIOUS, "Précédent", control, onPrevious)
             PlayButton(media.playing, control, onPlayPause)
@@ -326,31 +327,44 @@ fun MediaBar(
  * music, and a tap opens the music app ([NowPlaying.openMusicApp]). Same strip as [MediaBar].
  */
 @Composable
-fun MusicPrompt(compact: Boolean = false, onOpen: () -> Unit) {
+fun MusicPrompt(compact: Boolean = false, stacked: Boolean = false, onOpen: () -> Unit) {
     val halo = TextStyle(shadow = Shadow(zen.halo.copy(alpha = 0.8f), blurRadius = 12f))
-    Row(
-        Modifier.fillMaxWidth().padding(bottom = 10.dp).height(if (compact) 58.dp else 72.dp)
-            .tap(shape = RoundedCornerShape(20.dp), sound = UiSound.Kind.OPEN, lift = 0.98f, onClick = onOpen)
-            .semantics { contentDescription = "Ouvrir l'appli de musique" }
-            .glass(RoundedCornerShape(20.dp))
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val art = if (compact) 40.dp else 52.dp
+    val small = compact || stacked
+    val art = if (stacked) 34.dp else if (compact) 40.dp else 52.dp
+    val note: @Composable () -> Unit = {
         Box(Modifier.size(art).clip(RoundedCornerShape(10.dp)).background(if (zen.dark) Color(0xFF2C2C30) else Color(0xFFE5E5EA)), contentAlignment = Alignment.Center) {
             Icon(Glyphs.music, contentDescription = null, tint = zen.text.copy(alpha = 0.85f), modifier = Modifier.size(art * 0.46f))
         }
-        Spacer(Modifier.width(if (compact) 10.dp else 12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Lance ta musique", color = zen.text, fontSize = if (compact) 15.sp else 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, style = halo)
+    }
+    val words: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier) {
+            Text("Lance ta musique", color = zen.text, fontSize = if (small) 15.sp else 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, style = halo)
             Text(
                 "Spotify, Deezer, YouTube Music… touche pour ouvrir",
                 color = zen.secondary,
-                fontSize = if (compact) 12.sp else 13.sp,
-                maxLines = 1,
+                fontSize = if (small) 12.sp else 13.sp,
+                // In the narrow landscape rail, on two lines under the note.
+                maxLines = if (stacked) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
                 style = halo,
             )
+        }
+    }
+    val strip = Modifier.fillMaxWidth().padding(bottom = 10.dp).height(if (stacked) 112.dp else if (compact) 58.dp else 72.dp)
+        .tap(shape = RoundedCornerShape(20.dp), sound = UiSound.Kind.OPEN, lift = 0.98f, onClick = onOpen)
+        .semantics { contentDescription = "Ouvrir l'appli de musique" }
+        .glass(RoundedCornerShape(20.dp))
+        .padding(horizontal = 12.dp)
+    if (stacked) {
+        Column(strip.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            note()
+            words(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(strip, verticalAlignment = Alignment.CenterVertically) {
+            note()
+            Spacer(Modifier.width(if (compact) 10.dp else 12.dp))
+            words(Modifier.weight(1f))
         }
     }
 }

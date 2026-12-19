@@ -159,18 +159,22 @@ struct DriveScreen: View {
                     column(width: geo.size.width)
                     corner(safeTop: safe.top)
                 }
+                batteryCorner(height: landscape ? 28 : max(safe.top, 24), landscape: landscape)
                 island(safeTop: safe.top, landscape: landscape)
             }
         }
         .background(Zen.background.ignoresSafeArea())
         // The whole drive takes the whole screen: the status bar folds away from Start to home, and
-        // Zenith shows the time and the battery itself at the top left ([TopStrip]).
+        // Zenith shows the time itself at the top left ([TopStrip]), the battery at the top right.
         .immersiveBars(hidden: model.running || homeBound)
     }
 
-    /** Landscape: the rail of controls on the left, as wide as the screen allows within bounds. */
+    /**
+     * Landscape: the rail of controls on the left, narrow (the driver's thumb, not half the screen):
+     * a fifth of the width, wide enough for the music card's three buttons.
+     */
     private func railWidth(_ size: CGSize) -> CGFloat {
-        min(max(size.width * 0.3, 232), 320)
+        min(max(size.width * 0.2, 176), 220)
     }
 
     /** Landscape: the map's own part on the right while driving, beside the speed. */
@@ -330,7 +334,29 @@ struct DriveScreen: View {
     }
 
     /**
-     * Upright, the top left corner: the time and the battery in the status bar's room (folded away
+     * The top right corner, as on the phone's own bar: the battery, in the status bar's room while
+     * driving (upright, right of the camera), at the top right of the map across. It steps aside
+     * while the alert island is out.
+     */
+    private func batteryCorner(height: CGFloat, landscape: Bool) -> some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            if model.running && flight.landed {
+                BatteryLabel().transition(.opacity)
+            }
+        }
+        .frame(height: height)
+        .padding(.trailing, landscape ? 16 : 22)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea(edges: landscape ? [] : .top)
+        .opacity(islandUp ? 0 : 1)
+        .animation(Moves.tween(250), value: islandUp)
+        .animation(Moves.tween(500, delay: model.running ? 300 : 0), value: model.running && flight.landed)
+        .allowsHitTesting(false)
+    }
+
+    /**
+     * Upright, the top left corner: the time in the status bar's room (folded away
      * while driving), the chips under them, flush with the edge. They step aside while the alert
      * island is out over them.
      */
@@ -357,7 +383,7 @@ struct DriveScreen: View {
     private func landscapeColumns(size: CGSize) -> some View {
         let f = flight
         let running = model.running
-        // A phone across: little height, so smaller buttons and a one-line music card.
+        // A phone across: little height, so smaller buttons.
         let short = size.height < 480
         let button: CGFloat = short ? 46 : 54
         let rail = railWidth(size)
@@ -377,7 +403,7 @@ struct DriveScreen: View {
                     }
                 }
                 Color.clear.frame(height: 10)
-                musicCard(compact: true, stacked: !short)
+                musicCard(compact: true, stacked: true)
                 Spacer(minLength: 0)
                 StatusChips(running: running && f.landed, gps: model.gps, data: model.data, demo: model.demo, snapshot: model.snapshot)
                 tripCard
@@ -529,7 +555,7 @@ struct DriveScreen: View {
                 if let media = music.media {
                     MediaBar(media: media, compact: compact, stacked: stacked).transition(.opacity)
                 } else {
-                    MusicPrompt(compact: compact).transition(.opacity)
+                    MusicPrompt(compact: compact, stacked: stacked).transition(.opacity)
                 }
             }
             .animation(.easeInOut(duration: 0.35), value: music.media == nil)
@@ -1618,18 +1644,15 @@ extension DriveScreen {
 // MARK: - Drive
 
 /**
- * In the status bar's room, folded away while driving: the time and the battery, at the top left,
- * iOS-like. Nothing at home or in flight (the phone's own bar is there, or nothing).
+ * In the status bar's room, folded away while driving: the time, at the top left, iOS-like (the
+ * battery is in the top right corner). Nothing at home or in flight (the phone's own bar is there, or nothing).
  */
 private struct TopStrip: View {
     let visible: Bool
 
     var body: some View {
-        HStack(spacing: 10) {
-            if visible {
-                ClockLabel()
-                BatteryLabel()
-            }
+        HStack(spacing: 0) {
+            if visible { ClockLabel() }
         }
         .frame(maxHeight: .infinity, alignment: .center)
         .transition(.opacity)
