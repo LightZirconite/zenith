@@ -22,6 +22,13 @@ only against it (direction=forward/backward on the node). Signs beside the road 
 nodes) are not used: which road and which way they face is unknown. Each danger is written once
 per road a driver can come from (see SegmentBuilder.hazard_rows): the app announces every row.
 
+For the driving-test practice, each tile also has a "junctions" list: what a driver arriving at a
+junction by a road meets there, as [segment id, kind, end]: end 1 at the segment's last point for a
+driver travelling along it, 2 at its first point for one travelling against it. Kinds: 0 stop, 1
+give way, 2 traffic lights, 3 roundabout entry, 4 priority to the right, 5 junction with nothing
+mapped (see junction_kind). Controls are the stop, give-way and traffic-signal nodes of that road
+within CONTROL_M before the junction, or on the junction itself.
+
 Where such a road carries a town sign on one of its nodes (traffic_sign=city_limit, FR:EB10,
 FR:EB20), a change between built-up and not found within SIGN_SNAP_M of it is moved onto the
 sign: the 50 then starts and ends where the real sign stands, not on the ~110 m grid.
@@ -81,6 +88,30 @@ CURVE_SIGN = re.compile(r"(^|[;,\s])FR:A1[a-d]\b")
 CHILDREN_SIGN = re.compile(r"(^|[;,\s])FR:A13[ab]?\b")
 HAZARD_MERGE_M = 30  # same danger along a way closer than this: one (two tracks of a level crossing)
 
+# Junctions for the driving-test practice (module doc); indices match core JunctionKind.
+JUNCTION_STOP, JUNCTION_GIVE_WAY, JUNCTION_SIGNALS, JUNCTION_ROUNDABOUT, JUNCTION_PRIORITY_RIGHT, JUNCTION_PLAIN = range(6)
+JUNCTION_NAMES = ["stops", "cédez-le-passage", "feux", "entrées de giratoire", "priorités à droite", "carrefours sans panneau connu"]
+# Control of an arm (packed on 2 bits): none, or the sign a driver arriving by it meets.
+CONTROL_NONE, CONTROL_STOP, CONTROL_GIVE_WAY, CONTROL_SIGNALS = range(4)
+CONTROL_KIND = {CONTROL_STOP: JUNCTION_STOP, CONTROL_GIVE_WAY: JUNCTION_GIVE_WAY, CONTROL_SIGNALS: JUNCTION_SIGNALS}
+CONTROL_M = 40  # a stop line stands a few metres before the junction; the sign node a bit further
+ARM_BEARING_M = 20  # the direction of an arm, from the junction to its point this far along
+RIGHT_MIN_DEG, RIGHT_MAX_DEG = 20, 160  # an arm this far clockwise from the heading comes from the right
+# Importance of a road: links count as their road. Secondary and above with nothing mapped: a
+# priority road (its side roads' signs are simply not mapped), never "priority to the right".
+RANK = {
+    "motorway": 0, "motorway_link": 0, "trunk": 1, "trunk_link": 1, "primary": 2, "primary_link": 2,
+    "secondary": 3, "secondary_link": 3, "tertiary": 4, "tertiary_link": 4,
+    "unclassified": 5, "residential": 5, "living_street": 6,
+}
+MAJOR_RANK = 3
+PRIORITY_ROAD = {"designated", "yes_unposted"}
+# One arm of a junction packed in an int (JunctionArm): low bits first.
+ARM_FIELDS = [("bearing", 9), ("rank", 3), ("enter", 1), ("roundabout", 1), ("priority", 1), ("control", 2),
+              ("end", 2), ("segment", 44), ("tile_i", 10), ("tile_j", 10), ("span_i", 4), ("span_j", 4)]
+ARM_BITS = sum(b for _, b in ARM_FIELDS) + 1  # + a leading 1, so an arm is never 0
+TILE_OFFSET = 512
+
 
 CITY_SIGN = re.compile(r"(^|[;,\s])(city_limit|FR:EB10|FR:EB20)\b")
 
@@ -129,8 +160,117 @@ def hazard_of(tags):
 
 def hazard_direction(tags):
     """1 along the OSM way, 2 against it, 0 both or unknown."""
-    d = tags.get("direction") or tags.get("traffic_sign:direction") or ""
+    d = tags.get("direction") or tags.get("traffic_sign:direction") or tags.get("traffic_signals:direction") or ""
     return {"forward": 1, "backward": 2}.get(d, 0)
+
+
+def control_of(tags):
+    """The control a node of the road puts on a junction: (CONTROL_*, all ways), or None.
+
+    Traffic lights of a pedestrian crossing alone or blinking ones are not a junction's lights.
+    "all ways": a stop for every road (stop=all), or a mini-roundabout (CONTROL_NONE, all ways).
+    """
+    highway = tags.get("highway")
+    if highway == "stop":
+        return CONTROL_STOP, tags.get("stop") == "all"
+    if highway == "give_way":
+        return CONTROL_GIVE_WAY, False
+    if highway == "traffic_signals" and tags.get("traffic_signals") not in ("blinker", "crossing", "crossing_only"):
+        return CONTROL_SIGNALS, True
+    if highway == "mini_roundabout":
+        return CONTROL_NONE, True
+    return None
+
+
+def pack_arm(**fields):
+    value, shift = 0, 0
+    for name, bits in ARM_FIELDS:
+        v = fields[name]
+        assert 0 <= v < 1 << bits, (name, v)
+        value |= v << shift
+        shift += bits
+    return value | 1 << shift
+
+
+class JunctionArm:
+    """One road leaving a junction, as SegmentBuilder saw it (unpacked from ARM_FIELDS)."""
+
+    __slots__ = [name for name, _ in ARM_FIELDS]
+
+    def __init__(self, packed):
+        for name, bits in ARM_FIELDS:
+            setattr(self, name, packed & ((1 << bits) - 1))
+            packed >>= bits
+
+    def tiles(self):
+        i0, j0 = self.tile_i - TILE_OFFSET, self.tile_j - TILE_OFFSET
+        return [(i, j) for i in range(i0, i0 + self.span_i + 1) for j in range(j0, j0 + self.span_j + 1)]
+
+
+def unpack_arms(value):
+    arms = []
+    mask = (1 << ARM_BITS) - 1
+    while value:
+        arms.append(JunctionArm(value & mask))
+        value >>= ARM_BITS
+    return arms
+
+
+def junction_kind(own, others, node_control):
+    """What a driver arriving by arm [own] meets at a junction whose other arms are [others]
+    (JUNCTION_* or None: nothing to give way to).
+
+    [node_control]: (CONTROL_*, all ways) of the junction node itself, or None. In order: a
+    mini-roundabout, lights, a roundabout entry, a stop or a give-way on the road. Otherwise, if
+    another road has a stop or a give-way, this one has priority. A road mapped as priority, or a
+    secondary or bigger road, has priority too (its side roads' signs are just not mapped). A
+    smaller road coming onto a bigger one with nothing mapped is a plain junction: a sign may be
+    missing. Between roads of the same importance with nothing mapped, the French default rule
+    holds: priority to the right, said only when a road of that importance can come from the
+    right. A sign on the junction node itself is for the smaller roads (all, if all are alike:
+    unknown, a plain junction).
+    """
+    if not own.enter:
+        return None
+    node_kind, node_all = node_control or (None, False)
+    if node_kind == CONTROL_NONE and node_all:
+        return JUNCTION_ROUNDABOUT
+    if node_kind == CONTROL_SIGNALS or own.control == CONTROL_SIGNALS:
+        return JUNCTION_SIGNALS
+    if any(a.roundabout for a in others):
+        return None if own.roundabout else JUNCTION_ROUNDABOUT
+    if own.control in (CONTROL_STOP, CONTROL_GIVE_WAY):
+        return CONTROL_KIND[own.control]
+    top = min(a.rank for a in others)
+    if node_kind in (CONTROL_STOP, CONTROL_GIVE_WAY):
+        if node_all or own.rank > min(top, own.rank):
+            return CONTROL_KIND[node_kind]
+        if own.rank == top and all(a.rank == top for a in others):
+            return JUNCTION_PLAIN
+        return None  # the sign is for the smaller roads
+    if any(a.control in (CONTROL_STOP, CONTROL_GIVE_WAY) for a in others):
+        return None
+    if any(a.control == CONTROL_SIGNALS for a in others):
+        return JUNCTION_PLAIN
+    if own.priority or own.rank <= MAJOR_RANK:
+        return None
+    if top < own.rank:
+        return JUNCTION_PLAIN
+    heading = (own.bearing + 180) % 360
+    for a in others:
+        rel = (a.bearing - heading + 540) % 360 - 180
+        if a.enter and a.rank == own.rank and RIGHT_MIN_DEG <= rel <= RIGHT_MAX_DEG:
+            return JUNCTION_PRIORITY_RIGHT
+    return None
+
+
+def bearing_deg(a, b):
+    """Initial bearing from a to b (lat, lon), 0 to 359."""
+    la1, la2 = math.radians(a[0]), math.radians(b[0])
+    dl = math.radians(b[1] - a[1])
+    y = math.sin(dl) * math.cos(la2)
+    x = math.cos(la1) * math.sin(la2) - math.sin(la1) * math.cos(la2) * math.cos(dl)
+    return int(round(math.degrees(math.atan2(y, x)))) % 360
 
 
 def parse_speed(value):
@@ -347,12 +487,14 @@ class JunctionCounter(osmium.SimpleHandler):
 
 
 class HazardNodes(osmium.SimpleHandler):
-    """Nodes carrying a danger of the road (read through a tag filter: a fast extra pass)."""
+    """Nodes carrying a danger of the road, a town sign or a junction's control (read through a
+    tag filter: a fast extra pass)."""
 
     def __init__(self):
         super().__init__()
         self.kinds = {}
         self.town_signs = set()
+        self.controls = {}  # node -> (CONTROL_*, all ways, direction)
 
     def node(self, n):
         kind = hazard_of(n.tags)
@@ -360,6 +502,9 @@ class HazardNodes(osmium.SimpleHandler):
             self.kinds[n.id] = (kind, hazard_direction(n.tags))
         if is_town_sign(n.tags):
             self.town_signs.add(n.id)
+        control = control_of(n.tags)
+        if control is not None:
+            self.controls[n.id] = (*control, hazard_direction(n.tags))
 
 
 class TileWriter:
@@ -368,6 +513,7 @@ class TileWriter:
         self.files = {}
         self.hazards = {}
         self.patrols = {}
+        self.junctions = {}
         self.count = 0
 
     def write(self, segment, coords):
@@ -392,6 +538,7 @@ class TileWriter:
             f.first = False
             f.write(line)
         self.count += 1
+        return keys
 
     def hazard(self, row):
         """A hazard of the segment just written, in every tile that segment went to."""
@@ -403,10 +550,15 @@ class TileWriter:
         for key in self.last_keys:
             self.patrols.setdefault(key, []).append(row)
 
+    def junction(self, keys, row):
+        """A junction row of a segment written earlier, in the tiles [keys] that segment went to."""
+        for key in keys:
+            self.junctions.setdefault(key, []).append(row)
+
     def close(self):
         for key, f in self.files.items():
             f.write("\n]")
-            for name, lists in (("hazards", self.hazards), ("patrols", self.patrols)):
+            for name, lists in (("hazards", self.hazards), ("patrols", self.patrols), ("junctions", self.junctions)):
                 rows = lists.get(key)
                 if rows:
                     f.write(f',"{name}":[\n' + ",\n".join(json.dumps(r, separators=(",", ":")) for r in rows) + "\n]")
@@ -417,8 +569,13 @@ class TileWriter:
 class SegmentBuilder(osmium.SimpleHandler):
     """Pass 2: splits ways at junctions (and built-up edges) and writes segments to tiles."""
 
-    def __init__(self, junction, place, writer, check=None, hazards=None, town_signs=None, arms=None, patrols=None):
+    def __init__(self, junction, place, writer, check=None, hazards=None, town_signs=None, arms=None, patrols=None,
+                 controls=None):
         super().__init__()
+        self.controls = controls or {}
+        # Junction node -> its arms, packed one after the other (pack_arm): written by write_junctions.
+        self.junction_arms = {}
+        self.junction_counts = [0] * len(JUNCTION_NAMES)
         self.patrols = patrols  # build_patrols.PatrolGrid, or None
         self.patrol_segments = 0
         self.patrol_m = 0.0
@@ -473,6 +630,76 @@ class SegmentBuilder(osmium.SimpleHandler):
         self.handled.update(f[2] for f in found)
         return rows
 
+    def add_arm(self, nodes, along, at, side, oneway, reversed_way, seg_id, keys, way_arm):
+        """Records the road leaving junction nodes[at] towards nodes[at + side] (nodes in travel
+        order of a one-way road): its direction, importance, whether a driver can arrive by it and
+        the control such a driver meets (control_on_arm)."""
+        n = len(nodes)
+        here = (nodes[at][1].lat, nodes[at][1].lon)
+        m = at + side
+        while 0 < m < n - 1 and abs(along[m] - along[at]) < ARM_BEARING_M and nodes[m][0] not in self.junction:
+            m += side
+        far = (nodes[m][1].lat, nodes[m][1].lon)
+        # Arriving by this arm means travelling against `side` along the way (a one-way road is
+        # oriented in its travel order): by the arm behind the junction (side -1), along it.
+        enter = oneway == 0 or side == -1
+        i0, j0 = min(i for i, _ in keys), min(j for _, j in keys)
+        arm = pack_arm(
+            bearing=bearing_deg(here, far), enter=int(enter), control=self.control_on_arm(nodes, along, at, side, reversed_way),
+            end=1 if side == -1 else 2, segment=seg_id, tile_i=i0 + TILE_OFFSET, tile_j=j0 + TILE_OFFSET,
+            span_i=min(max(i for i, _ in keys) - i0, 15), span_j=min(max(j for _, j in keys) - j0, 15), **way_arm,
+        )
+        ref = nodes[at][0]
+        self.junction_arms[ref] = (self.junction_arms.get(ref, 0) << ARM_BITS) | arm
+
+    def control_on_arm(self, nodes, along, at, side, reversed_way):
+        """The control a driver arriving at junction nodes[at] by the arm on `side` meets: the
+        first stop, give-way or lights node of that arm within CONTROL_M facing them. A node
+        without direction is for the nearest junction along the road."""
+        n = len(nodes)
+        travel = 1 if side == -1 else 2  # arriving: along the way (1) or against it (2)
+        m = at + side
+        while 0 <= m < n and abs(along[m] - along[at]) <= CONTROL_M and nodes[m][0] not in self.junction:
+            control = self.controls.get(nodes[m][0])
+            if control is not None and control[0] != CONTROL_NONE:
+                kind, _, direction = control
+                if reversed_way and direction:
+                    direction = 3 - direction
+                if direction == travel or (direction == 0 and self.nearest_junction(nodes, along, m, side) == at):
+                    return kind
+            m += side
+        return CONTROL_NONE
+
+    def nearest_junction(self, nodes, along, m, side):
+        """Index of the junction nearest to nodes[m] along the way: the one before it (going
+        back against `side`), or the next one, whichever is closer."""
+        back = m - side
+        while nodes[back][0] not in self.junction:
+            back -= side
+        ahead = m + side
+        while 0 < ahead < len(nodes) - 1 and nodes[ahead][0] not in self.junction:
+            ahead += side
+        if not 0 <= ahead < len(nodes):
+            return back
+        return back if abs(along[back] - along[m]) <= abs(along[ahead] - along[m]) else ahead
+
+    def write_junctions(self):
+        """Decides, for every road arriving at a junction of three roads or more, what the driver
+        meets there (junction_kind), and writes it to the tiles of that road's segment."""
+        for ref, packed in self.junction_arms.items():
+            arms = unpack_arms(packed)
+            if len(arms) < 3:
+                continue
+            control = self.controls.get(ref)
+            node_control = control[:2] if control else None
+            for i, own in enumerate(arms):
+                kind = junction_kind(own, arms[:i] + arms[i + 1:], node_control)
+                if kind is None:
+                    continue
+                self.writer.junction(own.tiles(), [own.segment, kind, own.end])
+                self.junction_counts[kind] += 1
+        self.junction_arms = {}
+
     def way(self, w):
         highway = w.tags.get("highway")
         if highway not in CLASS_INDEX:
@@ -505,6 +732,13 @@ class SegmentBuilder(osmium.SimpleHandler):
             self.snapped += snapped != flags
             flags = snapped
         hazard_rows = self.hazard_rows(nodes, reversed_way)
+        along = [0.0]
+        for k in range(1, len(nodes)):
+            along.append(along[-1] + metres((nodes[k - 1][1].lat, nodes[k - 1][1].lon), (nodes[k][1].lat, nodes[k][1].lon)))
+        way_arm = {
+            "rank": RANK[highway], "roundabout": int(tags.get("junction") in ("roundabout", "circular")),
+            "priority": int(tags.get("priority_road") in PRIORITY_ROAD),
+        }
         start = 0
         piece = 0
         for k in range(1, len(nodes)):
@@ -520,10 +754,15 @@ class SegmentBuilder(osmium.SimpleHandler):
                     seg_src = SRC_AREA if seg_fwd else None
                     self.area_segments += seg_fwd is not None
                 seg_id = w.id * 1000 + piece
-                self.writer.write(
+                keys = self.writer.write(
                     [seg_id, part[0][0], part[-1][0], oneway, seg_fwd, seg_bwd, seg_src, CLASS_INDEX[highway], name, coords],
                     coords,
                 )
+                # The two ends of the piece, as arms of their junctions: leaving the start forward,
+                # leaving the end backward.
+                for at, side in ((start, 1), (k, -1)):
+                    if nodes[at][0] in self.junction:
+                        self.add_arm(nodes, along, at, side, oneway, reversed_way, seg_id, keys, way_arm)
                 slots = self.patrols.mask_of(coords) if self.patrols else 0
                 if slots:
                     self.writer.patrol([seg_id, slots])
@@ -558,7 +797,7 @@ def main():
     # Hazard nodes first: pass 1 counts the roads leaving each of them.
     hazards = HazardNodes()
     if not only_check:
-        hazards.apply_file(pbf, filters=[osmium.filter.KeyFilter("railway", "hazard", "traffic_sign")])
+        hazards.apply_file(pbf, filters=[osmium.filter.KeyFilter("railway", "hazard", "traffic_sign", "highway")])
     counter = JunctionCounter(hazards.kinds)
     counter.apply_file(pbf, locations=True, idx="flex_mem")
     cells = counter.cells | street_blocks(counter.streets, STREET_CELLS)
@@ -572,14 +811,19 @@ def main():
     if not only_check:
         os.makedirs(out_dir, exist_ok=True)
         writer = TileWriter(out_dir)
-    builder = SegmentBuilder(counter.junction, place, writer, check, hazards.kinds, hazards.town_signs, counter.arms, patrols)
+    builder = SegmentBuilder(counter.junction, place, writer, check, hazards.kinds, hazards.town_signs, counter.arms, patrols,
+                             hazards.controls)
     builder.apply_file(pbf, locations=True, idx="flex_mem")
     if writer:
+        builder.write_junctions()
         writer.close()
         print(f"{writer.count} segments ({builder.area_segments} avec la limite par défaut du lieu), {len(writer.files)} tiles")
         print("dangers sur les routes : " + ", ".join(f"{n} {name}" for n, name in zip(builder.hazard_counts, HAZARD_NAMES))
               + f" ({len(hazards.kinds)} nœuds balisés dans l'extrait)")
         print(f"panneaux d'agglomération : {len(hazards.town_signs)} dans l'extrait, {builder.snapped} routes calées dessus")
+        print("carrefours (entraînement au permis), par route d'arrivée : "
+              + ", ".join(f"{n} {name}" for n, name in zip(builder.junction_counts, JUNCTION_NAMES))
+              + f" ({len(hazards.controls)} stops, cédez-le-passage et feux dans l'extrait)")
         if patrols:
             print(f"routes des voitures radar : {builder.patrol_segments} segments, {builder.patrol_m / 1000:.0f} km")
     check.report()
