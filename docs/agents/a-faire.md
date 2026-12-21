@@ -31,5 +31,6 @@ Rien ne tourne sur un téléphone dans une session : chaque fiche finit par sa l
 - Démarrage en roulant caché jusqu'à la route ; plusieurs voitures ; mises à jour sans forcer l'arrêt.
 - Tout ce qui touche un Samsung (Blocage automatique, mise en veille) : aucun Samsung essayé.
 - Point bleu et faisceau de la boussole (sens du faisceau, téléphone debout sur un support).
+- Entraînement au permis : force et bruit des vibrations en poche (Android et iPhone), son du téléphone coupé puis remis, iPhone gardé devant écran éteint par le capteur de proximité (liste complète dans `entrainement.md`).
 
 Quand l'auteur confirme un point, retire-le d'ici et de la fiche.

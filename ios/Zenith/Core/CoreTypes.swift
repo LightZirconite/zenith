@@ -165,6 +165,21 @@ struct Snapshot: Equatable {
     var hazard: HazardInfo? = nil
     /** On a stretch the private radar cars keep driving at this time of the week (core PatrolWatch). */
     var patrol = false
+    /** Driving-test practice (core PracticeWatch); nil out of it. */
+    var practice: PracticeInfo? = nil
+}
+
+/** Driving-test practice: the next thing ahead, the vibrations to play now. */
+struct PracticeInfo: Equatable {
+    /** "Priorité à droite", "Stop"…; nil when nothing is near. */
+    let label: String?
+    let distanceM: Double
+    /** The vibration it gave, as its number of pulses (its dots on screen). */
+    let pulses: Int
+    /** Vibrations to play now, as their number of pulses: 1 (information), 2 (priority to the right), 3 (too fast). */
+    let buzzes: [Int]
+    /** The roads loaded have no junctions yet: only dangers, radars and speed vibrate. */
+    let noJunctions: Bool
 }
 
 /** A danger of the road ahead: what it is ([label]) and how far by the road. */
@@ -298,7 +313,10 @@ extension Snapshot {
             zone: s.drivenZone.map(ZoneInfo.init),
             rainLowered: s.rainLowered,
             hazard: s.hazardLabel.map { HazardInfo(label: $0, distanceM: s.hazardM) },
-            patrol: s.patrol
+            patrol: s.patrol,
+            practice: s.practice
+                ? PracticeInfo(label: s.practiceLabel, distanceM: s.practiceM, pulses: Int(s.practicePulses), buzzes: s.practiceBuzzes.map { $0.intValue }, noJunctions: s.practiceNoJunctions)
+                : nil
         )
     }
 }

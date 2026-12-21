@@ -61,6 +61,22 @@ class DemoDriveTest {
     }
 
     @Test
+    fun `in practice the demo vibrates for its junctions, its radars and the speed, one at a time`() {
+        val session = DrivingSession(demo.network, demo.radars, zones = demo.zones).also { it.practice = true }
+        val practice = DrivingSession.replay(demo.fixes, session)
+        val felt = practice.flatMap { s -> s.practice?.buzzes.orEmpty().map { s.timeMs to it } }
+        assertEquals(Buzz.SPEED, felt.first().second, "too fast at the start: $felt")
+        assertEquals(1, felt.count { it.second == Buzz.PRIORITY }, "$felt")
+        assertTrue(felt.count { it.second == Buzz.INFO } >= 5, "junctions, bend, radars: $felt")
+        assertTrue(felt.zipWithNext().all { (a, b) -> b.first - a.first >= PracticeWatch.MIN_GAP_MS }, "$felt")
+        val shown = practice.mapNotNull { it.practice?.next?.label }.toSet()
+        assertTrue(shown.containsAll(listOf("Carrefour", "Priorité à droite", "Rond-point", "Virage dangereux")), "$shown")
+        assertTrue(practice.none { it.practice!!.noJunctions })
+        // Without the practice the demo is the same as ever: nothing of it in the snapshots.
+        assertTrue(snaps.all { it.practice == null })
+    }
+
+    @Test
     fun `next radar is shown on the road before its alert`() {
         assertTrue(snaps.any { it.upcoming?.radar?.id == "demo-1" && it.upcoming.roadName == "D 107" && it.alerts.isEmpty() })
     }

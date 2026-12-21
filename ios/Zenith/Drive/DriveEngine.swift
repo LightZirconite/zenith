@@ -23,6 +23,10 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     // Main thread.
     private(set) var running = false
     private var origin = DriveOrigin.hand
+    /** The simulated drive (core DemoDrive): the hidden demo, or the practice's. */
+    private var demo = false
+    /** The driving-test practice: no sound at all from Zenith, light vibrations instead (Buzzer). */
+    private var practice: Bool { origin == .practice }
     private var manager: CLLocationManager?
     private var backgroundActivity: CLBackgroundActivitySession?
     private var data: DriveData?
@@ -99,7 +103,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
 
     // MARK: - Start / stop
 
-    func start(origin asked: DriveOrigin = .hand) {
+    /** [simulated]: the practice on the simulated drive (Réglages, « Essayer sur un trajet simulé »). */
+    func start(origin asked: DriveOrigin = .hand, simulated practiceDemo: Bool = false) {
         guard !running else {
             // "Démarrer", or the car connecting, while a drive started by itself waits for the road: it shows now.
             if hidden && (asked == .hand || asked == .car) { reveal(by: asked) }
@@ -107,18 +112,20 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         }
         // No drive without the position: it would show and say nothing. Started by itself in the
         // background, iOS cuts the GPS without "Toujours".
-        guard Self.mayLocate(asked) else {
+        let simulated = asked == .demo || practiceDemo
+        guard Self.mayLocate(asked, simulated: simulated) else {
             NSLog("Zenith: no location permission, drive not started")
             return
         }
-        // Started by hand: a pause of the automatic start (stop by hand earlier) is over.
-        if asked == .hand { settings.autoPauseSince = 0 }
+        // Started by hand (the practice too): a pause of the automatic start (stop by hand earlier) is over.
+        if asked == .hand || (asked == .practice && !simulated) { settings.autoPauseSince = 0 }
         // iOS killed the app during a drive, which starts again by itself: the same drive goes on.
         let resumed = Self.resumable(asked)
         dangerTimer?.invalidate()
         running = true
         self.origin = resumed ?? asked
         self.resumed = resumed != nil
+        demo = resumed == nil && simulated
         hidden = self.origin == .motion && resumed == nil
         confirm = nil
         ending = false
@@ -136,15 +143,21 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         trip = Bridge.shared.tripStats()
         // The origin of the drive, the one picked up again included.
         let origin = self.origin
-        if !hidden { model.started(origin) }
+        if !hidden { model.started(origin, demo: demo) }
+        // The phone silenced for the practice (not its simulated drive, tried at home); any other
+        // drive first puts back what a practice that ended badly left silenced.
+        if practice && !demo { PracticeSilence.apply() } else { PracticeSilence.restore() }
         tones = TonePlayer()
         speaker = Speaker()
         if !hidden { UIApplication.shared.isIdleTimerDisabled = true }
+        // The practice keeps Zenith in front, the only way iOS lets it vibrate softly (Buzzer): in
+        // the pocket, the proximity sensor turns the screen off and its touches with it.
+        UIDevice.current.isProximityMonitoringEnabled = practice
         UIDevice.current.isBatteryMonitoringEnabled = true
-        if origin == .demo { startDemo(gen) } else { startLive(gen) }
+        if demo { startDemo(gen) } else { startLive(gen) }
         // The demo tile missing stops the drive at once: nothing more to set up.
         guard running, generation == gen else { return }
-        if origin != .demo && !hidden { markAlive(force: true) }
+        if !demo && !hidden { markAlive(force: true) }
         // After the session is on the drive queue: the demo too follows the settings.
         applyProfile()
         // The beeps' own clock, ten times a second: their rhythm does not hang on the GPS rate. In
@@ -171,11 +184,12 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         if (origin == .car || origin == .motion) && UIApplication.shared.applicationState != .active { notifyStarted() }
     }
 
-    /** Volume, music and Live Activity of a drive that shows. */
+    /** Volume, music and Live Activity of a drive that shows; none of them in the practice. */
     private func present() {
+        guard !practice else { return }
         VolumeRaiser.shared.raise()
         MusicCenter.shared.activate()
-        if settings.liveActivity { LiveActivityManager.shared.start(demo: origin == .demo) }
+        if settings.liveActivity { LiveActivityManager.shared.start(demo: demo) }
     }
 
     /**
@@ -187,7 +201,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         hidden = false
         if let by { origin = by }
         if origin == .hand { settings.autoPauseSince = 0 }
-        model.started(origin)
+        model.started(origin, demo: false)
         UIApplication.shared.isIdleTimerDisabled = true
         markAlive(force: true)
         present()
@@ -203,14 +217,16 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     }
 
     /**
-     * Does the position allow this drive? The demo needs none; a drive started by itself runs in the
-     * background, where only "Toujours" keeps the GPS on; by hand, "Lorsque l'app est active" is enough.
+     * Does the position allow this drive? A [simulated] one needs none; a drive started by itself
+     * runs in the background, where only "Toujours" keeps the GPS on; by hand (the practice too),
+     * "Lorsque l'app est active" is enough.
      */
-    private static func mayLocate(_ origin: DriveOrigin) -> Bool {
+    private static func mayLocate(_ origin: DriveOrigin, simulated: Bool) -> Bool {
+        if simulated { return true }
         switch CLLocationManager().authorizationStatus {
         case .authorizedAlways: return true
-        case .authorizedWhenInUse: return origin == .demo || origin == .hand
-        default: return origin == .demo
+        case .authorizedWhenInUse: return origin == .hand || origin == .practice
+        default: return false
         }
     }
 
@@ -253,7 +269,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         if let audioReset { NotificationCenter.default.removeObserver(audioReset) }
         audioReset = nil
         // Nothing starts by itself until the phone has been seen out of the vehicle (MotionStarter).
-        if origin != .demo { settings.motionQuietSince = stillRiding ? Self.nowMs() : 0 }
+        if !demo { settings.motionQuietSince = stillRiding ? Self.nowMs() : 0 }
         // Stopped, not killed: the next automatic start is a new drive.
         UserDefaults.standard.removeObject(forKey: Self.originKey)
         UserDefaults.standard.removeObject(forKey: Self.aliveKey)
@@ -270,7 +286,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         backgroundActivity = nil
         weatherTask?.cancel()
         weatherTask = nil
-        let demo = origin == .demo
+        let simulated = demo
         queue.async { [self] in
             queueGeneration += 1
             coastTimer?.cancel()
@@ -299,10 +315,12 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         VolumeRaiser.shared.restore()
         MusicCenter.shared.deactivate()
         LiveActivityManager.shared.end()
+        if practice && !simulated { PracticeSilence.restore() }
         // The next drive starts from the weather again, not from this drive's rain.
-        if !demo { settings.raining = false }
-        if demo { SkyWatch.shared.demo(false) }
+        if !simulated { settings.raining = false }
+        if simulated { SkyWatch.shared.demo(false) }
         UIApplication.shared.isIdleTimerDisabled = false
+        UIDevice.current.isProximityMonitoringEnabled = false
         // The summary of the drive, read before it goes: home shows it a moment (nil when too short).
         let recap: TripRecap? = trip.flatMap { t in
             Bridge.shared.tripHeadline(trip: t).map { TripRecap(headline: $0, details: Bridge.shared.tripDetails(trip: t) ?? "", at: Date()) }
@@ -312,12 +330,13 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     }
 
     /**
-     * "Arrêter" touched (screen, Live Activity, Siri): on a drive that started by itself, no
-     * automatic start again until the trip is over (a passenger, a driving lesson).
+     * "Arrêter" touched (screen, Live Activity, Siri): on a drive that started by itself, or on the
+     * practice (still in the car), no automatic start again until the trip is over (a passenger, a
+     * driving lesson). A simulated drive changes nothing.
      */
     func stopByHand() {
         guard running else { return }
-        if Bridge.shared.autoStartPausesOnStop(startedByItself: origin == .motion || origin == .car) {
+        if !demo, Bridge.shared.autoStartPausesOnStop(startedByItself: origin == .motion || origin == .car, practice: practice) {
             settings.autoPauseSince = Self.nowMs()
         }
         stop(stillRiding: true)
@@ -372,6 +391,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         data = live
         live.onStatus = { [weak self] s in self?.model.setData(s) }
         let sess = Bridge.shared.liveSession { [weak live] in live?.network }
+        Bridge.shared.setPractice(session: sess, on: practice)
         let park = Bridge.shared.parkDetector(startMs: Self.nowMs())
         if hidden { confirm = Bridge.shared.driveConfirm(startMs: Self.nowMs()) }
         let rec = TripRecorder()
@@ -476,7 +496,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
 
     /** Location turned off or the permission taken back: the screen says so instead of a frozen speed. */
     private func locationGone() {
-        guard running, !hidden, origin != .demo else { return }
+        guard running, !hidden, !demo else { return }
         locationOff = true
         setOutage(.off)
     }
@@ -486,7 +506,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
      * "GPS perdu" instead of the last speed as if it were live (core GpsLoss).
      */
     private func watchSignal(coasting: Bool) {
-        guard running, origin != .demo else { return }
+        guard running, !demo else { return }
         if hidden {
             // Started by itself and never drove: it ends without a trace (core DriveConfirm).
             if let confirm, Bridge.shared.confirmExpired(c: confirm, nowMs: Self.nowMs()) { endByItself(falseStart: true) }
@@ -501,7 +521,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         }
         // A loss that lasts is also heard: a phone in a pocket shows nothing (core GpsLossVoice).
         let say = Bridge.shared.gpsVoice(lost: model.gpsOutage == .lost, off: model.gpsOutage == .off, nowMs: Self.nowMs())
-        guard !say.isEmpty, settings.sayGps, let tones else { return }
+        // The practice says nothing: its screen shows the loss.
+        guard !say.isEmpty, settings.sayGps, !practice, let tones else { return }
         tones.play(.chime)
         if settings.voice { speaker?.say(say, delayMs: tones.durationMs(.chime) + 80, pauseMusic: settings.pauseMusic) }
     }
@@ -510,12 +531,12 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         guard outage != model.gpsOutage else { return }
         model.setGpsOutage(outage)
         if outage != nil { model.setLiveSpeed(nil) }
-        if settings.liveActivity, let s = model.snapshot { LiveActivityManager.shared.update(s) }
+        if settings.liveActivity, !practice, let s = model.snapshot { LiveActivityManager.shared.update(s) }
     }
 
     /** Main thread, each fix. */
     private func handle(_ loc: CLLocation) {
-        guard running, origin != .demo, loc.horizontalAccuracy >= 0 else { return }
+        guard running, !demo, loc.horizontalAccuracy >= 0 else { return }
         // iOS first hands over the last position it remembers, however old: not a fix of this drive.
         guard abs(loc.timestamp.timeIntervalSinceNow) < Self.maxFixAge else { return }
         let gen = generation
@@ -671,8 +692,9 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             if let roads { self.model.setRoads(roads) }
             if let patrols { self.model.setPatrols(patrols) }
             s.events.forEach(self.announce)
+            s.practice?.buzzes.forEach { Buzzer.shared.play(pulses: $0, strength: self.settings.buzzStrength) }
             self.danger = s.alerts.first(where: { $0.overLimit }).map { (seenMs: Self.nowMs(), distanceM: $0.distanceM, speedMps: Double(s.speedKmh ?? 0) / 3.6) }
-            if self.settings.liveActivity { LiveActivityManager.shared.update(s) }
+            if self.settings.liveActivity && !self.practice { LiveActivityManager.shared.update(s) }
         }
     }
 
@@ -683,7 +705,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
      * by the core (Announcer.plan, through Bridge.setAnnounce). Main thread.
      */
     private func announce(_ e: DriveEvent) {
-        guard let tones, let cue = e.cue else { return }
+        // The practice: never a sound, its vibrations come from the snapshot.
+        guard !practice, let tones, let cue = e.cue else { return }
         let tone = Tone(cue: cue)
         if let tone { tones.play(tone) }
         guard settings.voice, let text = e.text else { return }
@@ -696,7 +719,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
      * times a second, so the rhythm does not hang on the GPS rate (core DangerBeeps).
      */
     private func dangerBeep() {
-        guard running, settings.dangerBeeps, let danger, let tones else { return }
+        guard running, !practice, settings.dangerBeeps, let danger, let tones else { return }
         if speaker?.speaking == true { return } // never over the voice
         if Bridge.shared.dangerDue(beeps: dangerBeeps, nowMs: Self.nowMs(), seenMs: danger.seenMs, distanceM: danger.distanceM, speedMps: danger.speedMps) {
             tones.play(.danger, pauseMusic: settings.pauseMusic)
@@ -759,6 +782,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private func rainChanged(_ raining: Bool) {
         guard running, !hidden else { return }
         settings.raining = raining
+        // The practice says nothing: the lower limits are enough.
+        guard !practice else { return }
         tones?.play(.chime)
         if settings.voice, let tones {
             speaker?.say(
@@ -782,6 +807,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             return
         }
         let sess = Bridge.shared.demoSession(s: scenario)
+        Bridge.shared.setPractice(session: sess, on: practice)
         let pack = Bridge.shared.demoData(s: scenario)
         let fixes = Bridge.shared.demoFixes(s: scenario)
         let t0 = Self.nowMs()

@@ -52,15 +52,22 @@ struct RootView: View {
                     .transition(.asymmetric(insertion: .opacity, removal: .scale(scale: 1.08).combined(with: .opacity)))
                     .zIndex(2)
                 } else {
-                    DriveScreen(onOpenSettings: { withAnimation(Self.push) { showSettings = true } })
-                        .offset(x: showSettings ? -geo.size.width / 3 : 0)
-                        .scaleEffect(showSettings ? 0.94 : 1)
-                        .overlay(Color.black.opacity(showSettings ? 0.45 : 0).allowsHitTesting(false).ignoresSafeArea())
-                        .allowsHitTesting(!showSettings)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                        .zIndex(0)
+                    if model.practicing {
+                        // The driving-test practice: its own screen, no small window.
+                        PracticeScreen()
+                            .transition(.opacity.combined(with: .scale(scale: 1.04)))
+                            .zIndex(0)
+                    } else {
+                        DriveScreen(onOpenSettings: { withAnimation(Self.push) { showSettings = true } })
+                            .offset(x: showSettings ? -geo.size.width / 3 : 0)
+                            .scaleEffect(showSettings ? 0.94 : 1)
+                            .overlay(Color.black.opacity(showSettings ? 0.45 : 0).allowsHitTesting(false).ignoresSafeArea())
+                            .allowsHitTesting(!showSettings)
+                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                            .zIndex(0)
+                    }
                     // The small window's layer must be on screen for iOS to open it over Waze / Maps.
-                    if model.running { PipAnchor().allowsHitTesting(false) }
+                    if model.running && !model.practicing { PipAnchor().allowsHitTesting(false) }
                     if askSpotify {
                         SpotifyInvite(
                             onConnect: { spotify.connect() },
@@ -94,6 +101,7 @@ struct RootView: View {
             }
         }
         .animation(.smooth(duration: 0.5), value: showWelcome)
+        .animation(.smooth(duration: 0.5), value: model.practicing)
         .animation(.spring(response: 0.5, dampingFraction: 0.85), value: askSpotify)
         .animation(.spring(response: 0.5, dampingFraction: 0.82), value: whatsNewOpen)
         .animation(.spring(response: 0.5, dampingFraction: 0.82), value: autoInviteOpen)
@@ -106,6 +114,10 @@ struct RootView: View {
         }
         // A drive started meanwhile: the window goes, it does not come back after the drive.
         .onChange(of: model.running) { _, running in if running { whatsNew.close() } }
+        // The practice started from the settings: they go, its screen shows.
+        .onChange(of: model.practicing) { _, practicing in
+            if practicing { withAnimation(Self.push) { showSettings = false } }
+        }
         // On home, a moment after it settles (the welcome screen or the way back): the notes of an update.
         .task(id: WhatsNewCue(home: !showWelcome && !model.running && !showSettings && onboarded, active: scenePhase == .active)) {
             guard !showWelcome && !model.running && !showSettings && onboarded && scenePhase == .active else { return }
@@ -115,6 +127,8 @@ struct RootView: View {
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             guard phase == .active else { return }
+            // The volume a practice silenced, back if it ended away from the screen (iOS killed Zenith).
+            if !model.practicing { PracticeSilence.restore() }
             permissions.refresh()
             MotionStarter.shared.sync()
             Updater.shared.checkIfDue()

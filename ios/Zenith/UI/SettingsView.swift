@@ -1,5 +1,6 @@
 import CoreMotion
 import SwiftUI
+import ZenithCore
 
 /** The colors of the grouped lists, iOS's own, light or dark with the app ([Zen]). */
 private enum SettingsPalette {
@@ -14,9 +15,11 @@ private enum SettingsPalette {
     static let label = Zen.secondary
 }
 
-/** The pages of the settings, as the categories of iOS's Settings app. */
+/** The pages of the settings, as the categories of iOS's Settings app; one with a [parent] opens from it. */
 private enum SettingsPage: String, CaseIterable {
     case appearance, sound, announced, limits, screen, music, car, smallWindow, application
+    /** The driving-test practice, a little hidden: at the bottom of « Application ». */
+    case practice
 
     var title: String {
         switch self {
@@ -29,8 +32,12 @@ private enum SettingsPage: String, CaseIterable {
         case .car: "En voiture"
         case .smallWindow: "Petite fenêtre"
         case .application: "Application"
+        case .practice: "Entraînement au permis"
         }
     }
+
+    /** The page it opens from (nil: the menu). */
+    var parent: SettingsPage? { self == .practice ? .application : nil }
 }
 
 /**
@@ -79,18 +86,23 @@ struct SettingsView: View {
                 .offset(x: page == nil ? 0 : -width / 3)
                 .overlay(Color.black.opacity(page == nil ? 0 : 0.35).allowsHitTesting(false).ignoresSafeArea())
                 .allowsHitTesting(page == nil)
-            if let page {
-                LargeTitlePage(title: page.title, leading: { SettingsBackButton(action: closePage) }) {
-                    pageBody(page)
+            // The page, over the one it opened from (itself pushed back like the menu).
+            ForEach(chain, id: \.self) { shown in
+                let top = shown == page
+                LargeTitlePage(title: shown.title, leading: { SettingsBackButton(action: closePage) }) {
+                    pageBody(shown)
                 }
+                .offset(x: top ? 0 : -width / 3)
+                .overlay(Color.black.opacity(top ? 0 : 0.35).allowsHitTesting(false).ignoresSafeArea())
+                .allowsHitTesting(top)
                 .shadow(color: .black.opacity(0.25), radius: 16)
                 .transition(.move(edge: .trailing))
-                .zIndex(1)
+                .zIndex(shown.parent == nil ? 1 : 2)
                 // Back by a swipe from the left edge, as everywhere in iOS.
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 24)
                         .onEnded { drag in
-                            if drag.startLocation.x < 32 && drag.translation.width > 90 {
+                            if top && drag.startLocation.x < 32 && drag.translation.width > 90 {
                                 UiSound.play(.close)
                                 closePage()
                             }
@@ -98,6 +110,12 @@ struct SettingsView: View {
                 )
             }
         }
+    }
+
+    /** The open page and the one it opened from, deepest last. */
+    private var chain: [SettingsPage] {
+        guard let page else { return [] }
+        return [page.parent, page].compactMap { $0 }
     }
 
     /**
@@ -108,7 +126,8 @@ struct SettingsView: View {
         ZStack {
             SpaceBackdrop()
             HStack(spacing: 0) {
-                menu(selected: selected)
+                // A page opened from another lights that one.
+                menu(selected: selected.parent ?? selected)
                     .frame(width: COLUMNS_MENU_WIDTH)
                 Rectangle()
                     .fill(SettingsPalette.hairline)
@@ -147,9 +166,9 @@ struct SettingsView: View {
         withAnimation(.easeInOut(duration: 0.2)) { page = target }
     }
 
-    /** Back to the menu (the back button has its own sound). */
+    /** Back to the page it opened from, or the menu (the back button has its own sound). */
     private func closePage() {
-        withAnimation(Self.push) { page = nil }
+        withAnimation(Self.push) { page = page?.parent }
     }
 
     /**
@@ -200,6 +219,7 @@ struct SettingsView: View {
         case .car: car
         case .smallWindow: smallWindow
         case .application: application
+        case .practice: practiceRows
         }
     }
 
@@ -547,14 +567,14 @@ struct SettingsView: View {
                     settings.liveActivity = on
                     // Changed during a drive: shown or taken away at once.
                     let model = DriveModel.shared
-                    guard model.running else { return }
+                    guard model.running && !model.practicing else { return }
                     if on { LiveActivityManager.shared.start(demo: model.demo) } else { LiveActivityManager.shared.end() }
                 }
             }
         }
     }
 
-    private var application: some View {
+    @ViewBuilder private var application: some View {
         SettingsGroup(nil, footer: applicationFooter) {
             SettingsInfoRow(icon: .updates, title: "Mises à jour", text: updateText, done: updater.state == .upToDate)
             SettingsSeparator()
@@ -574,6 +594,119 @@ struct SettingsView: View {
                 SettingsShareRow(label: "Partager le trajet", file: trip)
             }
         }
+        SettingsGroup(nil, footer: "Pour les leçons de conduite : la carte seule, aucun son, et le téléphone vibre doucement dans ta poche avant chaque carrefour.") {
+            MenuRow(page: .practice, value: nil, icon: .learner, selected: nil, open: open)
+        }
+    }
+
+    // MARK: - Driving-test practice
+
+    /**
+     * The driving-test practice's page (Android's PracticeRows): what it does and the button to
+     * start it, the strength of the vibrations with a try of each (the whole point: feel them, and
+     * hear whether they can be heard), then what is silenced on the phone.
+     */
+    @ViewBuilder private var practiceRows: some View {
+        let buzzer = Buzzer.shared
+        SettingsGroup(nil, footer: practiceFooter) {
+            SettingsInfoRow(
+                icon: .learner,
+                title: "Entraînement au permis",
+                text: buzzer.available
+                    ? "La carte seule, tout le son coupé, le téléphone en poche. Il vibre doucement quelques secondes avant chaque " +
+                        "carrefour, stop, feu, rond-point, priorité à droite, danger ou radar."
+                    : "Cet appareil ne vibre pas : seule la carte dira ce qui arrive."
+            )
+            SettingsSeparator()
+            SettingsActionRow(label: "Commencer l'entraînement", sound: .open, action: startPractice)
+            SettingsSeparator()
+            SettingsActionRow(label: "Essayer sur un trajet simulé", sound: .open) {
+                // A drive already runs: nothing happens, and the tap stays silent.
+                if DriveEngine.shared.running { UiSound.failed() } else { DriveEngine.shared.start(origin: .practice, simulated: true) }
+            }
+        }
+        if buzzer.available {
+            // The strength and the tries play the vibration itself and no sound: a tap's sound (and
+            // its haptic tick) would hide whether the vibration can be heard, which is what is checked here.
+            SettingsGroup("Force des vibrations", footer: "Touche une force pour la sentir, puis essaie chaque vibration, le téléphone dans ta poche.") {
+                ForEach(Array(Bridge.shared.buzzStrengths().enumerated()), id: \.offset) { i, label in
+                    if i > 0 { SettingsSeparator() }
+                    BuzzStrengthRow(
+                        label: label,
+                        text: Self.strengthTexts[min(i, Self.strengthTexts.count - 1)],
+                        chosen: settings.buzzStrength == i
+                    ) {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { settings.buzzStrength = i }
+                        buzzer.play(pulses: 1, strength: i)
+                    }
+                }
+            }
+            SettingsGroup("Essayer les vibrations", footer: lockedFooter) {
+                ForEach(Array(zip(Bridge.shared.buzzTitles(), Bridge.shared.buzzMeanings()).enumerated()), id: \.offset) { i, words in
+                    if i > 0 { SettingsSeparator() }
+                    BuzzTryRow(icon: SettingsIcon(symbol: "iphone.radiowaves.left.and.right", rgb: Self.buzzRgb[min(i, 2)]), title: words.0, text: words.1) {
+                        buzzer.play(pulses: i + 1, strength: settings.buzzStrength)
+                    }
+                }
+                SettingsSeparator()
+                BuzzTryRow(
+                    icon: SettingsIcon(symbol: "lock.fill", rgb: 0x8E8E93),
+                    title: "Écran verrouillé",
+                    text: "La vibration de l'iPhone quand Zenith n'est plus devant (une seule force, plus marquée)."
+                ) {
+                    buzzer.play(pulses: 1, strength: settings.buzzStrength, system: true)
+                }
+            }
+        }
+        SettingsGroup("Son du téléphone", footer: "Le volume revient comme avant à l'arrêt de l'entraînement. Le réveil n'est jamais touché.") {
+            SettingsInfoRow(icon: .volume, title: "Musique, vidéos et Zenith", text: "Volume à zéro pendant l'entraînement", done: true)
+            SettingsSeparator()
+            SettingsInfoRow(
+                icon: .focus,
+                title: "Appels et notifications",
+                text: "iOS ne laisse pas une appli les couper : avant de partir, active le mode silencieux et « Ne pas déranger » " +
+                    "dans le Centre de contrôle, sinon leurs vibrations se mélangeront à celles de Zenith."
+            )
+        }
+    }
+
+    /** Under each strength: how it is felt. */
+    private static let strengthTexts = [
+        "À peine sentie, presque sans bruit",
+        "Bien sentie dans une poche de pantalon",
+        "Pour une poche épaisse ou un manteau, un peu audible",
+    ]
+
+    /** Each vibration's colour, as on the practice's screen: blue information, orange priority, red too fast. */
+    private static let buzzRgb: [UInt32] = [0x0A84FF, 0xFF9F0A, 0xFF453A]
+
+    private var practiceFooter: String {
+        "Fait pour les leçons et la conduite accompagnée. Zenith ne dit jamais qui a la priorité : il prévient seulement " +
+            "de ce qui arrive, à toi de regarder. Vitesse : les limites d'un élève conducteur (110 sur autoroute, 100 sur voie " +
+            "rapide, 80 sur route), et trois vibrations dès 3 km/h de trop.\n\n" +
+            "Le trajet simulé rejoue en moins de quatre minutes une route de démo, avec ses vibrations, sans toucher au son du téléphone."
+    }
+
+    private var lockedFooter: String {
+        "Laisse Zenith ouvert en poche : son écran s'éteint tout seul contre toi et la force choisie s'applique. Écran " +
+            "verrouillé avec le bouton, iOS ne laisse vibrer qu'avec sa propre vibration, plus marquée. Si rien ne vibre en " +
+            "mode silencieux : Réglages de l'iPhone, Sons et vibrations, Vibrations, « Toujours »."
+    }
+
+    /**
+     * Starts the practice (RootView then shows its screen). A drive already running ends first: the
+     * practice starts a moment later, once its volume is put back.
+     */
+    private func startPractice() {
+        let engine = DriveEngine.shared
+        if engine.running {
+            engine.stop(stillRiding: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { engine.start(origin: .practice) }
+            return
+        }
+        engine.start(origin: .practice)
+        // No position allowed: nothing started, and the tap stays silent.
+        if !engine.running { UiSound.failed() }
     }
 
     private var footer: some View {
@@ -828,6 +961,7 @@ private struct SettingsIcon {
     static let limits = SettingsIcon(symbol: "gauge.with.dots.needle.67percent", rgb: 0xFF9F0A)
     static let screen = SettingsIcon(symbol: "iphone", rgb: 0x0A84FF)
     static let music = SettingsIcon(symbol: "music.note", rgb: 0xFF2D55)
+    static let focus = SettingsIcon(symbol: "moon.fill", rgb: 0x5E5CE6)
 }
 
 /**
@@ -1030,6 +1164,84 @@ private struct SettingsInfoRow: View {
         .padding(.vertical, 10)
         .frame(minHeight: 56)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/**
+ * A strength of the practice's vibrations: its name, how it is felt, a check on the chosen one. The
+ * whole row chooses it and plays it, without a sound or a tap's tick (see practiceRows).
+ */
+private struct BuzzStrengthRow: View {
+    let label: String
+    let text: String
+    let chosen: Bool
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                    .font(.system(size: 17))
+                    .foregroundStyle(Zen.text)
+                Text(text)
+                    .font(.system(size: 13))
+                    .foregroundStyle(SettingsPalette.label)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if chosen {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(SettingsPalette.accent)
+                    .transition(.scale(scale: 0.3).combined(with: .opacity))
+            }
+        }
+        .padding(.leading, SettingsTextInset)
+        .padding(.trailing, 18)
+        .padding(.vertical, 10)
+        .frame(minHeight: 56)
+        .tap(sound: nil, lift: 1, action: action)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+/** A vibration to try: its icon, its name, what it means, and an "Essayer" pill; plays it, no sound. */
+private struct BuzzTryRow: View {
+    let icon: SettingsIcon
+    let title: String
+    let text: String
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            SettingsIconView(icon: icon)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(Zen.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(text)
+                    .font(.system(size: 13))
+                    .foregroundStyle(SettingsPalette.label)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text("Essayer")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(SettingsPalette.accent)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(SettingsPalette.accent.opacity(0.14)))
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 16)
+        .padding(.vertical, 10)
+        .frame(minHeight: 56)
+        .tap(sound: nil, lift: 1, action: action)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 }
 

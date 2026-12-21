@@ -38,11 +38,13 @@ final class VolumeRaiser {
         if back >= 0 { set(step: back) }
     }
 
-    private func currentStep() -> Int32 {
+    /** The media volume now, on iOS's 16 steps. */
+    func currentStep() -> Int32 {
         Int32((AVAudioSession.sharedInstance().outputVolume * Float(Self.steps)).rounded())
     }
 
-    private func set(step: Int32) {
+    /** Sets the media volume (Zenith in front: the slider needs a window). Also PracticeSilence's. */
+    func set(step: Int32) {
         let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
         if volumeView.superview == nil { window?.addSubview(volumeView) }
         let value = Float(step) / Float(Self.steps)

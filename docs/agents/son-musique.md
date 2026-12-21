@@ -17,6 +17,7 @@ Voisins : la mise en page du Canvas et de la carte, le mode musique selon la vit
 - **Canvas** : seul un MP4 HTTPS de `*.scdn.co` est accepté, téléchargé une fois puis joué en local, muet ; toute erreur est silencieuse (la pochette reste). Aucun cookie `sp_dc` ni compte dans les services Canvas.
 - **Ne pas contourner les paramètres restreints d'Android** pour l'accès aux notifications (par exemple en déclarant une autre source d'installation).
 - **Un téléphone n'est jamais baissé à distance par l'API Spotify** : le système le baisse déjà (`SpotifyDuck`).
+- **L'entraînement au permis ne fait aucun son** (ni alerte, ni voix, ni bouton, ni décollage), ne monte pas le volume, n'ouvre pas la musique, et met le volume des médias à zéro le temps de l'entraînement : voir `entrainement.md`.
 
 ## Focus audio : baisse et pause
 

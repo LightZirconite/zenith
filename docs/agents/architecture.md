@@ -105,7 +105,7 @@ gh api repos/LightZirconite/zenith/actions/jobs/<id de la tâche>/logs
 | `lufop.json.enc` | radars.yml | Base Lufop chiffrée (AES-256, secret `LUFOP_DB_KEY`) |
 | `lufop.json.enc.bak` | radars.yml | Copie de secours, envoyée avant la principale |
 | `roads_<i>_<j>.json.gz` | data.yml | Tuiles de 0,5° (`i = floor(lat*2)`, `j = floor(lon*2)`) de segments routiers avec limitation |
-| `manifest.json` | data.yml | `v`, `schema`, `generated`, `tiles` (nom → taille). Monter `schema` fait jeter une fois les tuiles en cache (2 = limites des zones bâties) |
+| `manifest.json` | data.yml | `v`, `schema`, `generated`, `tiles` (nom → taille). Monter `schema` fait jeter une fois les tuiles en cache (2 = limites des zones bâties, 3 = carrefours de l'entraînement) |
 
 - **Lister les fichiers d'une release** : toujours par `scripts/release_assets.sh` (réessais, pages de 100). Seule une release absente donne une liste vide ; toute autre erreur arrête le job.
 - Le contenu fin de `osm_radars.json` et de la base Lufop, et les règles de fusion, sont dans `docs/agents/donnees.md`.
@@ -121,6 +121,7 @@ gh api repos/LightZirconite/zenith/actions/jobs/<id de la tâche>/logs
 
 - **`"hazards"`**, après `"segments"` : lignes `[genre, id du segment, lat, lon, sens]`. Genre 0 passage à niveau, 1 virage dangereux, 2 enfants. Sens 0 les deux, 1 dans le sens du segment, 2 à contre-sens.
 - **`"patrols"`**, après `"hazards"` : lignes `[id du segment, créneaux]` (une colonne de plus un jour serait ignorée). Créneaux : bits 0 à 7 = les tranches de 3 heures de la journée (0 h, 3 h… 21 h), bits 8 à 14 = les jours de la semaine (lundi d'abord), heure de Paris. La route est « chaude » quand le bit de la tranche et celui du jour sont mis.
+- **`"junctions"`**, après `"patrols"` : lignes `[id du segment, genre, bout]` pour l'entraînement au permis (détail dans `entrainement.md`). Genre 0 stop, 1 cédez le passage, 2 feux, 3 entrée de rond-point, 4 priorité à droite, 5 carrefour sans panneau connu ; bout 1 = dernier point du segment, 2 = premier.
 
 ### `radars.json`
 

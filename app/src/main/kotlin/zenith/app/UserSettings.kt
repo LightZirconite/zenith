@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import zenith.core.AnnouncePrefs
 import zenith.core.AutoStartPause
+import zenith.core.BuzzStrength
 import zenith.core.DriverProfile
 
 /** A car paired for the automatic start: its CompanionDeviceManager association and its name. */
@@ -70,6 +71,8 @@ data class SettingsState(
     val flight: Boolean = false,
     /** Light or dark: the phone's choice (the default), or always one of them ([Appearance]). */
     val appearance: Appearance = Appearance.SYSTEM,
+    /** How strong the driving-test practice's vibrations are ([Buzzer]): light, not to be heard. */
+    val buzzStrength: BuzzStrength = BuzzStrength.LIGHT,
 ) {
     val profile: DriverProfile
         get() = DriverProfile(probationary = probationary, raining = raining, earlySpeeding = earlySpeeding, possibleRadars = possibleRadars)
@@ -127,6 +130,7 @@ object UserSettings {
             // New key: the animations are now off by default, the older choice is not kept.
             flight = p.getBoolean("flight_fx", false),
             appearance = Appearance.of(p.getString("appearance", null)),
+            buzzStrength = BuzzStrength.entries.firstOrNull { it.name == p.getString("practice_buzz", null) } ?: BuzzStrength.LIGHT,
         )
         loaded = true
     }
@@ -164,6 +168,7 @@ object UserSettings {
             putBoolean("ui_sounds", next.uiSounds)
             putBoolean("flight_fx", next.flight)
             putString("appearance", next.appearance.key)
+            putString("practice_buzz", next.buzzStrength.name)
             remove("flight")
             remove("voice_pause")
             remove("pause_music")
@@ -172,9 +177,12 @@ object UserSettings {
         }
     }
 
-    /** "Arrêter" touched on a drive that started by itself: no automatic start until the trip is over. */
+    /**
+     * "Arrêter" touched on a drive that started by itself, or on the practice (still in the car):
+     * no automatic start until the trip is over.
+     */
     fun stoppedByHand(context: Context, origin: DriveOrigin) {
-        if (!AutoStartPause.pausesOnStop(origin == DriveOrigin.MOTION || origin == DriveOrigin.CAR)) return
+        if (!AutoStartPause.pausesOnStop(origin == DriveOrigin.MOTION || origin == DriveOrigin.CAR, origin == DriveOrigin.PRACTICE)) return
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putLong(PAUSE_KEY, System.currentTimeMillis()) }
     }
 

@@ -89,6 +89,7 @@ scripts/    Outils de la CI (notes de version, source SideStore, fichiers d'une 
 | Tout ce qui se voit : style, écran de conduite, carte, décollage, réglages, thème, petite fenêtre | `docs/agents/interface.md` |
 | Son des alertes, voix, musique, carte Musique, Canvas, Spotify | `docs/agents/son-musique.md` |
 | `ios/`, `core-ios/` : ce qui est propre à l'iPhone | `docs/agents/ios.md` |
+| Entraînement au permis : carrefours des tuiles, vibrations, son du téléphone coupé | `docs/agents/entrainement.md` |
 | Ce qui reste à faire, à vérifier sur un téléphone, à décider | `docs/agents/a-faire.md` |
 | Tu sers un contributeur | `docs/agents/contribuer.md` |
 

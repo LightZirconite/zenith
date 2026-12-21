@@ -127,6 +127,8 @@ object UiSound {
     fun play(kind: Kind, view: View? = null, long: Boolean = false) {
         view?.let { runCatching { it.performHapticFeedback(if (long) HapticFeedbackConstants.LONG_PRESS else haptic(kind)) } }
         if (!UserSettings.state.value.uiSounds) return
+        // The driving-test practice cuts every sound, the buttons' too (the touch's tick stays).
+        if (DriveState.running.value && DriveState.origin.value == DriveOrigin.PRACTICE) return
         val id = ids.get(kind.ordinal)
         if (id == 0) return
         // Turned down when the media volume is high (car head unit): never louder than the alerts.

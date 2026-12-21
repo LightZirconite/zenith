@@ -179,6 +179,11 @@ Règles :
 - Ne pas déduire des virages de la géométrie : sur une route de montagne, une annonce par virage.
 - Couverture OSM inconnue : le journal de `data.yml` donne les nombres.
 
+## Carrefours de l'entraînement au permis (`build_roads.py`)
+
+- Clé `"junctions"` : pour chaque route qui arrive à un carrefour, ce que le conducteur y rencontre (stop, cédez le passage, feux, entrée de rond-point, priorité à droite, carrefour sans panneau connu). Lus sur les nœuds de la route elle-même (stop et cédez à moins de 40 m, tournés vers lui), comme les dangers. La règle complète, son ordre et les nombres de Crépy-en-Valois : `entrainement.md`.
+- Ne jamais en déduire « tu es prioritaire » : un panneau manquant dans OSM rendrait la priorité fausse. Le journal de `data.yml` donne le nombre de chaque genre.
+
 ## Voitures radar privées (`build_patrols.py`)
 
 - **Ce que c'est** : chaque vitesse relevée par les voitures radar à conduite externalisée, avec l'endroit et l'heure, un fichier par année (plusieurs centaines de Mo). Leur position en direct n'est publiée nulle part : on connaît les routes et les heures où elles ont roulé le plus souvent, pas où elles sont.

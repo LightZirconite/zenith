@@ -162,10 +162,14 @@ fun DriveMap(
             }
         }
     }
-    // The signs on the map show the driver's limit: 110 for a 130 radar in the rain, as the alerts say.
+    // The signs on the map show the driver's limit: 110 for a 130 radar in the rain, as the alerts
+    // say; a learner's during the driving-test practice (core DrivingSession.practice).
     val settings by UserSettings.state.collectAsState()
-    LaunchedEffect(radars, snapshot?.alerts?.firstOrNull()?.radar?.id, settings.raining, settings.probationary) {
-        holder.showRadars(radars, snapshot?.alerts?.map { it.radar.id }?.toSet().orEmpty(), settings.raining, settings.probationary)
+    val running by DriveState.running.collectAsState()
+    val origin by DriveState.origin.collectAsState()
+    val learner = settings.probationary || (running && origin == DriveOrigin.PRACTICE)
+    LaunchedEffect(radars, snapshot?.alerts?.firstOrNull()?.radar?.id, settings.raining, learner) {
+        holder.showRadars(radars, snapshot?.alerts?.map { it.radar.id }?.toSet().orEmpty(), settings.raining, learner)
     }
     LaunchedEffect(zones) { holder.showZones(zones) }
     val patrols by DriveState.nearbyPatrols.collectAsState()

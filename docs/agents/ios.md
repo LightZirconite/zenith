@@ -42,6 +42,8 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 | Nouveautés après mise à jour | texte de la release GitHub | ligne du build dans `sidestore.json` |
 | Autorisation musique | obligatoire (accès ou compte Spotify) | Apple Music conseillé, aucun compte Spotify exigé |
 | Icônes de Waze et de Google Maps | données par le téléphone | demandées une fois à l'App Store, gardées 30 jours |
+| Entraînement au permis : appels et notifications | « Ne pas déranger » (alarmes seulement) si l'accès est donné, sinon vibreur | aucune appli ne peut toucher la sonnerie ni un Focus : la page demande de les activer à la main |
+| Entraînement au permis : vibrations en poche | écran éteint comme d'habitude, force choisie | Zenith gardé devant, écran éteint par le capteur de proximité (force choisie) ; écran verrouillé, vibration système seule |
 
 ## Découpage du code
 
@@ -52,7 +54,8 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 
 ## Pont Kotlin → Swift
 
-- Swift ne voit que des classes simples (`CoreSnapshot`, `CoreRadar`, `CoreEvent`…), converties en types Swift dans `ios/Zenith/Core/CoreTypes.swift`. Seuls ce fichier, le moteur, les données et la musique importent `ZenithCore`.
+- Swift ne voit que des classes simples (`CoreSnapshot`, `CoreRadar`, `CoreEvent`…), converties en types Swift dans `ios/Zenith/Core/CoreTypes.swift`. Seuls ce fichier, le moteur, les données, la musique, les réglages et l'entraînement au permis (`Buzzer`, `PracticeSilence`) importent `ZenithCore`.
+- Entraînement au permis : `Bridge.setPractice`, `buzzStarts` / `buzzPulseMs` / `buzzIntensity` (motif d'une vibration), `buzzStrengths` / `buzzTitles` / `buzzMeanings` (textes de la page) ; `CoreSnapshot.practice*` (voir `entrainement.md`).
 - Un nombre absent vaut `-1`.
 - Les annonces arrivent déjà décidées : `Bridge.setAnnounce` reçoit les réglages, `CoreEvent.cue` / `text` / `urgent` disent le son, la phrase et l'urgence. La démo suit aussi les réglages d'annonces et le profil.
 - Autres entrées utiles : `Bridge.roadsNear` (routes à 600 m pour la petite fenêtre), `Bridge.gpsVoice` (« GPS perdu » dit), `Bridge.autoStartAllowed` (pause du démarrage automatique après « Arrêter »).

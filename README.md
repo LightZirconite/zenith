@@ -60,6 +60,8 @@ Zenith ne vient pas de l'App Store : il s'installe avec [SideStore](https://side
 | Samsung (blocage des mises à jour, mise en veille) | fenêtre et réglage qui y mènent | sans objet |
 | Batterie à l'écran pendant la conduite | pourcentage et petite pile | petite pile seule (iOS ne donne le niveau qu'à 5 % près) |
 | Verre liquide des boutons et des cartes | imité (Android ne sait pas flouter ce qui est derrière) | le verre d'iOS lui-même, interrupteurs d'iOS 27 |
+| Entraînement au permis : appels et notifications | coupés (« Ne pas déranger ») si tu le permets, sinon en vibreur | iOS ne laisse pas Zenith les couper : active le mode silencieux et « Ne pas déranger » avant de partir |
+| Entraînement au permis : vibrations en poche | écran éteint, à la force choisie | laisse Zenith ouvert : son écran s'éteint seul dans la poche et la force choisie s'applique ; écran verrouillé, l'iPhone vibre avec sa propre vibration, plus marquée |
 
 ## Zenith et Waze
 
@@ -89,6 +91,7 @@ Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tourn
 - Thème clair ou sombre, ou automatique comme le téléphone ; à l'écran en toute taille (téléphone debout ou couché, tablette, autoradio), en paysage façon CarPlay : un dock à gauche (heure, Waze, Maps, musique, Arrêter), la carte fondue dans la musique à côté, et une page Musique qui s'ouvre depuis la pochette
 - Un écran qui suit le moment : à l'arrêt la musique a la place, sur la route la vitesse grandit, près d'un radar la carte et l'alerte prennent tout
 - Réglages rangés comme ceux de l'iPhone : un menu, une page par sujet (côte à côte sur tablette)
+- Entraînement au permis (Réglages, Application) : pour les leçons de conduite, la carte seule, tout le son coupé, et le téléphone vibre doucement dans ta poche avant chaque carrefour, stop, feu, rond-point, danger ou radar (deux vibrations pour une priorité à droite, trois si tu roules trop vite, aux limites d'un élève conducteur) ; Zenith ne dit jamais qui a la priorité. Un bouton fait essayer chaque vibration et sa force
 - Mises à jour automatiques
 
 ## Autorisations (Android)

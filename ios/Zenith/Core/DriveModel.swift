@@ -11,6 +11,11 @@ enum DriveOrigin: String {
     case motion
     /** The car connected (Shortcuts automation "Voiture connectée"): it ends with the car. */
     case car
+    /**
+     * The driving-test practice (Réglages > Application > Entraînement au permis): the map alone,
+     * every sound cut, the media volume at zero (PracticeSilence), light vibrations instead (Buzzer).
+     */
+    case practice
 }
 
 /** Why a running drive has no position now (core GpsLoss): the screens say it instead of a frozen speed. */
@@ -98,8 +103,12 @@ final class DriveModel {
     private(set) var liveSpeed: Int?
     /** The position is missing during the drive (nil while fixes come): no speed is shown then. */
     private(set) var gpsOutage: GpsOutage?
+    /** The running drive is a simulated one (the hidden demo, or the practice's). */
     private(set) var demo = false
     private(set) var origin: DriveOrigin = .hand
+
+    /** The driving-test practice runs: its own screen, no sound. */
+    var practicing: Bool { running && origin == .practice }
     /** The radar being announced, as first seen. */
     private(set) var firstSight: FirstSight?
     /** The last drive, kept after it stopped (nil when too short to tell). */
@@ -116,10 +125,11 @@ final class DriveModel {
 
     // MARK: Engine side
 
-    func started(_ origin: DriveOrigin) {
+    /** [demo]: the simulated drive, the hidden demo or the practice's. */
+    func started(_ origin: DriveOrigin, demo: Bool) {
         snapshot = nil
         gps = GpsInfo()
-        demo = origin == .demo
+        self.demo = demo
         self.origin = origin
         liveSpeed = nil
         gpsOutage = nil
