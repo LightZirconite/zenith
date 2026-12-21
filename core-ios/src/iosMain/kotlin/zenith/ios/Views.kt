@@ -170,6 +170,17 @@ class CoreSnapshot(
     val hazardM: Double,
     /** On a stretch the private radar cars keep driving at this time of the week. */
     val patrol: Boolean,
+    /** Driving-test practice is on (the fields below are empty otherwise). */
+    val practice: Boolean,
+    /** Driving-test practice: the next thing ahead ("Priorité à droite"…), nil if none; [practiceM] -1 then. */
+    val practiceLabel: String?,
+    val practiceM: Double,
+    /** The vibration it gave, as its number of pulses (its dots on screen); 0 if none. */
+    val practicePulses: Int,
+    /** Vibrations to play now, as their number of pulses (1, 2 or 3: see Bridge.buzzStarts). */
+    val practiceBuzzes: List<Int>,
+    /** The roads loaded have no junctions yet (data made before them): only dangers, radars and speed vibrate. */
+    val practiceNoJunctions: Boolean,
 ) {
     internal companion object {
         fun of(s: DriveSnapshot, prefs: AnnouncePrefs) = CoreSnapshot(
@@ -196,6 +207,12 @@ class CoreSnapshot(
             hazardLabel = s.hazard?.kind?.label,
             hazardM = s.hazard?.distanceM ?: -1.0,
             patrol = s.patrol,
+            practice = s.practice != null,
+            practiceLabel = s.practice?.next?.label,
+            practiceM = s.practice?.next?.distanceM ?: -1.0,
+            practicePulses = s.practice?.next?.buzz?.pulses ?: 0,
+            practiceBuzzes = s.practice?.buzzes.orEmpty().map { it.pulses },
+            practiceNoJunctions = s.practice?.noJunctions == true,
         )
     }
 }

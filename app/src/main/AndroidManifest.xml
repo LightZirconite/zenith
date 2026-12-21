@@ -28,6 +28,10 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Android 16: live speed chip in the status bar while driving. -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!-- Driving-test practice: light vibrations instead of sounds, and "Ne pas déranger" turned on
+         for it when the driver allows it (Android's own list of apps allowed to change it). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <queries>
         <intent>

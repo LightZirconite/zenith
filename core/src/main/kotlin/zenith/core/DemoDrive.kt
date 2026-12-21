@@ -14,6 +14,7 @@ data class DemoScenario(
  * second one at the limit, enters a control itinerary, hears of a dangerous bend, then of a stretch
  * the private radar cars keep driving, slows for the 50 village shown ahead, then drives a section
  * whose start camera is unknown (placed on the road from the end and its length).
+ * Made-up junctions on the way are felt in the driving-test practice's demo ([PracticeWatch]).
  * Fixes go through the normal [DrivingSession].
  */
 object DemoDrive {
@@ -31,6 +32,11 @@ object DemoDrive {
     /** The pieces of road that start in here are driven by the private radar cars, at any time. */
     private const val PATROL_FROM_M = 2_100.0
     private const val PATROL_TO_M = 2_500.0
+    /**
+     * For the practice's demo, on three real junctions of the D 107 (their kinds made up, as the
+     * radars): before the bend, then a priority to the right and a roundabout in the village.
+     */
+    private val JUNCTIONS = listOf(2_100.0 to JunctionKind.PLAIN, 3_000.0 to JunctionKind.PRIORITY_RIGHT, 3_350.0 to JunctionKind.ROUNDABOUT)
     private const val OVER_KMH = 18
     private const val ACCEL_MPS2 = 1.5
     private const val BRAKE_MPS2 = 2.0
@@ -58,12 +64,18 @@ object DemoDrive {
             direction = if (bendStep.forward) 1 else 2,
         )
         val patrolled = path.filter { it.startM >= PATROL_FROM_M && it.startM < PATROL_TO_M }.map { it.segment.id }.toSet()
+        // Each at the end of the piece of road ending nearest its distance, for the drive's direction.
+        val junctions = JUNCTIONS.mapNotNull { (atM, kind) ->
+            path.filter { it.endM < LENGTH_M - 100 }.minByOrNull { kotlin.math.abs(it.endM - atM) }
+                ?.let { it.segment.id to RoadJunction(kind, atEnd = it.forward) }
+        }.groupBy({ it.first }, { it.second })
         val network = RoadNetwork(
             raw.segments.map { seg ->
                 val fill = limits[seg.id]?.takeIf { seg.maxspeedForward == null && seg.maxspeedBackward == null }
                 var out = if (fill == null) seg else seg.copy(maxspeedForward = fill, maxspeedBackward = fill, limitSource = LimitSource.EXPLICIT)
                 if (seg.id == bendStep.segment.id) out = out.copy(hazards = listOf(bend))
                 if (seg.id in patrolled) out = out.copy(patrolSlots = PatrolSlots.ALWAYS)
+                junctions[seg.id]?.let { out = out.copy(junctions = it) }
                 out
             },
         )

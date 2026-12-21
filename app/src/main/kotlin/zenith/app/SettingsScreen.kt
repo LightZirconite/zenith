@@ -74,13 +74,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import zenith.core.Buzz
+import zenith.core.BuzzStrength
 
 /** Grouped lists the iOS way: the system's red and green, the rest from the palette ([zen]). */
 private val Destructive = Color(0xFFFF453A)
 private val Green = Color(0xFF30D158)
 
-/** The settings' pages, under the menu, in its order. */
-private enum class SettingsPage(val title: String) {
+/** The settings' pages, under the menu, in its order; a page with a [parent] opens from it, not from the menu. */
+private enum class SettingsPage(val title: String, val parent: SettingsPage? = null) {
     APPEARANCE("Apparence"),
     SOUND("Son et voix"),
     ANNOUNCED("Ce qui est annoncé"),
@@ -90,6 +92,13 @@ private enum class SettingsPage(val title: String) {
     CAR("En voiture"),
     PIP("Petite fenêtre"),
     APP("Application"),
+
+    /** The driving-test practice, a little hidden: at the bottom of « Application ». */
+    PRACTICE("Entraînement au permis", APP),
+    ;
+
+    /** How deep the page lies: 1 under the menu, 2 under another page. */
+    val depth: Int get() = if (parent == null) 1 else 2
 }
 
 /** The iOS push: the page comes in from the right over the menu, which slides a third to the left. */
@@ -124,6 +133,17 @@ fun SettingsScreen(
     onWhatsNew: () -> Unit = {},
     /** Samsung only: opens its sleeping-apps screen. */
     onSamsungSleep: (() -> Unit)? = null,
+    /** Starts the driving-test practice (and leaves the settings). */
+    onStartPractice: () -> Unit = {},
+    /** The practice on the simulated drive, to feel its vibrations at home. */
+    onPracticeDemo: () -> Unit = {},
+    /** Plays one of the practice's vibrations, to feel it (and hear whether it can be heard). */
+    onTestBuzz: (Buzz, BuzzStrength) -> Unit = { _, _ -> },
+    /** Zenith may turn "Ne pas déranger" on for the practice. */
+    silenceAccess: Boolean = false,
+    onSilenceAccess: () -> Unit = {},
+    /** The device has a vibration motor (a head unit has none). */
+    canVibrate: Boolean = true,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -406,6 +426,12 @@ fun SettingsScreen(
                         ActionRow("Partager le trajet", sound = UiSound.Kind.OPEN, onClick = onShareTrip)
                     }
                 }
+                Section(null, 1, footer = "Pour les leçons de conduite : la carte seule, aucun son, et le téléphone vibre doucement dans ta poche avant chaque carrefour.") {
+                    MenuRow(SettingsPage.PRACTICE, null, Glyphs.learner, Color(0xFF30B0C7), null) { page = it }
+                }
+            }
+            SettingsPage.PRACTICE -> PracticeRows(settings, canVibrate, silenceAccess, onStartPractice, onPracticeDemo, onSilenceAccess, onTestBuzz) { strength ->
+                onChange { it.copy(buzzStrength = strength) }
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -416,15 +442,15 @@ fun SettingsScreen(
             SettingsColumns(page ?: SettingsPage.entries.first(), menu, rows)
             return@BoxWithConstraints
         }
-        // The phone's back gesture leaves a page for the menu first.
+        // The phone's back gesture leaves a page for the one it opened from first.
         BackHandler(enabled = page != null) {
             UiSound.play(UiSound.Kind.CLOSE, view)
-            page = null
+            page = page?.parent
         }
         AnimatedContent(
             page,
             transitionSpec = {
-                if (targetState != null) {
+                if ((targetState?.depth ?: 0) > (initialState?.depth ?: 0)) {
                     ContentTransform(
                         slideInHorizontally(PageSpring) { it },
                         slideOutHorizontally(PageSpring) { -it / 3 } + scaleOut(PageSpringFloat, targetScale = 0.94f) +
@@ -444,7 +470,7 @@ fun SettingsScreen(
             if (shown == null) {
                 menu(null)
             } else {
-                LargeTitlePage(title = shown.title, leading = { BackButton { page = null } }) { rows(shown) }
+                LargeTitlePage(title = shown.title, leading = { BackButton { page = shown.parent } }) { rows(shown) }
             }
         }
     }
@@ -459,7 +485,8 @@ private fun SettingsColumns(selected: SettingsPage, menu: @Composable (SettingsP
     Box(Modifier.fillMaxSize()) {
         SpaceBackdrop(Modifier.fillMaxSize())
         Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-            Box(Modifier.width(COLUMNS_MENU_WIDTH).fillMaxHeight()) { menu(selected) }
+            // A page opened from another lights that one.
+            Box(Modifier.width(COLUMNS_MENU_WIDTH).fillMaxHeight()) { menu(selected.parent ?: selected) }
             Box(Modifier.fillMaxHeight().width(0.5.dp).background(zen.hairline))
             AnimatedContent(
                 selected,
@@ -930,5 +957,136 @@ private fun MotionRows(
     if (missing != null) {
         Divider()
         ActionRow(missing, sound = UiSound.Kind.OPEN, onClick = onPermission)
+    }
+}
+
+/**
+ * The driving-test practice's page: what it does and the button to start it, the strength of the
+ * vibrations with a try of each (the whole point: feel them, and hear whether they can be heard),
+ * then what is silenced on the phone.
+ */
+@Composable
+private fun PracticeRows(
+    settings: SettingsState,
+    canVibrate: Boolean,
+    silenceAccess: Boolean,
+    onStart: () -> Unit,
+    onDemo: () -> Unit,
+    onSilenceAccess: () -> Unit,
+    onTest: (Buzz, BuzzStrength) -> Unit,
+    onStrength: (BuzzStrength) -> Unit,
+) {
+    Section(
+        null,
+        0,
+        footer = "Fait pour les leçons et la conduite accompagnée. Zenith ne dit jamais qui a la priorité : il prévient seulement " +
+            "de ce qui arrive, à toi de regarder. Vitesse : les limites d'un élève conducteur (110 sur autoroute, 100 sur voie " +
+            "rapide, 80 sur route), et trois vibrations dès 3 km/h de trop.\n\n" +
+            "Le trajet simulé rejoue en moins de quatre minutes une route de démo, avec ses vibrations, sans toucher au son du téléphone.",
+    ) {
+        InfoRow(
+            "Entraînement au permis",
+            if (canVibrate) {
+                "La carte seule, tout le son coupé, le téléphone en poche. Il vibre doucement quelques secondes avant chaque " +
+                    "carrefour, stop, feu, rond-point, priorité à droite, danger ou radar."
+            } else {
+                "Cet appareil ne vibre pas : seule la carte dira ce qui arrive."
+            },
+            icon = Glyphs.learner,
+            tint = Color(0xFF30B0C7),
+        )
+        Divider()
+        ActionRow("Commencer l'entraînement", sound = UiSound.Kind.OPEN, onClick = onStart)
+        Divider()
+        ActionRow("Essayer sur un trajet simulé", sound = UiSound.Kind.OPEN, onClick = onDemo)
+    }
+    if (canVibrate) {
+        // The strength and the tries play the vibration itself and no sound: a tap's sound would
+        // hide whether the vibration can be heard, which is what the driver checks here.
+        Section("Force des vibrations", 1, footer = "Touche une force pour la sentir, puis essaie chaque vibration, le téléphone dans ta poche.") {
+            BuzzStrength.entries.forEachIndexed { i, strength ->
+                if (i > 0) Divider()
+                Row(
+                    Modifier.fillMaxWidth().tap(sound = null, lift = 1f) {
+                        onStrength(strength)
+                        onTest(Buzz.INFO, strength)
+                    }.padding(horizontal = 18.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RowIcon(null, zen.accent)
+                    Column(Modifier.weight(1f)) {
+                        Text(strength.label, color = zen.text, fontSize = 17.sp)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            when (strength) {
+                                BuzzStrength.LIGHT -> "À peine sentie, presque sans bruit"
+                                BuzzStrength.MEDIUM -> "Bien sentie dans une poche de pantalon"
+                                BuzzStrength.STRONG -> "Pour une poche épaisse ou un manteau, un peu audible"
+                            },
+                            color = zen.secondary,
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp,
+                        )
+                    }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = strength == settings.buzzStrength,
+                        enter = fadeIn() + scaleIn(spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium), initialScale = 0.4f),
+                        exit = fadeOut(tween(150)),
+                    ) {
+                        Text("✓", color = zen.accent, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp))
+                    }
+                }
+            }
+        }
+        Section("Essayer les vibrations", 2) {
+            Buzz.entries.forEachIndexed { i, buzz ->
+                if (i > 0) Divider()
+                Row(
+                    Modifier.fillMaxWidth().tap(sound = null, lift = 1f) { onTest(buzz, settings.buzzStrength) }
+                        .padding(horizontal = 18.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RowIcon(Glyphs.vibrate, if (buzz == Buzz.SPEED) Destructive else if (buzz == Buzz.PRIORITY) Color(0xFFFF9F0A) else Color(0xFF0A84FF))
+                    Column(Modifier.weight(1f)) {
+                        Text(buzz.title, color = zen.text, fontSize = 17.sp)
+                        Spacer(Modifier.height(2.dp))
+                        Text(buzz.meaning, color = zen.secondary, fontSize = 13.sp, lineHeight = 17.sp)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "Essayer",
+                        color = zen.accent,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.background(zen.accent.copy(alpha = 0.14f), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+    Section(
+        "Son du téléphone",
+        3,
+        footer = "Tout revient comme avant à l'arrêt de l'entraînement. Le réveil n'est jamais touché.",
+    ) {
+        InfoRow("Musique, vidéos et Zenith", "Volume à zéro pendant l'entraînement", done = true, icon = Glyphs.volume, tint = Color(0xFFFF9F0A))
+        Divider()
+        InfoRow(
+            "Appels et notifications",
+            if (silenceAccess) {
+                "« Ne pas déranger » pendant l'entraînement : plus rien ne sonne ni ne vibre, à part le réveil et Zenith"
+            } else {
+                "Seulement en vibreur : leurs vibrations se mélangeraient à celles de Zenith. Autorise « Ne pas déranger » pour tout couper"
+            },
+            done = silenceAccess,
+            icon = Glyphs.moon,
+            tint = Color(0xFF5E5CE6),
+        )
+        if (!silenceAccess) {
+            Divider()
+            ActionRow("Autoriser « Ne pas déranger »", sound = UiSound.Kind.OPEN, onClick = onSilenceAccess)
+        }
     }
 }

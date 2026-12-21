@@ -195,6 +195,7 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 - Dans l'ordre : radar 1 passé trop vite, radar 2 à la limite, itinéraire de contrôle, virage dangereux, route de voitures radar (400 m après le virage, finie avant le tronçon), village à 50, tronçon de 800 m dont seule la fin est connue.
 - Mêmes sons, voix, carte, notification et petite fenêtre qu'une vraie conduite ; ni GPS, ni GPX, ni téléchargement. Les limites absentes de la D 107 sont complétées pour la démo seulement.
 - La démo suit les réglages d'annonces et le profil. Sa météo à l'écran ne change ni ses limites ni ses annonces.
+- Elle porte trois carrefours pour l'entraînement au permis (`PracticeWatch`, limites d'élève forcées par `DrivingSession.practice`) : voir `entrainement.md`.
 
 ## Tuiles en mémoire (`TileReader`, `RoadTiles`, `RoadNetwork`)
 

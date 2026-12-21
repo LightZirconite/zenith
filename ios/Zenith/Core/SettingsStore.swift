@@ -71,6 +71,12 @@ final class SettingsStore {
     var liveActivity: Bool { didSet { defaults.set(liveActivity, forKey: "live_activity") } }
     /** iOS: the small window opens by itself when Zenith goes to the background during a drive. */
     var autoPip: Bool { didSet { defaults.set(autoPip, forKey: "auto_pip") } }
+    /**
+     * How strong the driving-test practice's vibrations are (Buzzer), the core's BuzzStrength
+     * ordinal: 0 light (the default, not to be heard), 1 medium, 2 strong. Kept by name, as on Android.
+     */
+    var buzzStrength: Int { didSet { defaults.set(Self.buzzNames[min(max(buzzStrength, 0), 2)], forKey: "practice_buzz") } }
+    private static let buzzNames = ["LIGHT", "MEDIUM", "STRONG"]
 
     /**
      * When "Arrêter" was touched on a drive that started by itself (ms since 1970, 0: none): no
@@ -126,5 +132,6 @@ final class SettingsStore {
         d.removeObject(forKey: "voice_pause")
         liveActivity = bool("live_activity", true)
         autoPip = bool("auto_pip", true)
+        buzzStrength = d.string(forKey: "practice_buzz").flatMap { Self.buzzNames.firstIndex(of: $0) } ?? 0
     }
 }

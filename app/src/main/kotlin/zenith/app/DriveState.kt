@@ -24,6 +24,12 @@ enum class DriveOrigin {
 
     /** The phone started riding in a vehicle (activity recognition). */
     MOTION,
+
+    /**
+     * The driving-test practice (Réglages > Entraînement au permis): the map alone, every sound
+     * cut, the phone silenced ([PracticeSilence]), light vibrations instead ([Buzzer]).
+     */
+    PRACTICE,
 }
 
 /** Why a running drive has no position now ([zenith.core.GpsLoss]); the screen says it instead of a frozen speed. */
@@ -89,7 +95,7 @@ object DriveState {
      */
     val lastKnown: StateFlow<LatLon?> = _lastKnown
 
-    /** The running drive is the hidden simulated one. */
+    /** The running drive is a simulated one (the hidden demo, or the practice's). */
     val demo: StateFlow<Boolean> = _demo
 
     /** What started the running drive. */
@@ -102,10 +108,11 @@ object DriveState {
         _lastTrip.value = null
     }
 
-    internal fun started(origin: DriveOrigin) {
+    /** [demo]: the simulated drive, the hidden demo or the practice's. */
+    internal fun started(origin: DriveOrigin, demo: Boolean) {
         _snapshot.value = null
         _gps.value = GpsInfo()
-        _demo.value = origin == DriveOrigin.DEMO
+        _demo.value = demo
         _origin.value = origin
         _liveSpeed.value = null
         _gpsOutage.value = null

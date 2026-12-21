@@ -29,7 +29,7 @@ Les règles de décision sont dans `core/` et valent pour Android et iOS ; ce qu
 - **Date d'un point** : un module GPS qui donne une date fausse (compteur de semaines GPS : des années d'écart) est daté par l'horloge du système s'il s'en écarte de plus d'une heure (`Location.fixTimeMs`).
 - **Position du réseau en secours** (`listenRough`) : dès 4 s de silence du GPS (`ROUGH_AFTER_MS`), Zenith écoute aussi la position du réseau (Wi-Fi, antennes) toutes les 3 s (`ROUGH_EVERY_MS`), coupée dès que le GPS revient. Elle ne sert qu'à dire « pas perdu » à l'arrêt ; elle n'est **jamais** donnée au moteur d'alertes (à 100 m près, aucun radar ne peut être annoncé). Les délais et la voix « GPS perdu » sont dans `docs/agents/alertes.md` (`core/GpsLoss`).
 - **Tuiles autour de la dernière position connue** chargées dès le démarrage du service.
-- **Origine de la conduite gardée** (clé `drive_origin`, `DriveOrigin` : à la main, démo, en roulant, voiture) : relancé par Android après avoir été tué, le service reprend la même origine. Une conduite ainsi reprise n'est jamais cachée ni prise pour un faux départ (elle a déjà roulé, elle est peut-être dans un bouchon).
+- **Origine de la conduite gardée** (clé `drive_origin`, `DriveOrigin` : à la main, démo, en roulant, voiture, entraînement au permis ; un trajet simulé n'est pas gardé) : relancé par Android après avoir été tué, le service reprend la même origine. Une conduite ainsi reprise n'est jamais cachée ni prise pour un faux départ (elle a déjà roulé, elle est peut-être dans un bouchon).
 - **Fin de conduite propre** : une étape encore en cours sur le fil de conduite n'affiche ni ne dit plus rien après l'arrêt (pas de notification fantôme, pas d'état remis) ; la météo en cours de lecture n'écrit plus « pluie » après l'arrêt ; `UserSettings.update` est verrouillé (météo et réglages s'écrasaient) ; `NowPlaying` ne garde pas l'activité.
 - Le profil du conducteur (réglages) est appliqué en direct à `DrivingSession.profile`.
 - **Volume monté en conduite** (`core/DriveVolume`, clé `raise_volume`) : voir `docs/agents/son-musique.md`.
@@ -84,6 +84,7 @@ Les règles de décision sont dans `core/` et valent pour Android et iOS ; ce qu
 
 - « Arrêter » touché (écran, notification) sur une conduite **démarrée seule** (en roulant ou par la voiture) coupe tout démarrage automatique jusqu'à la fin du trajet : sortie du véhicule (`IN_VEHICLE` sortie) ou déconnexion de la voiture ; 12 h au plus si aucune fin n'arrive ; un « Démarrer » à la main lève la pause. Heure gardée dans la clé `auto_pause_since`.
 - Un arrêt à la main d'une conduite lancée à la main ne pause rien (aucune fin de trajet ne viendrait lever la pause).
+- L'entraînement au permis, lui, pause : on est encore en voiture, une conduite sonore ne doit pas repartir seule (pas son trajet simulé). Voir `entrainement.md`.
 - Pas de relance automatique d'une conduite dans les 2 min qui suivent un plantage Java (`CrashGuard`).
 
 ### Invitation unique à réactiver

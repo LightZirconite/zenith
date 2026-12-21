@@ -1,6 +1,9 @@
 package zenith.ios
 
 import zenith.core.AnnouncePrefs
+import zenith.core.Buzz
+import zenith.core.BuzzPattern
+import zenith.core.BuzzStrength
 import zenith.core.BBox
 import zenith.core.CanvasAnswer
 import zenith.core.CanvasSearch
@@ -93,6 +96,34 @@ object Bridge {
     fun setProfile(session: DrivingSession, probationary: Boolean, raining: Boolean, earlySpeeding: Boolean, possibleRadars: Boolean) {
         session.profile = DriverProfile(probationary, raining, earlySpeeding, possibleRadars)
     }
+
+    // ---- Driving-test practice ----
+
+    /** Vibrations instead of words, "too fast" from 3 km/h over (see DrivingSession.practice). */
+    fun setPractice(session: DrivingSession, on: Boolean) {
+        session.practice = on
+    }
+
+    private fun buzzOf(pulses: Int): Buzz = Buzz.entries.firstOrNull { it.pulses == pulses } ?: Buzz.INFO
+
+    private fun strengthOf(strength: Int): BuzzStrength = BuzzStrength.entries.getOrElse(strength) { BuzzStrength.LIGHT }
+
+    /** Start of each pulse of the vibration with [pulses] pulses (ms); [system]: the iPhone's own vibration (background). */
+    fun buzzStarts(pulses: Int, strength: Int, system: Boolean): List<Long> = BuzzPattern.startsMs(buzzOf(pulses), strengthOf(strength), system)
+
+    fun buzzPulseMs(strength: Int): Long = BuzzPattern.pulseMs(strengthOf(strength))
+
+    /** Core Haptics intensity, 0 to 1. */
+    fun buzzIntensity(strength: Int): Double = BuzzPattern.intensity(strengthOf(strength))
+
+    /** The strengths offered (Légère, Moyenne, Forte), in their order. */
+    fun buzzStrengths(): List<String> = BuzzStrength.entries.map { it.label }
+
+    /** Each vibration's name ("Deux vibrations"), by number of pulses (1, 2, 3). */
+    fun buzzTitles(): List<String> = Buzz.entries.map { it.title }
+
+    /** What each vibration means, by number of pulses (1, 2, 3). */
+    fun buzzMeanings(): List<String> = Buzz.entries.map { it.meaning }
 
     fun setRadars(session: DrivingSession, data: RadarData) {
         runCatching {
@@ -396,7 +427,7 @@ object Bridge {
 
     fun autoStartAllowed(sinceMs: Long, nowMs: Long): Boolean = AutoStartPause.allows(sinceMs, nowMs)
 
-    fun autoStartPausesOnStop(startedByItself: Boolean): Boolean = AutoStartPause.pausesOnStop(startedByItself)
+    fun autoStartPausesOnStop(startedByItself: Boolean, practice: Boolean): Boolean = AutoStartPause.pausesOnStop(startedByItself, practice)
 
     fun tapGain(volume: Int, max: Int): Float = Loudness.tapGain(volume, max)
 

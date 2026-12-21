@@ -25,9 +25,11 @@ struct DriveMap: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        // The signs on the map show the driver's limit: 110 for a 130 radar in the rain, as the alerts say.
+        // The signs on the map show the driver's limit: 110 for a 130 radar in the rain, as the alerts
+        // say; a learner's during the driving-test practice (core DrivingSession.practice).
         let settings = SettingsStore.shared
-        DriveMapSurface(snapshot: snapshot, lastKnown: lastKnown, radars: radars, zones: zones, patrols: DriveModel.shared.nearbyPatrols, carAt: carAt, carX: carX, dark: scheme != .light, rules: LimitRules(raining: settings.raining, probationary: settings.probationary))
+        let learner = settings.probationary || DriveModel.shared.practicing
+        DriveMapSurface(snapshot: snapshot, lastKnown: lastKnown, radars: radars, zones: zones, patrols: DriveModel.shared.nearbyPatrols, carAt: carAt, carX: carX, dark: scheme != .light, rules: LimitRules(raining: settings.raining, probationary: learner))
             .background(Zen.background)
     }
 }

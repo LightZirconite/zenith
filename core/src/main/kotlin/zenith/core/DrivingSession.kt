@@ -41,6 +41,8 @@ data class DriveSnapshot(
     val hazard: HazardAhead? = null,
     /** On a stretch the private radar cars keep driving at this time of the week. */
     val patrol: Boolean = false,
+    /** Driving-test practice ([DrivingSession.practice]): what comes, and the vibrations to play. */
+    val practice: PracticeStatus? = null,
 )
 
 /**
@@ -59,6 +61,18 @@ class DrivingSession(
     @kotlin.concurrent.Volatile
     var profile: DriverProfile = profile
 
+    /**
+     * Driving-test practice ([PracticeWatch]): vibrations instead of words, the limits of a
+     * learner (Code de la route R413-5: 110, 100, 80, as a new licence) and "too fast" from 3 km/h
+     * over the limit (one threshold everywhere, as with [DriverProfile.earlySpeeding]).
+     */
+    @kotlin.concurrent.Volatile
+    var practice: Boolean = false
+
+    /** The rules the limits follow: the driver's, a learner's in practice. */
+    private val rules: DriverProfile
+        get() = profile.let { if (practice) it.copy(probationary = true) else it }
+
     constructor(
         network: RoadNetwork?,
         radars: List<Radar>,
@@ -70,12 +84,13 @@ class DrivingSession(
     private val filter = KalmanFilter()
     private val stabilizer = SpeedStabilizer()
     private val matcher = MapMatcher(network)
-    private val effective: (Int) -> Int = { SpeedRules.effectiveLimit(it, this.profile.raining, this.profile.probationary) }
+    private val effective: (Int) -> Int = { SpeedRules.effectiveLimit(it, rules.raining, rules.probationary) }
     private val engine = AlertEngine(RadarIndex(radars), settings, effective)
     private var zoneTracker = ZoneTracker(zones)
     private val motion = MotionGate()
     private val hazards = HazardWatch()
     private val patrols = PatrolWatch()
+    private val practiceWatch = PracticeWatch()
 
     /** Swaps in a newer radar list (e.g. after a pack download) without resetting the drive. */
     fun setRadars(radars: List<Radar>) {
@@ -126,7 +141,8 @@ class DrivingSession(
         val roadLimit = road?.limitKmh?.takeIf { sure }
         val moving = motion.update(state, fix)
         val shown = stabilizer.update(fix, state.speedMps)
-        engine.earlySpeeding = profile.earlySpeeding
+        val practicing = practice
+        engine.earlySpeeding = profile.earlySpeeding || practicing
         engine.possibleRadars = profile.possibleRadars
         val out = engine.step(state, road, net, motion = moving, shownKmh = shown)
         // A phone at home next to a control itinerary must not enter it either.
@@ -136,6 +152,11 @@ class DrivingSession(
             radars.near(p, HAZARD_RADAR_M).any { it.type == RadarType.LEVEL_CROSSING }
         }
         val (patrol, patrolEvents) = patrols.step(state.timeMs, state.position, road?.segment?.takeIf { sure }, moving == Motion.MOVING)
+        val practiceStatus = if (practicing) {
+            practiceWatch.step(state.timeMs, out.path, moving == Motion.MOVING, state.speedMps * 3.6, out.events, net)
+        } else {
+            null
+        }
         return DriveSnapshot(
             timeMs = state.timeMs,
             position = state.position,
@@ -153,10 +174,11 @@ class DrivingSession(
             events = out.events + zone.events + hazardEvents + patrolEvents,
             estimated = estimated,
             zone = zone.status,
-            rainLowered = roadLimit != null && profile.raining && SpeedRules.rainLimit(roadLimit) < roadLimit &&
-                (!profile.probationary || SpeedRules.rainLimit(roadLimit) < SpeedRules.probationaryLimit(roadLimit)),
+            rainLowered = roadLimit != null && rules.raining && SpeedRules.rainLimit(roadLimit) < roadLimit &&
+                (!rules.probationary || SpeedRules.rainLimit(roadLimit) < SpeedRules.probationaryLimit(roadLimit)),
             hazard = hazard,
             patrol = patrol,
+            practice = practiceStatus,
         ).also { last = it }
     }
 

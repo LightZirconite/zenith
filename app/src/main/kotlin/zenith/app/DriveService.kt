@@ -86,7 +86,12 @@ class DriveService : Service(), LocationListener {
     private var ending = false
     private var started = false
     private var origin = DriveOrigin.HAND
-    private val demo get() = origin == DriveOrigin.DEMO
+
+    /** The simulated drive ([DemoDrive]): the hidden demo, or the practice's. */
+    private var demo = false
+
+    /** The driving-test practice: no sound at all from Zenith, light vibrations instead ([Buzzer]). */
+    private val practice get() = origin == DriveOrigin.PRACTICE
 
     /**
      * Started by the activity recognition, which sometimes says "in a vehicle" on a sofa: the drive
@@ -193,7 +198,7 @@ class DriveService : Service(), LocationListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             // "Arrêter" in the notification.
-            if (started) UserSettings.stoppedByHand(this, origin)
+            if (started && !demo) UserSettings.stoppedByHand(this, origin)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -252,10 +257,12 @@ class DriveService : Service(), LocationListener {
             ACTION_DEMO -> DriveOrigin.DEMO
             ACTION_AUTO -> DriveOrigin.CAR
             ACTION_MOTION -> DriveOrigin.MOTION
+            ACTION_PRACTICE, ACTION_PRACTICE_DEMO -> DriveOrigin.PRACTICE
             // Restarted by Android after it killed the app: the drive keeps what started it.
             null -> UserSettings.rememberedOrigin(this)?.takeIf { intent == null && it != DriveOrigin.DEMO } ?: DriveOrigin.HAND
             else -> DriveOrigin.HAND
         }
+        demo = origin == DriveOrigin.DEMO || intent?.action == ACTION_PRACTICE_DEMO
         // Not a drive picked up again by Android: that one did drive, and may stand in a jam now.
         hidden = origin == DriveOrigin.MOTION && intent != null
         createChannel()
@@ -276,18 +283,26 @@ class DriveService : Service(), LocationListener {
         started = true
         CarLink.cancelTapToStart(this)
         UserSettings.init(this)
-        UserSettings.rememberOrigin(this, origin)
+        // A simulated drive is never picked up again by Android: nothing to remember.
+        UserSettings.rememberOrigin(this, origin.takeIf { !demo })
         ducker = AudioDucker(this)
         speaker = Speaker(this, ducker)
         tones = TonePlayer(ducker)
+        // The phone silenced for the practice (not its simulated drive, tried at home); any other
+        // drive first puts back what a practice that ended badly (a crash) left silenced.
+        if (practice && !demo) PracticeSilence.apply(this) else PracticeSilence.restore(this)
         if (hidden) {
             DriveState.waiting(true)
         } else {
-            DriveState.started(origin)
-            raiseVolume()
-            NowPlaying.start(this)
+            DriveState.started(origin, demo)
+            // The practice: no volume raised, no music bar (nor its Canvas).
+            if (!practice) {
+                raiseVolume()
+                NowPlaying.start(this)
+            }
         }
         if (demo) startDemo() else startLive()
+        session.practice = practice
         // Started by the car (or a drive picked up again): the small window opens at once over
         // whatever is in front. Started by the riding: once the GPS confirms it ([reveal]).
         if (!hidden && (origin == DriveOrigin.MOTION || origin == DriveOrigin.CAR)) MainActivity.openSmallWindow(this)
@@ -312,7 +327,7 @@ class DriveService : Service(), LocationListener {
             origin = by
             UserSettings.rememberOrigin(this, origin)
         }
-        DriveState.started(origin)
+        DriveState.started(origin, demo)
         raiseVolume()
         NowPlaying.start(this)
         repostNotification()
@@ -415,7 +430,7 @@ class DriveService : Service(), LocationListener {
     /** Chime then "GPS perdu, plus d'alertes" (or its return), if the driver wants to hear it. */
     private fun sayOutage(say: GpsLossVoice.Say) {
         val s = UserSettings.state.value
-        if (destroyed || hidden || !s.sayGps) return
+        if (destroyed || hidden || practice || !s.sayGps) return
         tones.play(Tone.CHIME)
         if (s.voice) speaker.say(say.text, delayMs = tones.durationMs(Tone.CHIME) + 80, pauseMusic = s.pauseMusic)
     }
@@ -451,13 +466,16 @@ class DriveService : Service(), LocationListener {
                     val raining = rain.report(now)
                     if (raining != s.raining) {
                         UserSettings.update(this@DriveService) { it.copy(raining = raining) }
-                        tones.play(Tone.CHIME)
-                        if (s.voice) {
-                            speaker.say(
-                                if (raining) "Pluie, limites abaissées" else "Fin de la pluie, limites normales",
-                                delayMs = tones.durationMs(Tone.CHIME) + 80,
-                                pauseMusic = s.pauseMusic,
-                            )
+                        // The practice says nothing: the lower limits are enough.
+                        if (!practice) {
+                            tones.play(Tone.CHIME)
+                            if (s.voice) {
+                                speaker.say(
+                                    if (raining) "Pluie, limites abaissées" else "Fin de la pluie, limites normales",
+                                    delayMs = tones.durationMs(Tone.CHIME) + 80,
+                                    pauseMusic = s.pauseMusic,
+                                )
+                            }
                         }
                     }
                 }
@@ -619,6 +637,7 @@ class DriveService : Service(), LocationListener {
             DriveState.nearby(radarIndex.near(snapshot.position, 3_000.0), zones, patrols)
         }
         snapshot.events.forEach(::announce)
+        snapshot.practice?.buzzes?.forEach { Buzzer.play(this, it, UserSettings.state.value.buzzStrength) }
         danger = snapshot.alerts.firstOrNull { it.overLimit }
             ?.let { Triple(SystemClock.elapsedRealtime(), it.distanceM, (snapshot.speedKmh ?: 0) / 3.6) }
         refreshNotification(snapshot)
@@ -626,8 +645,9 @@ class DriveService : Service(), LocationListener {
 
     /** Tone first, then the spoken text right after it; what is heard is the driver's choice (core [Announcer.plan]). */
     private fun announce(event: AlertEvent) {
-        // Stopped on the main thread while this step ran: nothing more is said. Hidden: not a drive yet.
-        if (destroyed || hidden) return
+        // Stopped on the main thread while this step ran: nothing more is said. Hidden: not a drive
+        // yet. The practice: never a sound, its vibrations come from the snapshot.
+        if (destroyed || hidden || practice) return
         val settings = UserSettings.state.value
         val plan = Announcer.plan(event, settings.announce) ?: return
         val tone = plan.cue?.let { Tone.valueOf(it.name) }
@@ -644,7 +664,7 @@ class DriveService : Service(), LocationListener {
      */
     private fun dangerBeep() {
         val (seenMs, distanceM, speedMps) = danger ?: return
-        if (hidden) return
+        if (hidden || practice) return
         val settings = UserSettings.state.value
         if (!settings.dangerBeeps || speaker.speaking) return // never over the voice
         if (dangerBeeps.due(SystemClock.elapsedRealtime(), seenMs, distanceM, speedMps)) tones.play(Tone.DANGER, pauseMusic = settings.pauseMusic)
@@ -671,6 +691,7 @@ class DriveService : Service(), LocationListener {
             tones.release()
             ducker.shutdown()
             NowPlaying.stop()
+            if (practice && !demo) PracticeSilence.restore(this)
         }
         driveExecutor.shutdown()
         // The next drive starts from the weather again, not from this drive's rain.
@@ -686,7 +707,7 @@ class DriveService : Service(), LocationListener {
      * re-posts it every 30 s anyway so it comes back if it was dismissed.
      */
     private fun refreshNotification(s: DriveSnapshot) {
-        val key = Triple(s.speedKmh, s.limitKmh, listOfNotNull(sectionText(s), nextRadarText(s), zoneText(s), "patrol".takeIf { s.patrol }).joinToString())
+        val key = Triple(s.speedKmh, s.limitKmh, listOfNotNull(sectionText(s), nextRadarText(s), zoneText(s), "patrol".takeIf { s.patrol }, s.practice?.next?.label).joinToString())
         val stale = s.timeMs - lastNotifiedAtMs >= 30_000
         if (!stale && (key == lastNotified || s.timeMs - lastNotifiedAtMs < 2_000)) return
         lastNotified = key
@@ -724,6 +745,23 @@ class DriveService : Service(), LocationListener {
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
                 .setShowWhen(false)
+                .build()
+        }
+        if (practice) {
+            // The practice: what it is and what comes next (no distance: refreshed every 2 s at most).
+            val next = s?.practice?.next
+            return NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(if (demo) "Entraînement au permis · trajet simulé" else "Entraînement au permis · son coupé")
+                .setContentText(next?.let { "Ensuite : ${it.label}" } ?: "Le téléphone vibre avant chaque carrefour")
+                .setContentIntent(open)
+                .setDeleteIntent(reshow)
+                .addAction(0, "Arrêter", stop)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setShowWhen(false)
+                .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
                 .build()
         }
         val outage = DriveState.gpsOutage.value
@@ -794,6 +832,8 @@ class DriveService : Service(), LocationListener {
         private const val ACTION_DEMO = "zenith.app.DEMO"
         private const val ACTION_AUTO = "zenith.app.AUTO"
         private const val ACTION_MOTION = "zenith.app.MOTION"
+        private const val ACTION_PRACTICE = "zenith.app.PRACTICE"
+        private const val ACTION_PRACTICE_DEMO = "zenith.app.PRACTICE_DEMO"
         /** The drive's own pace through the pipeline, whatever the receiver's rate. */
         private const val PIPELINE_EVERY_MS = 900L
         /** GPS silent this long: the network position is asked for meanwhile ([listenRough]). */
@@ -855,6 +895,19 @@ class DriveService : Service(), LocationListener {
         /** Car gone: ends the drive only if [origin] started it. */
         fun stopIfStartedBy(context: Context, origin: DriveOrigin) {
             if (DriveState.running.value && DriveState.origin.value == origin) stop(context)
+        }
+
+        /** The driving-test practice (Réglages > Entraînement au permis); no drive may run already. */
+        fun startPractice(context: Context) {
+            if (!canLocate(context) || DriveState.running.value || DriveState.waiting.value) return
+            UserSettings.resumeAutoStart(context)
+            ContextCompat.startForegroundService(context, Intent(context, DriveService::class.java).setAction(ACTION_PRACTICE))
+        }
+
+        /** The practice on the simulated drive, to feel its vibrations at home (the phone's sound untouched). */
+        fun startPracticeDemo(context: Context) {
+            if (!canLocate(context) || DriveState.running.value || DriveState.waiting.value) return
+            ContextCompat.startForegroundService(context, Intent(context, DriveService::class.java).setAction(ACTION_PRACTICE_DEMO))
         }
 
         /** Hidden simulated drive, to see and hear the alerts without driving. */

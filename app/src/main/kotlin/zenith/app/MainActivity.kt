@@ -82,6 +82,8 @@ class MainActivity : ComponentActivity() {
         CrashGuard.install(this)
         val prefs = getSharedPreferences("zenith", MODE_PRIVATE)
         UserSettings.init(this)
+        // A practice that ended badly (crash, phone restarted) left the phone silenced: put back now.
+        if (!DriveState.running.value && !DriveState.waiting.value) PracticeSilence.restore(this)
         UiSound.init(this)
         SpotifyAuth.init(this)
         inPip.value = isInPictureInPictureMode
@@ -99,6 +101,9 @@ class MainActivity : ComponentActivity() {
             val pip by inPip.collectAsStateWithLifecycle()
             val smallSoon by openingSmall.collectAsStateWithLifecycle()
             val demo by DriveState.demo.collectAsStateWithLifecycle()
+            val origin by DriveState.origin.collectAsStateWithLifecycle()
+            // The driving-test practice: its own screen, no music, no small window, the screen may sleep.
+            val practicing = running && origin == DriveOrigin.PRACTICE
             val settings by UserSettings.state.collectAsStateWithLifecycle()
             val media by NowPlaying.state.collectAsStateWithLifecycle()
             val startNow by startRequested.collectAsStateWithLifecycle()
@@ -214,10 +219,12 @@ class MainActivity : ComponentActivity() {
             }
 
             // While driving: screen stays on, and leaving the app opens the picture-in-picture window.
-            LaunchedEffect(running) {
-                pipWanted = running
+            // Not in practice: the phone is in a pocket, its screen goes off as usual (the
+            // vibrations go on) and nothing opens over another app.
+            LaunchedEffect(running, practicing) {
+                pipWanted = running && !practicing
                 updatePip()
-                if (running) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                if (running && !practicing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 // The drive ended in the small window (parked, car gone, demo over): it closes
                 // instead of staying frozen on the last speed over Waze.
@@ -236,7 +243,7 @@ class MainActivity : ComponentActivity() {
             // Activity recognition follows the setting and the permissions (renewed at each start too).
             LaunchedEffect(permissions.motion, settings.motionWanted) { Motion.sync(context) }
             // Music bar: picks up a notification access granted during the drive.
-            LaunchedEffect(resumeCount, running) { if (running) NowPlaying.start(context) }
+            LaunchedEffect(resumeCount, running, practicing) { if (running && !practicing) NowPlaying.start(context) }
             // Parked: install as soon as the update is downloaded (silent once Zenith installed itself once).
             // Driving: it waits for the stop (installing restarts Zenith, the drive would end).
             LaunchedEffect(update, running, permissions.installs) {
@@ -276,9 +283,11 @@ class MainActivity : ComponentActivity() {
 
             val screen = when {
                 showWelcome -> Screen.WELCOME
+                practicing -> Screen.PRACTICE
                 showSettings -> Screen.SETTINGS
                 else -> Screen.DRIVE
             }
+            val silenceAccess = remember(resumeCount) { PracticeSilence.policyAccess(context) }
             if (pip || smallSoon) {
                 // The small window stays dark whatever the appearance: over Waze or Maps, a light
                 // square would glare, and its map and Canvas are made for the dark.
@@ -325,6 +334,42 @@ class MainActivity : ComponentActivity() {
                     onCheckUpdate = { scope.launch { Updater.checkAndDownload(context, force = true) } },
                     onWhatsNew = { scope.launch { WhatsNew.open(context) } },
                     onSamsungSleep = if (Permissions.samsung) ::openSamsungSleep else null,
+                    onStartPractice = {
+                        scope.launch {
+                            // A drive under way (or waiting for the road) ends first: the practice is a drive of its own.
+                            if (DriveState.running.value || DriveState.waiting.value) {
+                                DriveService.stop(context)
+                                repeat(40) { if (DriveState.running.value || DriveState.waiting.value) delay(50) }
+                            }
+                            DriveService.startPractice(context)
+                            showSettings = false
+                        }
+                    },
+                    onPracticeDemo = {
+                        if (!DriveState.running.value && !DriveState.waiting.value) {
+                            DriveService.startPracticeDemo(context)
+                            showSettings = false
+                        } else {
+                            UiSound.failed()
+                        }
+                    },
+                    onTestBuzz = { buzz, strength -> Buzzer.play(context, buzz, strength) },
+                    silenceAccess = silenceAccess,
+                    onSilenceAccess = { openSettings(PracticeSilence.accessIntent()) },
+                    canVibrate = remember { Buzzer.available(context) },
+                )
+                Screen.PRACTICE -> PracticeScreen(
+                    snapshot = snapshot,
+                    radars = radars,
+                    zones = zones,
+                    data = data,
+                    demo = demo,
+                    silenceAccess = silenceAccess,
+                    onStop = {
+                        // The simulated drive is no trip: the automatic start is not paused for it.
+                        if (DriveState.running.value && !DriveState.demo.value) UserSettings.stoppedByHand(context, DriveState.origin.value)
+                        DriveService.stop(context)
+                    },
                 )
                 Screen.WELCOME -> Onboarding(
                     permissions = permissions,
@@ -657,4 +702,4 @@ private val PushSpring = spring(dampingRatio = 1f, stiffness = 420f, visibilityT
 private val PushSpringFloat = spring<Float>(dampingRatio = 1f, stiffness = 420f)
 
 /** The full screens, for the transitions between them (the small window has none). */
-private enum class Screen { DRIVE, SETTINGS, WELCOME }
+private enum class Screen { DRIVE, SETTINGS, WELCOME, PRACTICE }

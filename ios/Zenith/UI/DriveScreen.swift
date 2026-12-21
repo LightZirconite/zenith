@@ -742,7 +742,7 @@ struct DriveScreen: View {
             // Each satellite locked during the search: a soft "tac", higher each time.
             .onChange(of: LockCue(used: sky.used, phase: phase), initial: true) { _, cue in
                 let n = min(cue.used, 4)
-                guard cue.phase == .search, n > flight.heardLocks else { return }
+                guard cue.phase == .search, n > flight.heardLocks, !model.practicing else { return }
                 change { $0.heardLocks = n }
                 WarpSound.shared.lock(n)
             }
@@ -790,6 +790,8 @@ struct DriveScreen: View {
         let sound = WarpSound.shared
         let before = heardPhase
         heardPhase = cue.phase
+        // The driving-test practice has its own screen and no sound: this one, leaving, stays quiet.
+        guard !model.practicing else { return }
         if cue.phase == .search && !cue.flightOver {
             if before == .idle {
                 sound.musicAway()

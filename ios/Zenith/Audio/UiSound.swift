@@ -98,6 +98,8 @@ enum UiSound {
     static func play(_ kind: Kind, long: Bool = false) {
         touch(kind, long: long)
         guard kind != .silent, SettingsStore.shared.uiSounds, let data = wavs[kind] else { return }
+        // The driving-test practice cuts every sound, the buttons' too (the touch's tick stays).
+        if DriveModel.shared.practicing { return }
         var pool = pools[kind] ?? []
         let player: AVAudioPlayer
         if let free = pool.first(where: { !$0.isPlaying }) {

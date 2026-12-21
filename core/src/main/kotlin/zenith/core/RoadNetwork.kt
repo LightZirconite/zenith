@@ -14,6 +14,26 @@ enum class HazardKind(val label: String, val spoken: String) {
 }
 
 /**
+ * What a driver arriving at a junction meets there, for the driving-test practice ([PracticeWatch]),
+ * from the tile's "junctions" (indices match build_roads.py). [PRIORITY_RIGHT]: roads of the same
+ * importance with nothing mapped, one can come from the right; [PLAIN]: a smaller road coming onto
+ * a bigger one with no sign mapped.
+ */
+enum class JunctionKind(val label: String) {
+    STOP("Stop"),
+    GIVE_WAY("Cédez le passage"),
+    SIGNALS("Feux"),
+    ROUNDABOUT("Rond-point"),
+    PRIORITY_RIGHT("Priorité à droite"),
+    PLAIN("Carrefour"),
+}
+
+/** A junction at one end of a segment: its last point for a driver travelling forward ([atEnd]), else its first for one travelling backward. */
+data class RoadJunction(val kind: JunctionKind, val atEnd: Boolean) {
+    fun applies(forward: Boolean): Boolean = atEnd == forward
+}
+
+/**
  * A danger on a segment, [offsetM] from its start (forward travel). [direction]: 0 both ways, 1
  * only travelling forward, 2 only backward (a sign facing one way).
  */
@@ -39,6 +59,8 @@ data class RoadSegment(
     val hazards: List<RoadHazard> = emptyList(),
     /** When the private radar cars usually drive this piece of road ([PatrolSlots]); 0: never seen there. */
     val patrolSlots: Int = 0,
+    /** What a driver meets at its ends (driving-test practice), from the tile's "junctions". */
+    val junctions: List<RoadJunction> = emptyList(),
 ) {
     init {
         require(points.size >= 2) { "segment $id needs at least 2 points" }

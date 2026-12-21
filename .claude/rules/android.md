@@ -9,3 +9,4 @@ Tu touches à l'appli Android. Avant de modifier :
 - La même modification doit exister sur iPhone dans le même push (`ios/`, voir `docs/agents/ios.md`).
 - La logique testable va dans `core/`, pas ici.
 - Toute API plus récente qu'Android 8 est gardée par un test de version : l'auteur teste sur un autoradio Android 10.
+- Entraînement au permis (`Practice*`, `Buzzer`) : lis `docs/agents/entrainement.md`.

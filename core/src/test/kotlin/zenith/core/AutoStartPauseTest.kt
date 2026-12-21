@@ -23,5 +23,6 @@ class AutoStartPauseTest {
     fun `only a drive that started by itself is paused by its stop`() {
         assertTrue(AutoStartPause.pausesOnStop(startedByItself = true))
         assertFalse(AutoStartPause.pausesOnStop(startedByItself = false))
+        assertTrue(AutoStartPause.pausesOnStop(startedByItself = false, practice = true))
     }
 }
