@@ -37,6 +37,23 @@ class SpotifyDuckTest {
     }
 
     @Test
+    fun `music elsewhere is paused, volume commands or not, a phone only when asked`() {
+        assertTrue(SpotifyDuck.shouldPause("Automobile", playing = true, premium = null))
+        assertFalse(SpotifyDuck.shouldPause("Automobile", playing = false, premium = true))
+        assertFalse(SpotifyDuck.shouldPause("Automobile", playing = true, premium = false))
+        assertFalse(SpotifyDuck.shouldPause("Smartphone", playing = true, premium = true))
+        assertTrue(SpotifyDuck.shouldPause("Smartphone", playing = true, premium = true, phoneToo = true))
+    }
+
+    @Test
+    fun `paused music plays again unless it moved elsewhere`() {
+        assertTrue(SpotifyDuck.shouldResume("car", activeOn = "car"))
+        // No answer from Spotify: tried, silence would last.
+        assertTrue(SpotifyDuck.shouldResume("car", activeOn = null))
+        assertFalse(SpotifyDuck.shouldResume("car", activeOn = "kitchen"))
+    }
+
+    @Test
     fun `ducked to a quarter, never below the floor nor above the volume`() {
         assertEquals(20, SpotifyDuck.duckedVolume(80))
         assertEquals(25, SpotifyDuck.duckedVolume(100))

@@ -32,6 +32,8 @@ final class AppleMusicPlayer {
     private var following = false
     private var observers: [NSObjectProtocol] = []
     private var artKey: String?
+    /** Paused by an alert, to play again after it. */
+    private var pausedForAlert = false
 
     /** A drive started: follow the player. */
     func start() {
@@ -88,7 +90,20 @@ final class AppleMusicPlayer {
         artKey = nil
     }
 
+    func pauseForAlert() {
+        guard following, MPMediaLibrary.authorizationStatus() == .authorized, player.playbackState == .playing else { return }
+        player.pause()
+        pausedForAlert = true
+    }
+
+    func resumeAfterAlert() {
+        guard pausedForAlert else { return }
+        pausedForAlert = false
+        if player.playbackState != .playing { player.play() }
+    }
+
     func playPause() {
+        pausedForAlert = false
         guard let t = track else { return }
         if t.playing { player.pause() } else { player.play() }
         readSoon()

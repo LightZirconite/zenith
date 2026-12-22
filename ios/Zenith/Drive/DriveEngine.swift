@@ -579,7 +579,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         )
         // The practice says nothing: its screen shows the loss.
         guard !say.isEmpty, settings.sayGps, !practice, let tones else { return }
-        tones.play(.chime)
+        tones.play(.chime, pauseMusic: settings.pauseMusic)
         if settings.voice { speaker?.say(say, delayMs: tones.durationMs(.chime) + 80, pauseMusic: settings.pauseMusic) }
     }
 
@@ -773,7 +773,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         // The practice: never a sound, its vibrations come from the snapshot.
         guard !practice, let tones, let cue = e.cue else { return }
         let tone = Tone(cue: cue)
-        if let tone { tones.play(tone) }
+        if let tone { tones.play(tone, pauseMusic: settings.pauseMusic) }
         guard settings.voice, let text = e.text else { return }
         // What changes the driver's speed now goes first, dropping older announcements still queued.
         speaker?.say(text, delayMs: tone.map { tones.durationMs($0) + 80 } ?? 0, urgent: e.urgent, pauseMusic: settings.pauseMusic)
@@ -849,7 +849,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         settings.raining = raining
         // The practice says nothing: the lower limits are enough.
         guard !practice else { return }
-        tones?.play(.chime)
+        tones?.play(.chime, pauseMusic: settings.pauseMusic)
         if settings.voice, let tones {
             speaker?.say(
                 raining ? "Pluie, limites abaissées" : "Fin de la pluie, limites normales",

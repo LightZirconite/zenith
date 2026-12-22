@@ -134,12 +134,13 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 - Sons de boutons, vidéo Canvas, petite fenêtre, décollage : session mixable (`ensureActive`), la musique n'est jamais touchée.
 - La session n'est jamais rendue tant qu'un son de Zenith joue (`track` sur chaque lecteur).
 - **Pause réelle pendant les alertes** (réglage `alerts_pause`) : iOS n'interrompt une autre appli que quand une session non mixable *devient active* ; pendant une conduite, celle de Zenith l'est presque toujours déjà, et changer seulement sa catégorie laissait la musique jouer, baissée. `AudioFocus.pauseNow` rend la session inactive un instant puis la réactive non mixable, dans un blanc entre deux sons de Zenith (sinon ils seraient coupés ; 4 s au plus, puis la musique reste baissée). Une phrase qui met la musique en pause attend ce moment (`acquire(pause:whenReady:)`) ; le temps passé compte dans son silence d'avant. Bips de danger : `TonePlayer.play(.danger, pauseMusic:)`.
-- **Limite d'iOS** : en fond, iOS peut refuser d'interrompre une autre appli ; la musique reste alors baissée.
+- **Refus d'iOS** : en fond (Waze devant), iOS peut refuser d'interrompre une autre appli. Zenith met alors en pause lui-même ce qu'il peut commander, et le relance après : Spotify par le compte connecté (`SpotifyRemoteDuck.pause(phoneToo: true)`), Apple Music par le lecteur du système. Les autres (YouTube, Deezer) restent baissés : iOS ne laisse pas les commander.
+- **Retour progressif** : session rendue (les lecteurs repartent), reprise aussitôt en baisse, puis relâchée 0,7 s plus tard (`riseMs`).
 - **Services audio relancés par iOS** (`mediaServicesWereReset`) : les lecteurs de sons et la voix sont refaits. Après un appel, la session est reprise.
 - **Voix** : la voix française est cherchée au lancement, en fond (`Speaker.prewarm`), pour que « Démarrer » réponde tout de suite ; pas trouvée, elle est cherchée de nouveau à chaque conduite.
 - **Musique pendant le décollage** : baissée, jamais mise en pause (un lecteur en pause ne reprend qu'en rendant la session, ce qui couperait les sons de l'appli) ; la baisse se lève 0,8 s après le boum. Volume, musique et Activité en direct sont lancés 0,35 s après l'appui sur « Démarrer ».
 - **Volume monté en conduite** (`VolumeRaiser`) : iOS n'a pas d'API ; la glissière d'un `MPVolumeView` hors écran le fait, Zenith devant. Elle est retirée de la fenêtre après usage.
-- **Spotify sur un autre appareil** (`SpotifyRemoteDuck`, règles dans `core/SpotifyDuck`) : branché sur `AudioFocus`, baisse au premier son, retour dès que la baisse s'arrête (sans attendre que la session soit rendue), même si un appel a pris la session. iOS 16+ ne donne aux applis que « iPhone » comme nom d'appareil alors que Spotify dit « iPhone de … » : un téléphone n'est donc jamais baissé à distance (voir `docs/agents/son-musique.md`).
+- **Spotify sur un autre appareil** (`SpotifyRemoteDuck`, règles dans `core/SpotifyDuck`) : branché sur `AudioFocus`, baisse au premier son, pause une fois bas (réglage `alerts_pause`), retour dès que la baisse s'arrête (sans attendre que la session soit rendue), même si un appel a pris la session. iOS 16+ ne donne aux applis que « iPhone » comme nom d'appareil alors que Spotify dit « iPhone de … » : un téléphone n'est donc jamais baissé à distance (voir `docs/agents/son-musique.md`).
 - **Ouvrir une autre appli** : `UiSound.open(url)`, le son du bouton part quand iOS dit qu'elle s'est ouverte.
 
 ## Musique
@@ -197,11 +198,11 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 Rien ne tourne dans le conteneur, et le Swift n'est compilé que par `ios.yml`. En particulier, jamais vérifié sur l'iPhone :
 
 - la petite fenêtre sans commandes de lecteur (`controlsStyle`) et sa fluidité avec le Canvas ;
-- la vraie pause de la musique pendant les alertes (`pauseNow`), et son refus possible en fond ;
+- la vraie pause de la musique pendant les alertes (`pauseNow`), son retour en douceur, et la pause par Spotify ou Apple Music quand iOS refuse ;
 - le volume monté par `MPVolumeView` ;
 - le sens du faisceau de la boussole, téléphone debout sur un support ;
 - le verre liquide, les interrupteurs et l'aspect iOS 27 des commandes ;
 - le thème « Automatique » qui suit le téléphone ;
-- Spotify baissé sur un autoradio ou une enceinte (jamais essayé en voiture) ;
+- Spotify baissé puis mis en pause sur un autoradio ou une enceinte (jamais essayé en voiture) ;
 - le démarrage en roulant caché jusqu'à la confirmation, la reprise d'une conduite après que iOS a tué l'appli et sa notification ;
 - le tri des positions Wi-Fi (seuils de 30 et 100 m) dans un tunnel, un parking, en ville.

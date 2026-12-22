@@ -448,7 +448,7 @@ class DriveService : Service(), LocationListener {
     private fun sayOutage(say: GpsLossVoice.Say) {
         val s = UserSettings.state.value
         if (destroyed || hidden || practice || !s.sayGps) return
-        tones.play(Tone.CHIME)
+        tones.play(Tone.CHIME, pauseMusic = s.pauseMusic)
         if (s.voice) speaker.say(say.text, delayMs = tones.durationMs(Tone.CHIME) + 80, pauseMusic = s.pauseMusic)
     }
 
@@ -485,7 +485,7 @@ class DriveService : Service(), LocationListener {
                         UserSettings.update(this@DriveService) { it.copy(raining = raining) }
                         // The practice says nothing: the lower limits are enough.
                         if (!practice) {
-                            tones.play(Tone.CHIME)
+                            tones.play(Tone.CHIME, pauseMusic = s.pauseMusic)
                             if (s.voice) {
                                 speaker.say(
                                     if (raining) "Pluie, limites abaissées" else "Fin de la pluie, limites normales",
@@ -668,7 +668,7 @@ class DriveService : Service(), LocationListener {
         val settings = UserSettings.state.value
         val plan = Announcer.plan(event, settings.announce) ?: return
         val tone = plan.cue?.let { Tone.valueOf(it.name) }
-        tone?.let(tones::play)
+        tone?.let { tones.play(it, pauseMusic = settings.pauseMusic) }
         if (!settings.voice) return
         plan.text?.let {
             speaker.say(it, delayMs = tone?.let { t -> tones.durationMs(t) + 80 } ?: 0, urgent = plan.urgent, pauseMusic = settings.pauseMusic)

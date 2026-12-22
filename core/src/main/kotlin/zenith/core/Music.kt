@@ -176,3 +176,20 @@ class MusicGate {
         return heard
     }
 }
+
+/**
+ * The players an alert stopped. Most stop and start again by themselves when Android asks; some do
+ * not (YouTube above all), so the app checks: one still playing [STILL_PLAYING_MS] after the
+ * request is paused, one still paused [NOT_BACK_MS] after the music was given back is started.
+ */
+object AlertPause {
+    const val STILL_PLAYING_MS = 600L
+    const val NOT_BACK_MS = 800L
+
+    /**
+     * The player to start again among those [stopped] (most recent first), or null: something plays
+     * already (it came back, or the driver chose something else), or a call is under way.
+     */
+    fun toRelaunch(stopped: List<String>, paused: Set<String>, anyPlaying: Boolean, inCall: Boolean): String? =
+        if (anyPlaying || inCall) null else stopped.firstOrNull { it in paused }
+}

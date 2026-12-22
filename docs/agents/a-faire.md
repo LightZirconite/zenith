@@ -5,7 +5,6 @@ Fiche pour les agents : ce qui reste ouvert. Les règles valables pour toute tâ
 ## À décider par l'auteur (demander avant de faire)
 
 - **Seuils des voitures radar trop larges.** Au premier vrai passage, 43 638 cellules sur 87 773 sont « régulières » et 49 147 km de routes sont marqués : presque toute route principale est « chaude » toute la journée en semaine, l'annonce perd son sens. Resserrer `RULES` dans `build_patrols.py` (voir `donnees.md`). Idées pas faites : distinguer les deux sens, peser par les excès relevés.
-- **Musique qui ne repart pas après une alerte.** Certains lecteurs (YouTube surtout) ne reprennent pas seuls après une pause. Piste pas faite : relancer nous-mêmes le lecteur par sa session média quand il ne repart pas. En attendant, le réglage « Musique en pause pendant les alertes » désactivé ne fait que baisser.
 - **Clips musicaux sur YouTube.** Piste simple : reconnaître un clip (« Artiste - Titre », chaîne VEVO / Topic / Officiel) et lui chercher le Canvas du titre, comme pour Deezer. Piste écartée : jouer le clip lui-même en fond (contraire aux conditions de YouTube, fragile, double les données).
 - **Idées d'immersion** : autres adaptations de l'écran à la situation (lieu, heure).
 - **Profil moto.**

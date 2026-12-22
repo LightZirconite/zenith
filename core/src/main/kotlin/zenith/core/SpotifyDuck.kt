@@ -4,7 +4,8 @@ package zenith.core
  * Lowering Spotify when it plays on another device (Spotify Connect: the car's head unit, a
  * speaker), where the phone's own audio-focus ducking does nothing. With the driver's account
  * connected, the app reads the active device (Web API `GET /v1/me/player`), turns its volume down
- * when Zenith's sounds start (`PUT /v1/me/player/volume`) and puts it back once they are over.
+ * when Zenith's sounds start (`PUT /v1/me/player/volume`), pauses it once it is low (the driver's
+ * setting: lowered music is not heard anyway), then plays it again and brings the volume back up.
  * Only the decisions live here; the app sends the requests, never waiting on them for a sound.
  */
 object SpotifyDuck {
@@ -26,7 +27,21 @@ object SpotifyDuck {
      * "iPhone de …"): the music went down twice and came back seconds late (13/11/2026).
      */
     fun shouldDuck(deviceType: String?, supportsVolume: Boolean, playing: Boolean, premium: Boolean?): Boolean =
-        supportsVolume && playing && premium != false && !deviceType.equals(SMARTPHONE, ignoreCase = true)
+        supportsVolume && shouldPause(deviceType, playing, premium)
+
+    /**
+     * Whether to pause the active device under an alert: as [shouldDuck], volume commands or not.
+     * [phoneToo]: the phone refused to stop its own music (iOS in the background): Spotify is asked.
+     */
+    fun shouldPause(deviceType: String?, playing: Boolean, premium: Boolean?, phoneToo: Boolean = false): Boolean =
+        playing && premium != false && (phoneToo || !deviceType.equals(SMARTPHONE, ignoreCase = true))
+
+    /**
+     * Whether to play again on [pausedOn], the device Zenith paused: not if the driver moved the music
+     * to another device meanwhile ([activeOn] null: unknown). Whether it plays is not looked at:
+     * Spotify's answer can still say so just after the pause, and the music would stay stopped.
+     */
+    fun shouldResume(pausedOn: String, activeOn: String?): Boolean = activeOn == null || activeOn == pausedOn
 
     /** The volume (percent) while Zenith speaks: about a quarter of [current], at least [FLOOR], never louder. */
     fun duckedVolume(current: Int): Int {

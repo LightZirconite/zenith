@@ -194,7 +194,7 @@ fun SettingsScreen(
                     Divider()
                     ToggleRow(
                         "Musique en pause pendant les alertes",
-                        "La musique s'arrête le temps de la voix et des bips de danger, puis reprend. Désactivé : elle baisse seulement",
+                        "La musique et les vidéos baissent, s'arrêtent le temps du bip et de la voix, puis reprennent en remontant doucement. Désactivé : elles baissent seulement",
                         settings.pauseMusic,
                         icon = Glyphs.pause,
                         tint = Color(0xFFFF375F),

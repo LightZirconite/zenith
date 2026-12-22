@@ -21,6 +21,7 @@ import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
+import zenith.core.AlertPause
 import zenith.core.LikeAction
 import zenith.core.PlaybackProgress
 import zenith.core.PlayerActions
@@ -92,7 +93,11 @@ object NowPlaying {
     private val sessions = MediaSessionManager.OnActiveSessionsChangedListener { pick(it.orEmpty()) }
     private val callback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = choose()
-        override fun onPlaybackStateChanged(state: PlaybackState?) = choose()
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            // The music is back: a pause from now on is the driver's.
+            if (givenBack && stopped.any(::playing)) forgetAlertPause()
+            choose()
+        }
         override fun onSessionDestroyed() = refresh()
     }
 
@@ -165,6 +170,9 @@ object NowPlaying {
     fun spotifySessionPresent(): Boolean = sessionsSeen.any { it.packageName == SpotifyTrack.PACKAGE }
 
     fun playPause() {
+        // The driver's choice from here on: an alert ending does not start the music again.
+        forgetAlertPause()
+        SpotifyPlayer.forgetPause()
         if (webShown) return SpotifyPlayer.playPause()
         val c = controller ?: return UiSound.failed()
         runCatching { if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause() else c.transportControls.play() }
@@ -179,6 +187,65 @@ object NowPlaying {
     fun previous() {
         if (webShown) return SpotifyPlayer.previous()
         runCatching { controller!!.transportControls.skipToPrevious() }.onFailure { UiSound.failed() }
+    }
+
+    // Alerts ([AudioDucker], main thread): Android asks the players to stop and gives the music back;
+    // these make sure of it, for the players seen here (notification access).
+
+    /** What played when an alert stopped the music, most recent first. */
+    private var stopped: List<MediaController> = emptyList()
+    /** One of them did not stop when asked and was paused from here: it will not come back alone. */
+    private var forced = false
+    /** The music was given back: they should be playing again. */
+    private var givenBack = false
+    private val stillPlaying = Runnable {
+        stopped.filter(::playing).forEach { c ->
+            forced = true
+            runCatching { c.transportControls.pause() }
+        }
+    }
+
+    private fun playing(c: MediaController) = c.playbackState?.state == PlaybackState.STATE_PLAYING
+
+    /**
+     * An alert is about to stop the music: what plays is noted, and paused if it ignores Android's
+     * request. Spotify on another device counts too, but not a video cast on a television at home.
+     */
+    fun pauseForAlert() {
+        handler.removeCallbacksAndMessages(RELAUNCH)
+        givenBack = false
+        val now = sessionsSeen.filter {
+            playing(it) && (it.packageName == SpotifyTrack.PACKAGE || it.playbackInfo?.playbackType != MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE)
+        }
+        // Those of an alert just before may not have had the time to come back.
+        stopped = now + stopped.filter { old -> now.none { it.sessionToken == old.sessionToken } }
+        handler.removeCallbacks(stillPlaying)
+        if (stopped.isNotEmpty()) handler.postDelayed(stillPlaying, AlertPause.STILL_PLAYING_MS)
+    }
+
+    /** The music was given back: a player that does not start again by itself is started. */
+    fun resumeAfterAlert(inCall: () -> Boolean) {
+        handler.removeCallbacks(stillPlaying)
+        if (stopped.isEmpty()) return
+        givenBack = true
+        val at = SystemClock.uptimeMillis() + if (forced) 0 else AlertPause.NOT_BACK_MS
+        handler.postAtTime({
+            val paused = stopped.filter { it.playbackState?.state == PlaybackState.STATE_PAUSED }.map(::idOf).toSet()
+            val id = AlertPause.toRelaunch(stopped.map(::idOf), paused, (sessionsSeen + stopped).any(::playing), inCall())
+            stopped.firstOrNull { idOf(it) == id }?.let { c ->
+                Log.i("Zenith", "music not back after an alert: started again")
+                runCatching { c.transportControls.play() }
+            }
+            forgetAlertPause()
+        }, RELAUNCH, at)
+    }
+
+    private fun forgetAlertPause() {
+        handler.removeCallbacks(stillPlaying)
+        handler.removeCallbacksAndMessages(RELAUNCH)
+        stopped = emptyList()
+        forced = false
+        givenBack = false
     }
 
     /** Moves within a video by [deltaMs] from where it is now (the position moves on while playing). */
@@ -369,6 +436,8 @@ object NowPlaying {
 
     /** The Spotify account's player among the sessions (no media session has this id). */
     private const val WEB_ID = "spotify-web-api"
+    /** Marks the message that starts the music again, to call it off. */
+    private val RELAUNCH = Any()
     private const val PREFS = "now_playing"
     private const val KEY_LAST_PLAYER = "last_player"
 }

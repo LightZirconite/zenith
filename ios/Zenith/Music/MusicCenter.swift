@@ -117,7 +117,24 @@ final class MusicCenter {
         media = nil
     }
 
+    /** iOS refused to interrupt the music for an alert: Apple Music is paused directly. */
+    func pauseForAlert() {
+        apple.pauseForAlert()
+    }
+
+    /** The alert is over: what [pauseForAlert] paused plays again. */
+    func resumeAfterAlert() {
+        apple.resumeAfterAlert()
+    }
+
+    /** An alert paused Spotify or started it again: read soon, the card shows it. */
+    func spotifyMoved() {
+        if active { spotify.poke(after: 0.6) }
+    }
+
     func playPause() {
+        // The driver's choice from here on: an alert ending does not start the music again.
+        SpotifyRemoteDuck.forgetPause()
         switch media?.source {
         case .spotify?: spotify.playPause()
         case .appleMusic?: apple.playPause()

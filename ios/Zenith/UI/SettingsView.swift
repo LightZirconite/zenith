@@ -394,7 +394,7 @@ struct SettingsView: View {
             SettingsToggleRow(
                 icon: .pause,
                 title: "Musique en pause pendant les alertes",
-                text: "La musique s'arrête le temps de la voix et des bips de danger, puis reprend. Désactivé : elle baisse seulement",
+                text: "La musique et les vidéos baissent, s'arrêtent le temps du bip et de la voix, puis reprennent en remontant doucement. Désactivé : elles baissent seulement",
                 on: settings.pauseMusic
             ) { settings.pauseMusic = $0 }
         }

@@ -46,7 +46,7 @@ enum Tone: CaseIterable {
     }
 }
 
-/** Plays the tones; the music ducks under them, or stops for the danger beeps ([AudioFocus]). Main thread. */
+/** Plays the tones; the music stops under them, or only ducks (setting, [AudioFocus]). Main thread. */
 final class TonePlayer {
     private var players: [Tone: AVAudioPlayer] = [:]
     /** Same tones after a short silence, for a Bluetooth output that swallows its first samples. */
@@ -56,17 +56,13 @@ final class TonePlayer {
         for tone in Tone.allCases { players[tone] = Synth.player(Self.synthesize(tone.notes, leadMs: 0)) }
     }
 
-    /** [pauseMusic]: the danger beeps stop the music instead of lowering it (setting). */
+    /** [pauseMusic]: the music stops under the beep instead of only going down (setting). */
     func play(_ tone: Tone, pauseMusic: Bool = false) {
         let focus = AudioFocus.shared
         let bluetooth = focus.bluetooth
         let length = durationMs(tone, bluetooth: bluetooth)
         // Danger beeps come up to 2 s apart: the music stays down (or stopped) between them instead of pumping.
-        if tone == .danger {
-            focus.duckFor(durationMs: length, holdMs: 2_600, pause: pauseMusic)
-        } else {
-            focus.duckFor(durationMs: length)
-        }
+        focus.duckFor(durationMs: length, holdMs: tone == .danger ? 2_600 : AudioFocus.holdMs, pause: pauseMusic)
         let player: AVAudioPlayer?
         if bluetooth {
             if bluetoothPlayers[tone] == nil {
