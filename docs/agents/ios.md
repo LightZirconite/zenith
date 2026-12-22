@@ -32,6 +32,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 | Démarrage à la voiture | Bluetooth, par l'écran compagnon d'Android | automatisation de l'app Raccourcis |
 | Démarrage à l'allumage (autoradio) | oui | sans objet : iOS ne lance aucune appli au démarrage |
 | Mises à jour | la fenêtre installe seule au bout de 10 s ; sans confirmation dès Android 12 | la même fenêtre, sans compte à rebours (SideStore est une autre appli : elle ne s'ouvre que d'un appui), puis une confirmation dans SideStore |
+| Play Protect | ouvert d'un appui pour qui ne veut plus sa question à chaque mise à jour | sans objet |
 | Samsung (blocage, veille) | fenêtre et réglage | sans objet |
 | Téléphone gardé éveillé (`WAKE_LOCK`) | oui | sans objet : la position en arrière-plan garde l'appli en marche |
 | Position du réseau quand le GPS se tait | écoutée à part | iOS mêle Wi-Fi et antennes à ses positions : Zenith les écarte (`GpsLoss.rough`) |

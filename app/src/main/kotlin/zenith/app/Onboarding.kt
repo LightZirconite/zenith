@@ -594,6 +594,8 @@ fun UpdateWindow(
     putOffs: Int,
     /** Android lets Zenith open again by itself afterwards. */
     reopens: Boolean,
+    /** Opens Play Protect's screen; null without the Play Store. */
+    onPlayProtect: (() -> Unit)?,
     onInstall: () -> Unit,
     onLater: () -> Unit,
 ) {
@@ -656,6 +658,18 @@ fun UpdateWindow(
                         Text(it, color = Color(0xFFFF9F0A), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
                     }
                     NoteSections(update.notes)
+                    onPlayProtect?.let { open ->
+                        Text(
+                            "Play Protect te redemande à chaque mise à jour ? Touche ici pour l'ouvrir, puis désactive « Analyser les " +
+                                "applications avec Play Protect ». Il ne vérifiera alors plus aucune appli du téléphone.",
+                            color = zen.accent,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            modifier = Modifier.padding(top = 10.dp)
+                                .tap(shape = RoundedCornerShape(10.dp), sound = UiSound.Kind.OPEN, lift = 1.02f, onClick = open)
+                                .padding(vertical = 6.dp),
+                        )
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(
@@ -686,11 +700,11 @@ fun UpdateWindow(
 }
 
 /**
- * The phone refused the update (Samsung's Auto Blocker, "Blocage automatique", blocks apps from
- * outside the stores): how to let it through for a moment, then try again.
+ * The phone refused the update ([playProtect]: Google Play Protect; else Samsung's Auto Blocker,
+ * "Blocage automatique", which blocks apps from outside the stores): how to let it through, then try again.
  */
 @Composable
-fun UpdateBlockedWindow(visible: Boolean, version: String, onSettings: () -> Unit, onRetry: () -> Unit, onLater: () -> Unit) {
+fun UpdateBlockedWindow(visible: Boolean, version: String, playProtect: Boolean, onSettings: () -> Unit, onRetry: () -> Unit, onLater: () -> Unit) {
     val view = LocalView.current
     LaunchedEffect(visible) { if (visible) UiSound.play(UiSound.Kind.OPEN, view) }
     BackHandler(enabled = visible) {
@@ -720,31 +734,46 @@ fun UpdateBlockedWindow(visible: Boolean, version: String, onSettings: () -> Uni
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "La version $version est prête, mais le téléphone a refusé de l'installer. Sur Samsung, c'est le " +
-                        "« Blocage automatique » : il bloque les applis venues d'ailleurs que les stores.",
+                    if (playProtect) {
+                        "La version $version est prête, mais Play Protect, la protection de Google, ne l'a pas laissée " +
+                            "s'installer : Zenith ne vient pas du Play Store."
+                    } else {
+                        "La version $version est prête, mais le téléphone a refusé de l'installer. Sur Samsung, c'est le " +
+                            "« Blocage automatique » : il bloque les applis venues d'ailleurs que les stores."
+                    },
                     color = zen.text.copy(alpha = 0.8f),
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "Touche « Ouvrir le Blocage automatique » (sinon : Paramètres › Sécurité et confidentialité › " +
-                        "Blocage automatique), désactive-le avec ton code, reviens ici et touche Réessayer.",
+                    if (playProtect) {
+                        "Touche « Ouvrir Play Protect » (sinon : Play Store › ta photo de profil › Play Protect › roue dentée), " +
+                            "désactive « Analyser les applications avec Play Protect », reviens ici et touche Réessayer."
+                    } else {
+                        "Touche « Ouvrir le Blocage automatique » (sinon : Paramètres › Sécurité et confidentialité › " +
+                            "Blocage automatique), désactive-le avec ton code, reviens ici et touche Réessayer."
+                    },
                     color = zen.text.copy(alpha = 0.8f),
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "Pour ne plus jamais avoir à le refaire : sur le même écran, coupe aussi l'option qui le réactive " +
-                        "tout seul au bout de 30 minutes. Les mises à jour de Zenith s'installeront ensuite toutes seules.",
+                    if (playProtect) {
+                        "Désactivé, il ne vérifie plus aucune appli du téléphone. Laisse-le ainsi pour ne plus être dérangé, " +
+                            "ou réactive-le après chaque mise à jour."
+                    } else {
+                        "Pour ne plus jamais avoir à le refaire : sur le même écran, coupe aussi l'option qui le réactive " +
+                            "tout seul au bout de 30 minutes. Les mises à jour de Zenith s'installeront ensuite toutes seules."
+                    },
                     color = zen.text,
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(8.dp))
-                InviteButton("Ouvrir le Blocage automatique", zen.prominent, zen.onProminent, UiSound.Kind.OPEN, onClick = onSettings)
+                InviteButton(if (playProtect) "Ouvrir Play Protect" else "Ouvrir le Blocage automatique", zen.prominent, zen.onProminent, UiSound.Kind.OPEN, onClick = onSettings)
                 InviteButton("Réessayer", Color(0xFF30D158), Color.Black, UiSound.Kind.SUCCESS, onClick = onRetry)
                 InviteButton("Plus tard", null, zen.text.copy(alpha = 0.85f), UiSound.Kind.CLOSE, onClick = onLater)
             }

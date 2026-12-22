@@ -13,6 +13,7 @@ import android.util.Log
 import android.util.Rational
 import android.provider.Settings
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -303,6 +304,8 @@ class MainActivity : ComponentActivity() {
                 showSettings -> Screen.SETTINGS
                 else -> Screen.DRIVE
             }
+            // No Play Store (some head units): no Play Protect either.
+            val playStore = remember(resumeCount) { runCatching { packageManager.getPackageInfo(PLAY_STORE, 0) }.isSuccess }
             val silenceAccess = remember(resumeCount) { PracticeSilence.policyAccess(context) }
             if (pip || smallSoon) {
                 // The small window stays dark whatever the appearance: over Waze or Maps, a light
@@ -350,6 +353,7 @@ class MainActivity : ComponentActivity() {
                     onCheckUpdate = { scope.launch { Updater.checkAndDownload(context, force = true) } },
                     onWhatsNew = { scope.launch { WhatsNew.open(context) } },
                     onSamsungSleep = if (Permissions.samsung) ::openSamsungSleep else null,
+                    onPlayProtect = if (playStore) ::openPlayProtect else null,
                     onStartPractice = {
                         scope.launch {
                             // A drive under way (or waiting for the road) ends first: the practice is a drive of its own.
@@ -471,15 +475,17 @@ class MainActivity : ComponentActivity() {
                     installed = BuildConfig.VERSION_NAME,
                     putOffs = remember(offer) { Updater.putOffs(context) },
                     reopens = remember(resumeCount) { Updater.reopens(context) },
+                    onPlayProtect = if (playStore) ::openPlayProtect else null,
                     onInstall = { Updater.install(context) },
                     onLater = { Updater.putOff(context) },
                 )
-                // The phone refused the update (Samsung's Auto Blocker): how to let it through, then again.
+                // The phone refused the update (Play Protect, or Samsung's Auto Blocker): how to let it through, then again.
                 val blocked = update as? UpdateState.Blocked
                 UpdateBlockedWindow(
                     visible = blocked != null && screen == Screen.DRIVE && !running,
                     version = blocked?.version.orEmpty(),
-                    onSettings = ::openAutoBlocker,
+                    playProtect = blocked?.playProtect == true,
+                    onSettings = { if (blocked?.playProtect == true) openPlayProtect() else openAutoBlocker() },
                     onRetry = Updater::retry,
                     onLater = Updater::dismissBlocked,
                 )
@@ -626,6 +632,22 @@ class MainActivity : ComponentActivity() {
         UiSound.failed()
     }
 
+    /**
+     * Play Protect's own screen, where the driver turns the scan off (no app can do it for them).
+     * Google documents no way to it: its screen in the Play services is tried, else the Play Store
+     * opens and the way is told.
+     */
+    private fun openPlayProtect() {
+        val screen = Intent().setClassName("com.google.android.gms", "com.google.android.gms.security.settings.VerifyAppsSettingsActivity")
+        if (runCatching { startActivity(screen) }.isSuccess) return
+        val store = packageManager.getLaunchIntentForPackage(PLAY_STORE)
+        if (store == null || runCatching { startActivity(store) }.isFailure) {
+            UiSound.failed()
+            return
+        }
+        Toast.makeText(this, "Ta photo de profil › Play Protect › roue dentée", Toast.LENGTH_LONG).show()
+    }
+
     private fun securitySettings(): Intent = Intent(Settings.ACTION_SECURITY_SETTINGS)
 
     /**
@@ -718,6 +740,7 @@ class MainActivity : ComponentActivity() {
         /** Version code the music invitation was last shown for. */
         /** The Samsung sleeping-apps screen was opened from the welcome page. */
         private const val KEY_SAMSUNG_SLEEP = "samsung_sleep"
+        private const val PLAY_STORE = "com.android.vending"
         /** Samsung's Auto Blocker ("Blocage automatique"). */
         private const val AUTO_BLOCKER = "com.samsung.android.rampart"
     }

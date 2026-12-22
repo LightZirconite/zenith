@@ -54,10 +54,11 @@ sealed interface UpdateState {
     data class Failed(val message: String) : UpdateState
 
     /**
-     * The phone refused the install (Samsung's Auto Blocker, "Blocage automatique"): the APK is
-     * kept, a window explains how to let it through, then [Updater.retry] installs it.
+     * The phone refused the install ([playProtect]: Google Play Protect; else Samsung's Auto Blocker,
+     * "Blocage automatique"): the APK is kept, a window explains how to let it through, then
+     * [Updater.retry] installs it.
      */
-    data class Blocked(val version: String, val file: File) : UpdateState
+    data class Blocked(val version: String, val file: File, val playProtect: Boolean = false) : UpdateState
 
     /** Checked: nothing newer than the installed [version]. */
     data class UpToDate(val version: String) : UpdateState
@@ -260,7 +261,7 @@ object Updater {
     }
 
     /** Refused by the phone itself: keep the APK and ask the driver to let it through. */
-    internal fun blocked(context: Context, message: String) {
+    internal fun blocked(context: Context, message: String, playProtect: Boolean = false) {
         val version = (_state.value as? UpdateState.Installing)?.version
         val file = dir(context).listFiles()?.filter { it.name.endsWith(".apk") }?.maxByOrNull { it.lastModified() }
         if (version == null || file == null) {
@@ -268,7 +269,7 @@ object Updater {
             return
         }
         Log.w("Zenith", "update blocked: $message")
-        _state.value = UpdateState.Blocked(version, file)
+        _state.value = UpdateState.Blocked(version, file, playProtect)
     }
 
     /** After the blocker was turned off: install the kept APK again. */
@@ -420,6 +421,9 @@ class UpdateReceiver : BroadcastReceiver() {
                 // or simply "failed" / "aborted" after its own notice: the window explains the way out.
                 val samsung = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
                 when {
+                    // Play Protect, Android's app verifier, answers "aborted" too: only the message tells it
+                    // from a "cancel" (INSTALL_FAILED_VERIFICATION_FAILURE or _TIMEOUT).
+                    "INSTALL_FAILED_VERIFICATION" in message -> Updater.blocked(context, message, playProtect = true)
                     status == PackageInstaller.STATUS_FAILURE_BLOCKED -> Updater.blocked(context, message)
                     samsung && (status == PackageInstaller.STATUS_FAILURE || status == PackageInstaller.STATUS_FAILURE_ABORTED) ->
                         Updater.blocked(context, message)

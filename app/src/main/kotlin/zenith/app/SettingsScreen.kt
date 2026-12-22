@@ -133,6 +133,8 @@ fun SettingsScreen(
     onWhatsNew: () -> Unit = {},
     /** Samsung only: opens its sleeping-apps screen. */
     onSamsungSleep: (() -> Unit)? = null,
+    /** Opens Play Protect's screen; null without the Play Store. */
+    onPlayProtect: (() -> Unit)? = null,
     /** Starts the driving-test practice (and leaves the settings). */
     onStartPractice: () -> Unit = {},
     /** The practice on the simulated drive, to feel its vibrations at home. */
@@ -404,7 +406,7 @@ fun SettingsScreen(
                             is UpdateState.PutOff -> "Version ${update.version} pas encore installée : touche « Rechercher maintenant »"
                             is UpdateState.Installing, is UpdateState.NeedsConfirmation -> "Installation en cours…"
                             is UpdateState.Failed -> update.message
-                            is UpdateState.Blocked -> "Version ${update.version} bloquée par le téléphone (Blocage automatique)"
+                            is UpdateState.Blocked -> "Version ${update.version} bloquée par " + if (update.playProtect) "Play Protect" else "le téléphone (Blocage automatique)"
                             UpdateState.Idle -> "Version $version. Zenith cherche une nouvelle version à chaque ouverture"
                         },
                         done = update is UpdateState.UpToDate,
@@ -415,6 +417,18 @@ fun SettingsScreen(
                     ActionRow("Rechercher maintenant", onClick = onCheckUpdate)
                     Divider()
                     ActionRow("Nouveautés de la version $version", sound = UiSound.Kind.OPEN, onClick = onWhatsNew)
+                    if (onPlayProtect != null) {
+                        Divider()
+                        InfoRow(
+                            "Play Protect",
+                            "S'il te redemande à chaque mise à jour, désactive « Analyser les applications avec Play Protect » " +
+                                "(Play Store, ta photo de profil, Play Protect, roue dentée). Il ne vérifiera alors plus aucune appli du téléphone",
+                            icon = Glyphs.warning,
+                            tint = Color(0xFF34C759),
+                        )
+                        Divider()
+                        ActionRow("Ouvrir Play Protect", sound = UiSound.Kind.OPEN, onClick = onPlayProtect)
+                    }
                     if (onSamsungSleep != null) {
                         Divider()
                         InfoRow("Samsung : jamais en veille", "Sinon Samsung endort Zenith et les alertes peuvent rester muettes", icon = Glyphs.park, tint = Color(0xFF8E8E93))

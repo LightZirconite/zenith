@@ -20,7 +20,7 @@ Zenith ne vient pas du Play Store : Play Protect peut bloquer l'installation, pa
 
 1. Ouvre le Play Store → ta photo de profil → **Play Protect** → ⚙ → désactive **Analyser les applications avec Play Protect**.
 2. Télécharge et installe l'APK.
-3. Réactive Play Protect.
+3. Réactive Play Protect. S'il te redemande à chaque mise à jour, tu peux aussi le laisser désactivé (il ne vérifie alors plus aucune appli du téléphone) : la fenêtre de mise à jour et Réglages › Application l'ouvrent d'un appui.
 
 Ensuite, Zenith se met à jour tout seul.
 
@@ -57,6 +57,7 @@ Zenith ne vient pas de l'App Store : il s'installe avec [SideStore](https://side
 | Mises à jour | une fenêtre les propose et les installe seule au bout de 10 secondes ; Android demande une confirmation avant Android 12 | la même fenêtre, un appui, puis une confirmation dans SideStore |
 | Volume monté pendant la conduite | oui | oui (glissière de volume du système) |
 | Démarrage à l'allumage (autoradio Android) | oui, sur un appareil sans téléphone | sans objet (iOS ne lance aucune app au démarrage) |
+| Play Protect | s'ouvre d'un appui, pour le désactiver s'il redemande à chaque mise à jour | sans objet |
 | Samsung (blocage des mises à jour, mise en veille) | fenêtre et réglage qui y mènent | sans objet |
 | Batterie à l'écran pendant la conduite | pourcentage et petite pile | petite pile seule (iOS ne donne le niveau qu'à 5 % près) |
 | Zenith coupé en pleine conduite par le téléphone | reprend tout seul, sinon une notification te le dit | une notification te le dit au bout de 3 minutes ; reprend tout seul en roulant, ou quand tu la touches |
