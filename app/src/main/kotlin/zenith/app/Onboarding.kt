@@ -284,7 +284,7 @@ fun Onboarding(
                 "Zenith a l'autorisation, mais la localisation du téléphone est coupée : touche Activer, allume « Localisation », " +
                     "puis reviens. Sans elle, aucune position, donc aucune alerte."
             } else {
-                "Pour mesurer ta vitesse et savoir quels radars sont sur ta route. Ta position ne quitte jamais le téléphone. " +
+                "Pour mesurer ta vitesse et savoir quels radars sont sur ta route. Tes trajets restent dans le téléphone. " +
                     "Choisis « Pendant l'utilisation de l'appli »."
             },
             granted = permissions.location && permissions.locationOn,
