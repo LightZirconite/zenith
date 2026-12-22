@@ -6,13 +6,17 @@ The Interior Ministry publishes every speed measured by the privately driven rad
 and its time. Nobody publishes where the cars are today; but their routes and hours are set by the
 prefects and repeat, so the places they measured at, again and again, say where and when one is
 likely. This script reads the files of the last two years in the dataset (hundreds of megabytes
-each, streamed) and keeps:
+each, streamed; two, so that a year only begun still gives 365 days), looks at the last 365 days
+of data, and keeps:
 
-- "points": the ~15 m cells where a car measured, for the geometry (which road, not the one beside);
-- "cells": the ~1 km cells where the cars were seen on at least `min_days` different days (and
-  still in the last year of data), each with the hours and week days they come back at: bit b
-  (0 to 7) for the 3-hour block b of the day, bit 8 + d for the week day d (Monday first), Paris
-  time. A block or a day counts with at least `hour_share` / `day_share` of the cell's days.
+- "cells": the ~1 km cells where a car is likely enough at some hours of the week, each with those
+  hours and week days: bit b (0 to 7) for the 3-hour block b of the day, bit 8 + d for the week day
+  d (Monday first), Paris time. A week day counts when the cars come at least `day_share` times as
+  often as on an even week; a block, when a car came through in at least `chance` of the blocks of
+  those days. How often is what counts, not when: "seen now and then in the afternoon" is true of
+  nearly every main road and tells the driver nothing;
+- "points": the ~15 m cells of those where a car measured, for the geometry (which road, not the
+  one beside), in at least `point_months` different months: a street taken once is left out.
 
 build_roads.py then marks the road segments that run through those points (PatrolGrid.mask_of)
 and writes them to the tiles' "patrols" list; the app says "Voiture radar possible" on them at
@@ -45,13 +49,15 @@ USER_AGENT = "Zenith (+https://github.com/LightZirconite/zenith)"
 
 # Changing a rule makes the next run read the files again.
 RULES = {
-    "v": 1,
-    "years": 2,  # the last years of data kept
-    "min_days": 24,  # different days a ~1 km cell was driven, over those years (about once a month)
-    "min_recent": 6,  # of which in the last 365 days of data: the route is still driven
-    "hour_share": 0.10,  # a 3-hour block counts with this share of the cell's days (and 2 days)
-    "day_share": 0.07,  # a week day counts with this share (an even spread is 0.14)
+    "v": 2,
+    "years": 2,  # the last years of files read
+    "chance": 0.10,  # a car came through the ~1 km cell in this share of the 3-hour blocks said
+    "day_share": 0.8,  # a week day counts from this many times its even share (1/7) of the days
+    "even_days": 30,  # evenly spread days added to a cell's own: a few days make no habit
+    "point_months": 2,  # different months a ~15 m point was measured in
 }
+WINDOW = 365  # days of data looked at, back from the last one
+MONTH = 31  # days of the "months" of the points
 
 FINE_LAT = 1.35e-4  # ~15 m
 FINE_LON = 1.95e-4  # ~15 m at 46° N
@@ -227,11 +233,27 @@ def sniff_separator(lines):
     return best[1]
 
 
+def slots_of(week, blocks):
+    """
+    Slots of a cell driven on [week] days (Monday first) and in [blocks] (days seen in each 3-hour
+    block), over WINDOW days; 0 when a car is likely there at no hour.
+    """
+    even = RULES["even_days"] / 7
+    total = sum(week) + RULES["even_days"]
+    shares = [(count + even) / total * 7 for count in week]  # 1: as often as on an even week
+    kept = [d for d, share in enumerate(shares) if share >= RULES["day_share"]]
+    if not kept:
+        return 0
+    lift = sum(shares[d] for d in kept) / len(kept)
+    hours = sum(1 << b for b, count in enumerate(blocks) if count / WINDOW * lift >= RULES["chance"])
+    return hours | sum(1 << 8 + d for d in kept) if hours else 0
+
+
 class Collector:
     """Adds up the files: the cars' points, and the days and hours each ~1 km cell was driven."""
 
     def __init__(self):
-        self.fine = set()
+        self.fine = {}  # ~15 m cell -> its months, bit (day // MONTH)
         self.days = set()  # med * 4096 + day
         self.blocks = set()  # (med * 4096 + day) * 8 + block
         self.rows = 0
@@ -279,7 +301,8 @@ class Collector:
                 first = day
             if last is None or day > last:
                 last = day
-            fine.add(int(lat / FINE_LAT) * SHIFT + int((lon + LON0) / FINE_LON))
+            point = int(lat / FINE_LAT) * SHIFT + int((lon + LON0) / FINE_LON)
+            fine[point] = fine.get(point, 0) | 1 << day // MONTH
             key = (int(lat / MED_LAT) * SHIFT + int((lon + LON0) / MED_LON)) * 4096 + day
             days.add(key)
             blocks.add(key * 8 + block)
@@ -294,36 +317,30 @@ class Collector:
         self.kept += rows - bad - outside
 
     def result(self):
-        per = {}
+        if not self.days:
+            raise ValueError("aucune mesure lue")
+        since = max(key & 4095 for key in self.days) - WINDOW  # the days after it count
+        weeks = {}  # cell -> its days by week day
         for key in self.days:
-            per.setdefault(key >> 12, []).append(key & 4095)
+            day = key & 4095
+            if day > since:
+                weeks.setdefault(key >> 12, [0] * 7)[(day + 2) % 7] += 1
         per_block = {}
         for key in self.blocks:
-            per_block.setdefault(key >> 15, [0] * 8)[key & 7] += 1
-        if not per:
-            raise ValueError("aucune mesure lue")
-        newest = max(max(days) for days in per.values())
+            if key >> 3 & 4095 > since:
+                per_block.setdefault(key >> 15, [0] * 8)[key & 7] += 1
         cells = {}
         histogram = [0] * 6  # cells by days driven: < 6, < 12, < 24, < 52, < 104, more
-        for med, days in per.items():
-            n = len(days)
-            histogram[sum(n >= t for t in (6, 12, 24, 52, 104))] += 1
-            if n < RULES["min_days"] or sum(1 for d in days if d > newest - 365) < RULES["min_recent"]:
-                continue
-            week = [0] * 7
-            for d in days:
-                week[(d + 2) % 7] += 1
-            mask = 0
-            for block, count in enumerate(per_block[med]):
-                if count >= max(2, RULES["hour_share"] * n):
-                    mask |= 1 << block
-            for weekday, count in enumerate(week):
-                if count >= max(2, RULES["day_share"] * n):
-                    mask |= 1 << (8 + weekday)
-            if mask & 0xFF and mask >> 8:
+        for med, week in weeks.items():
+            histogram[sum(sum(week) >= t for t in (6, 12, 24, 52, 104))] += 1
+            mask = slots_of(week, per_block[med])
+            if mask:
                 cells[med] = mask
+        first_month = (since + 1) // MONTH
         rows = {}
-        for key in self.fine:
+        for key, months in self.fine.items():
+            if (months >> first_month).bit_count() < RULES["point_months"]:
+                continue
             row, col = divmod(key, SHIFT)
             if med_key((row + 0.5) * FINE_LAT, (col + 0.5) * FINE_LON - LON0) in cells:
                 rows.setdefault(row, []).append(col)
@@ -332,14 +349,14 @@ class Collector:
             cols = sorted(rows[row])
             points.append([row, cols[0]] + [b - a for a, b in zip(cols, cols[1:])])
         kept = sum(len(c) for c in rows.values())
-        print(f"{self.rows} mesures lues, {self.kept} gardées ; {len(per)} cellules de ~1 km parcourues, "
-              f"{len(cells)} régulières ; {len(self.fine)} points de ~15 m, {kept} gardés")
+        print(f"{self.rows} mesures lues, {self.kept} gardées ; {len(weeks)} cellules de ~1 km parcourues "
+              f"en {WINDOW} jours, {len(cells)} fréquentes ; {len(self.fine)} points de ~15 m, {kept} gardés")
         print("cellules par nombre de jours parcourus : " + ", ".join(
             f"{label} : {n}" for label, n in zip(("moins de 6", "6 à 11", "12 à 23", "24 à 51", "52 à 103", "104 et plus"), histogram)))
         hours = [sum(1 for m in cells.values() if m >> b & 1) for b in range(8)]
         week = [sum(1 for m in cells.values() if m >> (8 + d) & 1) for d in range(7)]
-        print("cellules régulières par tranche de 3 h (0 h, 3 h… 21 h) : " + " ".join(map(str, hours)))
-        print("cellules régulières par jour (lundi… dimanche) : " + " ".join(map(str, week)))
+        print("cellules fréquentes par tranche de 3 h (0 h, 3 h… 21 h) : " + " ".join(map(str, hours)))
+        print("cellules fréquentes par jour (lundi… dimanche) : " + " ".join(map(str, week)))
         return {
             "stats": {"rows": self.rows, "kept": self.kept, "cells": len(cells), "points": kept},
             "grid": {"fine": [FINE_LAT, FINE_LON], "medium": [MED_LAT, MED_LON], "lon0": LON0, "shift": SHIFT},
