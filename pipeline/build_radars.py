@@ -13,13 +13,11 @@ Usage:
   build_radars.py osm <france.osm.pbf> <osm_radars.json> [places.osm.pbf]   weekly, from the OSM extract (+ towns)
   build_radars.py merge <osm_radars.json> <lufop.json|-> <radars.json> [official.json] [--france manifest.json --abroad radars_abroad.json]
       [--osm-abroad osm_abroad.json]   the same "osm" step run on the neighbouring countries' extracts (data.yml, monthly)
-  build_radars.py check <previous radars.json|-> <radars.json> [--france manifest.json] [--abroad radars_abroad.json --previous-abroad previous.json]
-      fails if more than 10 % of radars (or of radars with a limit) vanished, 20 % of a kind, of the itineraries or abroad
+Then check_data.py, before anything is published.
 
 With --france (the road tiles of the data release, from the France extract), radars.json keeps France
 and its border (a radar in a French road tile or the next one) and the rest of the harvest (Lufop
-abroad, for holidays) goes to radars_abroad.json, which the apps fetch only when driving abroad; the
-check then compares the French part only.
+abroad, for holidays) goes to radars_abroad.json, which the apps fetch only when driving abroad.
 
 Which way a radar measures: "dir" is the traffic's heading when it is sure (an OSM enforcement
 relation, or a camera's look confirmed or turned round by the official "from A to B"), "toward" the
@@ -92,6 +90,8 @@ CROSSING_RULES = (("Franchissement de feu", "RED_LIGHT"), ("Franchissement de vo
 # says nothing of the traffic.
 SAME_WAY_DEG = 60
 OTHER_WAY_DEG = 120
+# Two cameras of one spot whose directions differ by more than this measure two roads, or two ways.
+OTHER_CAMERA_DEG = 60
 # A town this close gives no heading (the radar may be past its centre); a village this far, or a
 # town further than France is long, is a namesake.
 PLACE_MIN_M = 2_000
@@ -106,7 +106,6 @@ ROAD_CHORD_MAX_DEG = 75  # a section's road at a camera, against the straight li
 # An official section length (rounded to 100 m) is kept over the straight line between the OSM
 # cameras up to this ratio; beyond, the matched end camera is probably another section's.
 SECTION_LEN_MAX_RATIO = 1.5
-MAX_LOSS = 0.10
 PARIS = ZoneInfo("Europe/Paris")
 
 
@@ -683,6 +682,28 @@ def device_of(near, kind):
     return next((r for d, _, r in near if same_device(r, kind, d)), near[0][2] if near else None)
 
 
+def camera_rank(radar, item):
+    """Which of the OSM cameras around an official radar gives it its direction (smallest first): one
+    whose relation says which way the traffic goes, best of all as the official text does; then the
+    nearest."""
+    said, sure = radar.get("said"), bool(item.get("sure"))
+    contradicted = sure and said is not None and angle_diff(item["dir"], said) >= OTHER_WAY_DEG
+    return (not sure, contradicted, distance(radar["pos"], item["pos"]))
+
+
+def other_camera(radar, item):
+    """An OSM camera merged into an official radar that surely measures another way than it: the
+    other camera of a road watched both ways, or of a crossroads. Dropped with the radar's own, that
+    way was driven without a word (fr-12553: two cameras 25 m apart, one per carriageway). A turret
+    already alerts both ways of its road; a section's cameras go with their section."""
+    if not item.get("sure") or radar["type"] in ("SECTION_START", "SECTION_END"):
+        return False
+    apart = angle_diff(item["dir"], radar["dir"])
+    if radar.get("both") and radar["type"] in ("FIXED", "DISCRIMINANT"):
+        apart = min(apart, 180 - apart)
+    return apart > OTHER_CAMERA_DEG
+
+
 def merge(official_radars, osm, sections, lufop=(), places=None):
     """[places]: place_index of the OSM step's towns, None with an osm_radars.json from before it
     (directions then stay as OSM gives them, see directions())."""
@@ -720,18 +741,29 @@ def merge(official_radars, osm, sections, lufop=(), places=None):
                 for k, e in extra_grid.get((c[0] + di, c[1] + dj), []))
         return device_of(((d, k, e) for d, k, e in near if d <= MERGE_M), item["type"])
 
+    def add_camera(k, item):
+        add_extra({"id": f"osm-n{item['id']}" if "id" in item else f"osm-{k}", "pos": item["pos"], "type": item["type"],
+                   "limit": item["limit"], "dir": item["dir"], "dir_sure": bool(item.get("sure")), "src": ["osm"]})
+
+    cameras = {}  # official radar id -> (it, the OSM cameras around it whose direction is mapped)
     for k, item in enumerate(osm):
         match = official_for(item)
         if match:
-            # Several cameras around one official radar: the nearest one's direction.
-            d = distance(match["pos"], item["pos"])
-            if item["dir"] is not None and d < match.get("dir_m", math.inf):
-                match.update(dir=item["dir"], dir_m=d, dir_sure=bool(item.get("sure")))
+            if item["dir"] is not None:
+                cameras.setdefault(match["id"], (match, []))[1].append((k, item))
             match["limit"] = match["limit"] or item["limit"]
             match["src"].append("osm")
         else:
-            add_extra({"id": f"osm-n{item['id']}" if "id" in item else f"osm-{k}", "pos": item["pos"], "type": item["type"],
-                       "limit": item["limit"], "dir": item["dir"], "dir_sure": bool(item.get("sure")), "src": ["osm"]})
+            add_camera(k, item)
+    apart = 0
+    for match, around in cameras.values():
+        _, chosen = min(around, key=lambda c: camera_rank(match, c[1]))
+        match.update(dir=chosen["dir"], dir_sure=bool(chosen.get("sure")))
+        for k, item in around:
+            if other_camera(match, item):
+                add_camera(k, item)
+                apart += 1
+    summary([f"Caméras OSM gardées à part d'un radar officiel qui mesure l'autre sens : {apart}"])
 
     # Lufop last: fills limits, confirms, and adds what the others miss (mobile, roadwork…).
     # Its undocumented "azimut" is compared with the official headings (report only, not used yet).
@@ -857,15 +889,19 @@ def family(kind):
 
 def twin_of(a, b):
     """[b] (an extra source) is the same camera as [a]: same kind of camera close by, directions not
-    opposed; or a plain speed camera standing on a section camera."""
+    opposed (nor apart, when both are sure); or a plain speed camera standing on a section camera."""
     d = distance(a["pos"], b["pos"])
     sections = ("SECTION_START", "SECTION_END")
     if a["type"] in sections and b["type"] == "FIXED":
         return d <= SECTION_CAMERA_M
     if family(a["type"]) != family(b["type"]) or d > TWIN_M:
         return False
+    # The official text sends its radar another way than this camera (a turret measures both).
+    if (a.get("dir") is None and a.get("said") is not None and not a.get("both")
+            and b.get("dir_sure") and angle_diff(a["said"], b["dir"]) > 90):
+        return False
     if a.get("dir") is not None and b.get("dir") is not None:
-        return abs((a["dir"] - b["dir"] + 180) % 360 - 180) <= 90
+        return angle_diff(a["dir"], b["dir"]) <= (OTHER_CAMERA_DEG if a.get("dir_sure") and b.get("dir_sure") else 90)
     return True
 
 
@@ -964,65 +1000,14 @@ def write_pack(radars, zones, gouv_url, out):
     )
 
 
-def folded(radars):
-    """A published pack's radars with their duplicates folded the same way as a new merge: removing
-    duplicates is no loss."""
-    return absorb_twins([{**r, "pos": (r["lat"], r["lon"]), "src": r.get("src", "?").split("+")} for r in radars])
-
-
-def refuse_loss(name, what, before, after, max_loss):
-    if after < before * (1 - max_loss):
-        sys.exit(f"::error::{name} perd plus de {max_loss:.0%} de ses {what} ({before} → {after}) : publication refusée")
-
-
-def check(previous, current, tiles=None, previous_abroad=None, abroad=None):
-    """
-    Refuses a pack that lost more than MAX_LOSS of the previous one's radars, or of its radars with
-    a limit, or more than twice that of a kind (200 radars or more) or of its control itineraries
-    (broken source, bad merge). With [tiles], radars are compared on France only (the previous pack
-    may still hold radars from abroad, now published apart). With [previous_abroad] and [abroad],
-    the pack of radars abroad may not lose more than twice MAX_LOSS of its radars either.
-    """
-    doc = json.load(open(current))
-    new = doc["radars"]
-    name = os.path.basename(current)
-    if previous == "-" or not os.path.exists(previous):
-        summary([f"Contrôle : pas de version précédente, {len(new)} radars."])
-    else:
-        prev = json.load(open(previous))
-        old = prev["radars"]
-        if tiles:
-            old = [r for r in old if in_france(r["lat"], r["lon"], tiles)]
-            new = [r for r in new if in_france(r["lat"], r["lon"], tiles)]
-        old = folded(old)
-        limited = lambda rs: sum(1 for r in rs if r.get("limit"))
-        summary([f"Contrôle : {len(old)} → {len(new)} radars (ancienne version sans ses doublons), "
-                 f"{limited(old)} → {limited(new)} avec limite, "
-                 f"{len(prev.get('zones', []))} → {len(doc.get('zones', []))} itinéraires de contrôle."])
-        refuse_loss(name, "radars", len(old), len(new), MAX_LOSS)
-        refuse_loss(name, "radars avec limite", limited(old), limited(new), MAX_LOSS)
-        # A whole kind vanishing (a source changed its format) is refused too, even when the total holds.
-        before, after = Counter(r["type"] for r in old), Counter(r["type"] for r in new)
-        for kind, n in before.items():
-            if n >= 200:
-                refuse_loss(name, f"radars {kind}", n, after[kind], 2 * MAX_LOSS)
-        refuse_loss(name, "itinéraires de contrôle", len(prev.get("zones", [])), len(doc.get("zones", [])), 2 * MAX_LOSS)
-    if previous_abroad and os.path.exists(previous_abroad) and abroad and os.path.exists(abroad):
-        old = folded(json.load(open(previous_abroad))["radars"])
-        new = json.load(open(abroad))["radars"]
-        summary([f"Contrôle à l'étranger : {len(old)} → {len(new)} radars (ancienne version sans ses doublons)."])
-        refuse_loss(os.path.basename(abroad), "radars", len(old), len(new), 2 * MAX_LOSS)
-
-
 def main():
     args = sys.argv[1:]
     france_path = flag(args, "--france")
     abroad_out = flag(args, "--abroad")
-    previous_abroad = flag(args, "--previous-abroad")
     osm_abroad = flag(args, "--osm-abroad")
     tiles = france_tiles(france_path) if france_path else None
     if france_path and tiles is None:
-        # Without it, radars.json would take all of Europe, and the check would compare everything.
+        # Without it, radars.json would take all of Europe.
         sys.exit(f"::error::{france_path} absent ou illisible : liste des tuiles de France inconnue")
     sys.argv = [sys.argv[0]] + args
     mode = sys.argv[1]
@@ -1058,8 +1043,6 @@ def main():
             write_pack([r for r in radars if not in_france(r["pos"][0], r["pos"][1], tiles)], [], gouv_url, abroad_out)
         else:
             write_pack(radars, zones, gouv_url, sys.argv[4])
-    elif mode == "check":
-        check(sys.argv[2], sys.argv[3], tiles, previous_abroad, abroad_out)
     else:
         sys.exit(__doc__)
 

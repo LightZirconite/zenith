@@ -1,8 +1,10 @@
 name: data
 
 # Weekly: rebuilds the speed-limit road tiles and the OSM radar extract from the France OSM
-# extract, then radars.json; monthly, the neighbouring countries' OSM cameras (job "abroad"). Everything is an asset of the "data" release (never marked latest,
-# so the APK link keeps pointing to the app release). radars.yml refreshes radars.json daily.
+# extract, then radars.json; monthly, the neighbouring countries' OSM cameras (job "abroad").
+# Everything is an asset of the "data" release (never marked latest, so the APK link keeps pointing
+# to the app release), checked before it is sent (check_data.py) and read back after
+# (release_upload.sh). radars.yml refreshes radars.json daily.
 # Built-up areas (landuse) are kept in the extract: roads without a limit get 50 / 80 from them
 # where it is clear (see build_roads.py), and the log checks that rule against the tagged roads.
 # Only on main (radars.yml starts it there): run by hand on another branch, it would publish the
@@ -40,6 +42,18 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
           pip install -q -r pipeline/requirements.txt
+
+      # What is online now, to compare with (step "Check"): fetched before the long work, so that a
+      # failure here costs a minute, not the two hours that follow.
+      - name: Current data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p previous
+          assets=$(scripts/release_assets.sh data)
+          for name in osm_radars.json manifest.json; do
+            if grep -qx "$name" <<< "$assets"; then gh release download data -p "$name" -D previous; fi
+          done
 
       - name: France extract
         run: |
@@ -87,21 +101,13 @@ jobs:
         run: |
           patrols=()
           if [ -s out/patrols.json.gz ]; then patrols=(--patrols out/patrols.json.gz); fi
-          python pipeline/build_roads.py drive.osm.pbf out/tiles "${patrols[@]}"
-          python - <<'PY'
-          import json, os, datetime
-          tiles = sorted(os.listdir("out/tiles"))
-          manifest = {
-              "v": 1,
-              # Tile content version: raising it makes the app drop its cached tiles once.
-              # 2 = limits from built-up areas (src 3), 3 = junctions for the driving-test practice.
-              "schema": 3,
-              "generated": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-              "tiles": {t: os.path.getsize(f"out/tiles/{t}") for t in tiles},
-          }
-          json.dump(manifest, open("out/manifest.json", "w"), separators=(",", ":"))
-          print(len(tiles), "tiles,", sum(manifest["tiles"].values()) // 1_000_000, "MB")
-          PY
+          python pipeline/build_roads.py drive.osm.pbf out/tiles --manifest out/manifest.json "${patrols[@]}"
+
+      # Nothing is sent before everything has been checked: phones fetch these files by themselves.
+      - name: Check
+        run: |
+          python pipeline/check_data.py osm previous/osm_radars.json out/osm_radars.json
+          python pipeline/check_data.py tiles previous/manifest.json out/manifest.json
 
       - name: Publish
         env:
@@ -112,10 +118,11 @@ jobs:
               --notes "Radars (data.gouv.fr et radars.securite-routiere.gouv.fr, Licence Ouverte + OpenStreetMap, ODbL + Lufop) et limitations de vitesse (OpenStreetMap, ODbL). Mis à jour automatiquement." \
               || gh release view data >/dev/null  # a listing hiccup above: the release was there all along
           fi
-          gh release upload data out/osm_radars.json --clobber
-          ls out/tiles/*.json.gz | xargs -n 50 gh release upload data --clobber
-          gh release upload data out/manifest.json --clobber
-          if [ -s out/patrols.json.gz ]; then gh release upload data out/patrols.json.gz --clobber; fi
+          scripts/release_upload.sh data out/osm_radars.json
+          scripts/release_upload.sh data out/tiles/*.json.gz
+          # After the tiles, once they are all there: it tells the phones which ones were rebuilt.
+          scripts/release_upload.sh data out/manifest.json
+          if [ -s out/patrols.json.gz ]; then scripts/release_upload.sh data out/patrols.json.gz; fi
 
   # The neighbouring countries' speed cameras, from their OSM extracts: once a month (their
   # extracts weigh twice France's), on its own so that nothing here can cost the week's tiles or
@@ -177,16 +184,8 @@ jobs:
       - name: Publish
         if: steps.due.outputs.run == 'true'
         run: |
-          # Never a file much smaller than the one it replaces (an extract cut short, a tag filter gone wrong).
-          python3 - <<'PY'
-          import json, os, sys
-          new = len(json.load(open("out/osm_abroad.json"))["items"])
-          old = len(json.load(open("out/previous.json"))["items"]) if os.path.exists("out/previous.json") else 0
-          print(f"Radars OSM des pays voisins : {old} → {new}")
-          if new < 1000 or new < old * 0.8:
-              sys.exit("::error::osm_abroad.json trop petit : l'ancien fichier reste")
-          PY
-          gh release upload data out/osm_abroad.json --clobber
+          python3 pipeline/check_data.py osm out/previous.json out/osm_abroad.json --abroad
+          scripts/release_upload.sh data out/osm_abroad.json
 
   # After the tiles, from what they published: a merge without any official source must not cost
   # the week's road tiles. Shared with radars.yml (both publish radars.json and official.json); if
@@ -225,9 +224,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python pipeline/build_radars.py check out/previous_radars.json out/radars.json --france out/manifest.json \
+          python pipeline/check_data.py radars out/previous_radars.json out/radars.json --france out/manifest.json \
             --abroad out/radars_abroad.json --previous-abroad out/previous_abroad.json
-          gh release upload data out/radars.json out/official.json $(ls out/radars_abroad.json 2>/dev/null) --clobber
+          scripts/release_upload.sh data out/radars.json out/official.json out/radars_abroad.json
 
   # Revives the radars chain (radars.yml starts itself again every few hours) if it ever stopped,
   # whatever came of the jobs above.

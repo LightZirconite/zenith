@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Names of the assets of a GitHub release, one per line:
-#   release_assets.sh <tag>
+# Names of the assets of a GitHub release, one per line, each followed by its SHA-256
+# ("sha256:...", computed by GitHub) with --digests:
+#   release_assets.sh <tag> [--digests]
 # Needs GH_TOKEN (and GH_REPO outside a checkout). Prints nothing when the release does not exist.
 # Any other failure (API hiccup) is retried, then fatal: an empty listing must never be taken for
 # "no asset yet" (a fresh Lufop base would replace the accumulated one).
 set -euo pipefail
 
 tag=$1
+fields='.[].name'
+if [ "${2:-}" = --digests ]; then fields='.[] | select(.state == "uploaded") | "\(.name) \(.digest // "")"'; fi
 err=$(mktemp)
 trap 'rm -f "$err"' EXIT
 
@@ -34,4 +37,4 @@ case $status in
   *) exit 1 ;;
 esac
 # Paged: the data release holds hundreds of road tiles.
-api --paginate "repos/{owner}/{repo}/releases/$id/assets?per_page=100" --jq '.[].name'
+api --paginate "repos/{owner}/{repo}/releases/$id/assets?per_page=100" --jq "$fields"
