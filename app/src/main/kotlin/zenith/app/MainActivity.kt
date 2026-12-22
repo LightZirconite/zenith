@@ -589,11 +589,11 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Android sizes the window from its shape alone: square, it is the largest. A double tap on
-     * the window toggles Android's own bigger size.
+     * Android sizes the window from its shape alone: a wide strip stays low over Waze. A double tap
+     * on the window toggles Android's own bigger size.
      */
     private fun pipParams(): PictureInPictureParams = PictureInPictureParams.Builder()
-        .setAspectRatio(Rational(1, 1))
+        .setAspectRatio(Rational(16, 9))
         .apply {
             if (Build.VERSION.SDK_INT >= 31) {
                 setAutoEnterEnabled(pipWanted)

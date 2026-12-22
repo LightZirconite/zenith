@@ -59,9 +59,9 @@ final class PipController: NSObject {
     /** Frames a second of the Canvas in the window. */
     private static let canvasFps: Double = 24
 
-    /** Points × scale of a frame: square, the largest window (as on Android). */
+    /** Points × scale of a frame: wide, 16:9 as on Android; iOS alone decides how large it shows. */
     private static let scale: CGFloat = 2
-    private static let size = CGSize(width: 480, height: 480)
+    private static let size = CGSize(width: 640, height: 360)
 
     private override init() {
         super.init()
