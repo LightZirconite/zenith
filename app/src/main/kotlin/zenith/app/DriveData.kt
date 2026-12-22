@@ -11,10 +11,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 import zenith.core.LatLon
 import zenith.core.RadarData
 import zenith.core.RadarPack
@@ -22,7 +18,9 @@ import zenith.core.RoadNetwork
 import zenith.core.RoadSegment
 import zenith.core.RoadTiles
 import zenith.core.TileCache
+import zenith.core.TileStamp
 import java.io.File
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
@@ -73,9 +71,9 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
     private val mutex = Mutex()
     /** One tile renewed at a time, without the tile lock while it downloads. */
     private val renewing = Mutex()
-    /** Published tiles and their sizes (manifest); null when the manifest could not be read. */
+    /** The published tiles (manifest); null when it could not be read. */
     @Volatile
-    private var availableTiles: Map<String, Long?>? = null
+    private var availableTiles: Map<String, TileStamp>? = null
 
     @Volatile
     var network: RoadNetwork? = null
@@ -205,7 +203,7 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
     private suspend fun renew(key: RoadTiles.Key) = renewing.withLock {
         val file = File(tileDir, key.fileName)
         if (!outdated(file)) return@withLock
-        // The list of sizes may be a day old itself: a tile downloaded since would look outdated at every drive.
+        // The manifest may be a day old itself: a tile downloaded since would look outdated at every drive.
         if (age(manifestFile) > MANIFEST_AGAIN_MS) {
             loadManifest(again = true)
             if (!outdated(file)) return@withLock
@@ -223,7 +221,16 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    private fun outdated(file: File) = TileCache.outdated(file.length(), availableTiles?.get(file.name), age(file))
+    /** The tile on the phone is no longer the published one, or cannot be read. */
+    private fun outdated(file: File): Boolean = runCatching {
+        val mine = RandomAccessFile(file, "r").use { f ->
+            val tail = ByteArray(TileStamp.TAIL_BYTES)
+            f.seek(f.length() - tail.size)
+            f.readFully(tail)
+            TileStamp.of(f.length(), tail)
+        }
+        TileCache.outdated(mine, availableTiles?.get(file.name), age(file))
+    }.getOrDefault(true)
 
     /** A cached tile is in use: its last use written, at most once a day. */
     private fun touchTile(name: String) {
@@ -255,13 +262,12 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
     private fun loadManifest(again: Boolean = false) {
         if (again || !manifestFile.exists() || age(manifestFile) > DAY_MS) {
             // Without it every tile is simply tried: a failing tile says so itself.
-            runCatching { download("manifest.json", manifestFile, ::sizes) }.onFailure { Log.w("Zenith", "data manifest", it) }
+            runCatching { download("manifest.json", manifestFile, ::published) }.onFailure { Log.w("Zenith", "data manifest", it) }
         }
-        runCatching { sizes(manifestFile) }.onSuccess { availableTiles = it }
+        runCatching { published(manifestFile) }.onSuccess { availableTiles = it }
     }
 
-    private fun sizes(manifest: File): Map<String, Long?> =
-        Json.parseToJsonElement(manifest.readText()).jsonObject.getValue("tiles").jsonObject.mapValues { (_, size) -> size.jsonPrimitive.longOrNull }
+    private fun published(manifest: File): Map<String, TileStamp> = TileStamp.published(manifest.readText())
 
     private fun publishRadars() {
         val pack = runCatching { RadarPack.parseAll(radarFile.readText()) }.onFailure {

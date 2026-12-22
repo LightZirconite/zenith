@@ -1,5 +1,46 @@
 package zenith.core
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
+
+/**
+ * What tells one build of a road tile from another: its size and the CRC-32 of its content ([crc],
+ * null when not known). Most rebuilt tiles change size, but one limit turned from 50 to 30 may not.
+ */
+data class TileStamp(val bytes: Long, val crc: Long?) {
+    companion object {
+        /** The end of a gzip file that holds its CRC (RFC 1952: CRC-32, then the length, 4 bytes each, lowest first). */
+        const val TAIL_BYTES = 8
+
+        /**
+         * A tile on the phone, from its size and its last [TAIL_BYTES] bytes: nothing to compute.
+         * The CRC is that of the content: the file itself also holds the time it was built, so a
+         * checksum of the whole would see every tile change every week.
+         */
+        fun of(bytes: Long, tail: ByteArray): TileStamp {
+            val crc = if (tail.size == TAIL_BYTES) (3 downTo 0).fold(0L) { sum, i -> (sum shl 8) or (tail[i].toLong() and 0xFF) } else null
+            return TileStamp(bytes, crc)
+        }
+
+        /**
+         * The published tiles, by file name (manifest.json of the data release): sizes in "tiles",
+         * CRCs in "crc32" (absent before 12/2026). Throws on a file that is not a manifest.
+         */
+        fun published(manifest: String): Map<String, TileStamp> {
+            val root = Json.parseToJsonElement(manifest).jsonObject
+            val crcs = root["crc32"] as? JsonObject
+            return root.getValue("tiles").jsonObject.mapValues { (name, size) ->
+                TileStamp(size.jsonPrimitive.long, (crcs?.get(name) as? JsonPrimitive)?.longOrNull)
+            }
+        }
+    }
+}
+
 /**
  * Which cached road tiles to delete, and which to fetch again. A tile not used for [MAX_IDLE_MS]
  * goes, never one wanted now, so the cache of a head unit with little storage does not keep every
@@ -11,7 +52,7 @@ object TileCache {
     const val DAY_MS = 24 * 3_600_000L
     const val MAX_IDLE_MS = 90 * DAY_MS
 
-    /** Without the published sizes, a tile downloaded this long ago is fetched again. */
+    /** Without the manifest, a tile downloaded this long ago is fetched again. */
     const val MAX_AGE_MS = 30 * DAY_MS
 
     /** A tile's last use is written at most once a day. */
@@ -45,11 +86,15 @@ object TileCache {
     }
 
     /**
-     * The tile on the phone ([bytes], downloaded [ageMs] ago) is no longer the published one: another
-     * size than the manifest gives ([published], null unknown: its age then decides).
+     * The tile on the phone ([mine], downloaded [ageMs] ago) is no longer the published one: another
+     * size or another content than the manifest gives ([published], null unknown: its age then
+     * decides). A CRC missing on either side says nothing.
      */
-    fun outdated(bytes: Long, published: Long?, ageMs: Long): Boolean =
-        if (published != null) published != bytes else ageMs > MAX_AGE_MS
+    fun outdated(mine: TileStamp, published: TileStamp?, ageMs: Long): Boolean = when {
+        published == null -> ageMs > MAX_AGE_MS
+        published.bytes != mine.bytes -> true
+        else -> published.crc != null && mine.crc != null && published.crc != mine.crc
+    }
 
     /** A tile is used now: true when its record must be written ([lastUsedMs] null: none yet). */
     fun touch(lastUsedMs: Long?, nowMs: Long): Boolean =

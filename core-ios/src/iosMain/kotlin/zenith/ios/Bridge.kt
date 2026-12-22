@@ -49,6 +49,7 @@ import zenith.core.Island
 import zenith.core.Gauge
 import zenith.core.Daylight
 import zenith.core.TileCache
+import zenith.core.TileStamp
 import zenith.core.TripStats
 import zenith.core.VehicleExit
 import zenith.core.ReleaseNotes
@@ -208,8 +209,12 @@ object Bridge {
     /** A tile is used now: true when its last use must be written ([lastUsedMs] -1: none yet). */
     fun tileTouch(lastUsedMs: Long, nowMs: Long): Boolean = TileCache.touch(lastUsedMs.takeIf { it >= 0 }, nowMs)
 
-    /** The tile on the phone is no longer the published one (see TileCache.outdated); [published] -1 unknown. */
-    fun tileOutdated(bytes: Long, published: Long, ageMs: Long): Boolean = TileCache.outdated(bytes, published.takeIf { it >= 0 }, ageMs)
+    /** The published road tiles, by file name (manifest.json); nil when the text is not a manifest. */
+    fun publishedTiles(manifest: String): Map<String, TileStamp>? = runCatching { TileStamp.published(manifest) }.getOrNull()
+
+    /** The tile on the phone is no longer the published one (see TileCache.outdated); [published] nil unknown. */
+    fun tileOutdated(path: String, published: TileStamp?, ageMs: Long): Boolean =
+        gzipStamp(path)?.let { TileCache.outdated(it, published, ageMs) } ?: true
 
     // ---- Demo ----
 

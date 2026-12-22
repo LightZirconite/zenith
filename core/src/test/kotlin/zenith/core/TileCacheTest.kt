@@ -1,7 +1,11 @@
 package zenith.core
 
+import java.io.ByteArrayOutputStream
+import java.util.zip.CRC32
+import java.util.zip.GZIPOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -77,10 +81,43 @@ class TileCacheTest {
 
     @Test
     fun `a tile rebuilt since is fetched again, the same one never`() {
-        assertTrue(TileCache.outdated(1_000, published = 1_001, ageMs = 0))
-        assertFalse(TileCache.outdated(1_000, published = 1_000, ageMs = 200 * day))
+        val mine = TileStamp(1_000, crc = 7)
+        assertTrue(TileCache.outdated(mine, published = TileStamp(1_001, crc = 8), ageMs = 0))
+        assertFalse(TileCache.outdated(mine, published = mine, ageMs = 200 * day))
+        // One limit changed, the size did not.
+        assertTrue(TileCache.outdated(mine, published = TileStamp(1_000, crc = 8), ageMs = 0))
         // No manifest: only its age says.
-        assertFalse(TileCache.outdated(1_000, published = null, ageMs = 29 * day))
-        assertTrue(TileCache.outdated(1_000, published = null, ageMs = 31 * day))
+        assertFalse(TileCache.outdated(mine, published = null, ageMs = 29 * day))
+        assertTrue(TileCache.outdated(mine, published = null, ageMs = 31 * day))
+    }
+
+    @Test
+    fun `without a CRC on one side, the size alone says`() {
+        assertFalse(TileCache.outdated(TileStamp(1_000, crc = 7), published = TileStamp(1_000, crc = null), ageMs = 200 * day))
+        assertFalse(TileCache.outdated(TileStamp(1_000, crc = null), published = TileStamp(1_000, crc = 7), ageMs = 200 * day))
+        assertTrue(TileCache.outdated(TileStamp(1_000, crc = null), published = TileStamp(1_001, crc = 7), ageMs = 0))
+    }
+
+    private fun gzip(text: String) = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(text.toByteArray()) } }.toByteArray()
+
+    @Test
+    fun `the CRC of a tile is read at the end of its file`() {
+        // Enough of them for the highest bit of each byte to be met set.
+        for (n in 0..40) {
+            val text = "{\"v\":1,\"segments\":[$n]}"
+            val file = gzip(text)
+            val crc = CRC32().apply { update(text.toByteArray()) }.value
+            assertEquals(TileStamp(file.size.toLong(), crc), TileStamp.of(file.size.toLong(), file.takeLast(TileStamp.TAIL_BYTES).toByteArray()))
+        }
+        assertEquals(TileStamp(3, null), TileStamp.of(3, ByteArray(3)))
+    }
+
+    @Test
+    fun `the manifest gives each tile's size, and its CRC when it has one`() {
+        val before = """{"v":1,"schema":3,"tiles":{"roads_97_4.json.gz":10064094}}"""
+        assertEquals(mapOf("roads_97_4.json.gz" to TileStamp(10_064_094, null)), TileStamp.published(before))
+        val now = """{"v":1,"tiles":{"a":5,"b":6},"crc32":{"a":4294967295},"counts":{"segments":3}}"""
+        assertEquals(mapOf("a" to TileStamp(5, 4_294_967_295), "b" to TileStamp(6, null)), TileStamp.published(now))
+        for (bad in listOf("", "<html>", "{}", """{"tiles":3}""")) assertFails { TileStamp.published(bad) }
     }
 }

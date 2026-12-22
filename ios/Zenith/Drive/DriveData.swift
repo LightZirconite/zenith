@@ -47,7 +47,7 @@ final class DriveData {
     private var lastWanted: [String] = []
     /** The latest position asked for. */
     private var here: (lat: Double, lon: Double)?
-    private var availableTiles: [String: Int64?]?
+    private var availableTiles: [String: TileStamp]?
     private var abroadAsked = false
     /** Old tiles are cleared once per drive. */
     private var tilesPurged = false
@@ -224,11 +224,11 @@ final class DriveData {
         guard outdated(name, file, in: availableTiles) else { return }
         renewing.async { [weak self] in
             guard let self else { return }
-            // The list of sizes may be a day old itself: a tile downloaded since would look outdated at every drive.
-            if age(manifestFile) > Self.manifestAgain, download("manifest.json", to: manifestFile, valid: { Self.sizes($0) != nil }) {
-                let sizes = Self.sizes(manifestFile)
-                queue.async { self.availableTiles = sizes ?? self.availableTiles }
-                guard outdated(name, file, in: sizes) else { return }
+            // The manifest may be a day old itself: a tile downloaded since would look outdated at every drive.
+            if age(manifestFile) > Self.manifestAgain, download("manifest.json", to: manifestFile, valid: { Self.published($0) != nil }) {
+                let published = Self.published(manifestFile)
+                queue.async { self.availableTiles = published ?? self.availableTiles }
+                guard outdated(name, file, in: published) else { return }
             }
             var read: [RoadSegment]?
             guard download(name, to: file, valid: { read = Bridge.shared.tileFile(path: $0.path); return read != nil }), let fresh = read else { return }
@@ -241,10 +241,9 @@ final class DriveData {
         }
     }
 
-    /** The tile on the phone is no longer the published one (core TileCache.outdated). */
-    private func outdated(_ name: String, _ file: URL, in sizes: [String: Int64?]?) -> Bool {
-        let bytes = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int64) ?? -1
-        return Bridge.shared.tileOutdated(bytes: bytes, published: (sizes?[name] ?? nil) ?? -1, ageMs: Int64(min(age(file), 1e9) * 1000))
+    /** The tile on the phone is no longer the published one, or cannot be read (core TileCache.outdated). */
+    private func outdated(_ name: String, _ file: URL, in published: [String: TileStamp]?) -> Bool {
+        Bridge.shared.tileOutdated(path: file.path, published: published?[name], ageMs: Int64(min(age(file), 1e9) * 1000))
     }
 
     /** A cached tile is in use: its last use written, at most once a day (data queue). */
@@ -287,20 +286,18 @@ final class DriveData {
         names.allSatisfy { tiles[$0] != nil || failedAt[$0] != nil }
     }
 
-    /** The published tiles and their sizes (data queue). */
+    /** The published tiles (data queue). */
     private func loadManifest() {
         if !FileManager.default.fileExists(atPath: manifestFile.path) || age(manifestFile) > Self.day {
             // Without it every tile is simply tried: a failing tile says so itself.
-            _ = download("manifest.json", to: manifestFile) { Self.sizes($0) != nil }
+            _ = download("manifest.json", to: manifestFile) { Self.published($0) != nil }
         }
-        availableTiles = Self.sizes(manifestFile) ?? availableTiles
+        availableTiles = Self.published(manifestFile) ?? availableTiles
     }
 
-    private static func sizes(_ manifest: URL) -> [String: Int64?]? {
-        guard let data = try? Data(contentsOf: manifest),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let list = json["tiles"] as? [String: Any] else { return nil }
-        return list.mapValues { ($0 as? NSNumber)?.int64Value }
+    private static func published(_ manifest: URL) -> [String: TileStamp]? {
+        guard let text = try? String(contentsOf: manifest, encoding: .utf8) else { return nil }
+        return Bridge.shared.publishedTiles(manifest: text)
     }
 
     /** The cached radars.json to the drive (radar queue). */
