@@ -25,7 +25,8 @@ Rien ne tourne sur un téléphone dans une session : chaque fiche finit par sa l
 - Décollage : saut au verrouillage, boum calé sur l'éclair (haut-parleur et Bluetooth), Terre calée sur la position sans tour en trop, fluidité du globe, retour dans les étoiles.
 - Fluidité de Démarrer, d'Arrêter et de l'ouverture des réglages (Android, autoradio, iPhone) ; chiffres et logos de Waze et Maps d'Android à côté de l'iPhone.
 - Mise à jour : fenêtre au milieu et ses secondes, détection de Play Protect (activé, puis coupé : l'installation part-elle seule ?), rappel à la voix sur une conduite partie seule, notification à l'arrivée (Android ; iPhone : ouvre-t-elle SideStore ?), fenêtre obligatoire après 2 semaines.
-- Voix sur Android : laquelle des voix françaises est la plus agréable (« Choisir la voix »), et si le passage d'une voix à l'autre s'entend bien.
+- Son en vrai : la voix de Claire et les sons « Cabine » en roulant (clarté, force à 30 et à 130 km/h), l'alerte qui part du téléphone quand la voiture joue la radio puis de la voiture quand le téléphone joue la musique, le début jamais avalé par le Bluetooth, le volume des alarmes remis après la conduite ; iPhone : voix lue, musique en pause puis reprise.
+- Page d'autorisations : chaque page et son passage à la suivante sur un vrai téléphone, le déblocage de la musique sur Android 13+, et plus aucun éclair de cette page à l'ouverture (sur Android la cause n'a pas été trouvée dans le code : une seconde lecture l'évite).
 - Sons sur tous les boutons et leur niveau au volume des médias ; pression liquide ; interrupteur ; transitions de pile.
 - Musique seulement baissée pendant le vol, pause pendant les alertes et reprise, Canvas selon la vitesse, Canvas sur Deezer / YouTube Music / Apple Music, glissement et boutons ±10 s.
 - Petite fenêtre carrée avec la carte entière et le Canvas en fond ; sur iPhone, sans allure de lecteur vidéo.

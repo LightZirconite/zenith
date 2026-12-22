@@ -1,37 +1,59 @@
 package zenith.core
 
+import kotlin.math.max
+
 /**
- * Rhythm of the danger beeps, like Coyote: while too fast near a radar, they get faster as it gets
- * closer. Asked many times a second ([due]), so the rhythm does not hang on the GPS rate (one fix
- * a second could never give two beeps a second); between two fixes the radar comes nearer at the
- * car's speed. Times are wall-clock milliseconds.
+ * The danger beeps, while too fast near a radar: the nearer it is, the closer together and the
+ * clearer they are. The first ones come in softly ([Beep.softDb]) then rise, so the beep warns
+ * without making one jump. Asked many times a second ([next]), so the rhythm does not hang on the
+ * GPS rate; between two fixes the radar comes nearer at the car's speed. Times are milliseconds of
+ * one same clock.
  */
 class DangerBeeps {
+    /** A beep to play now, [softDb] (0 or less) under its full strength. */
+    data class Beep(val tone: AlertTone, val softDb: Double)
+
     private var lastBeepMs = 0L
+    private var count = 0
 
     /**
-     * A beep is due now: the radar was [distanceM] away at [seenMs], the car at [speedMps]. False
-     * once what was seen is older than [STALE_MS] (no fix: the alert may be over).
+     * The beep due now, if any: the radar was [distanceM] away at [seenMs], the car at [speedMps].
+     * None once what was seen is older than [STALE_MS] (no fix: the alert may be over).
      */
-    fun due(nowMs: Long, seenMs: Long, distanceM: Double, speedMps: Double): Boolean {
+    fun next(nowMs: Long, seenMs: Long, distanceM: Double, speedMps: Double): Beep? {
         val age = nowMs - seenMs
-        if (age < 0 || age > STALE_MS) return false
+        if (age < 0 || age > STALE_MS) return null
         val d = distanceM - speedMps.coerceAtLeast(0.0) * age / 1000.0
-        if (nowMs - lastBeepMs in 0 until intervalMs(d)) return false
+        val since = nowMs - lastBeepMs
+        if (since in 0 until intervalMs(d)) return null
+        if (since !in 0..SERIES_MS) count = 0
+        val soft = -max(0.0, FIRST_SOFT_DB - STEP_DB * count)
+        count++
         lastBeepMs = nowMs
-        return true
+        val tone = when {
+            d > 190 -> AlertTone.DANGER_FAR
+            d > 100 -> AlertTone.DANGER_NEAR
+            else -> AlertTone.DANGER
+        }
+        return Beep(tone, soft)
     }
 
     companion object {
         const val STALE_MS = 3_000L
 
-        /** How often to ask [due]. */
+        /** How often to ask [next]. */
         const val TICK_MS = 100L
 
-        fun intervalMs(distanceM: Double): Long = when {
-            distanceM < 200 -> 500L
-            distanceM < 500 -> 1_000L
-            else -> 2_000L
-        }
+        /** Silent for longer, the next beep starts a new series, softly again. */
+        private const val SERIES_MS = 5_000L
+
+        /** The first beep of a series this much under full strength, each next one [STEP_DB] higher. */
+        private const val FIRST_SOFT_DB = 6.0
+        private const val STEP_DB = 2.0
+
+        /** Longest wait between two beeps: the music stays down in between. */
+        const val MAX_INTERVAL_MS = 1_600L
+
+        fun intervalMs(distanceM: Double): Long = (200 + distanceM * 4).toLong().coerceIn(380L, MAX_INTERVAL_MS)
     }
 }

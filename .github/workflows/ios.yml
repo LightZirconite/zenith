@@ -13,6 +13,9 @@ on:
       - "gradle/**"
       - "*.gradle.kts"
       - "gradle.properties"
+      - "sounds/**"
+      - "scripts/voice_caf.py"
+      - "scripts/check_voice.swift"
       - "scripts/sidestore_source.py"
       - ".github/workflows/ios.yml"
   # A contribution builds its IPA too (an artifact, never published).
@@ -24,6 +27,9 @@ on:
       - "gradle/**"
       - "*.gradle.kts"
       - "gradle.properties"
+      - "sounds/**"
+      - "scripts/voice_caf.py"
+      - "scripts/check_voice.swift"
       - "scripts/sidestore_source.py"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
@@ -67,6 +73,12 @@ jobs:
         run: |
           h=$(find core-ios/build/XCFrameworks/release -name ZenithCore.h | head -1)
           awk '/^@interface ZenithCore(Bridge|Core[A-Z][A-Za-z]*|CanvasResult) /{on=1} on{print} /^@end/{on=0}' "$h" | grep -v "^ *$" | grep -vE "hash\(\)|description\(\)|isEqual" | head -400
+
+      # The voice in the container iPhones read, then every clip opened as the app does.
+      - name: Voice
+        run: |
+          python3 scripts/voice_caf.py ios/voice
+          swift scripts/check_voice.swift ios/voice
 
       - name: Xcode project
         run: |

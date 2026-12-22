@@ -36,8 +36,6 @@ final class AudioFocus {
     private var toDuck: DispatchWorkItem?
     /** Sentences that wait for the music to be paused before they start (see [acquire]). */
     private var ready: [() -> Void] = []
-    /** Whether the voice is in the middle of a sentence (set by the speaker). */
-    var speaking: () -> Bool = { false }
     /** Every player of the app's own sounds: the session is never handed back while one sounds. */
     private let players = NSHashTable<AVAudioPlayer>.weakObjects()
     private let playersLock = NSLock()
@@ -47,8 +45,6 @@ final class AudioFocus {
     static let fadeMs = 650
     /** Time for a paused player to start again, ducked, before the volume goes back up. */
     static let riseMs = 700
-    /** Silence played before a sound on Bluetooth or CarPlay, which swallow the first samples. */
-    static let bluetoothLeadMs = 300
 
     /**
      * [pause]: the music must stop rather than duck (spoken alerts, when the driver asked for it).
@@ -135,7 +131,10 @@ final class AudioFocus {
         return players.allObjects.contains { $0.isPlaying }
     }
 
-    /** Bluetooth or CarPlay output: sounds start after a short silence. Checked at each sound. */
+    /** The phone plays music, or did until Zenith took its place: a Bluetooth link is awake. */
+    var musicAwake: Bool { held != .none || session.isOtherAudioPlaying }
+
+    /** Bluetooth or CarPlay output: sounds start after a short silence (core SmartSound). Checked at each sound. */
     var bluetooth: Bool {
         session.currentRoute.outputs.contains { [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP, .carAudio].contains($0.portType) }
     }
@@ -242,11 +241,12 @@ final class AudioFocus {
         // Spotify on the car or a speaker needs no gap between our sounds.
         if tries == 0 { SpotifyRemoteDuck.pause() }
         if held != .pause {
-            if (sounding || speaking()) && tries < 40 {
-                toPause = schedule(after: 0.1) { [weak self] in self?.pauseNow(tries: tries + 1) }
+            if sounding && tries < 130 {
+                // Often: two danger beeps close together leave a very short gap.
+                toPause = schedule(after: 0.03) { [weak self] in self?.pauseNow(tries: tries + 1) }
                 return
             }
-            if !sounding && !speaking() {
+            if !sounding {
                 sessionLock.lock()
                 defer { sessionLock.unlock() }
                 mixable = false

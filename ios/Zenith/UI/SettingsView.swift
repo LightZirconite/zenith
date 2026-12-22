@@ -57,8 +57,8 @@ struct SettingsView: View {
     @State private var spotify = SpotifyAuth.shared
     @State private var model = DriveModel.shared
     @State private var trip: URL?
-    /** Says the voices tried outside a drive. */
-    @State private var trial: Speaker?
+    /** Zenith's voice heard from here, outside a drive. */
+    @State private var trial: AlertSounds?
     @State private var page: SettingsPage?
     /** The same for the open page over the one beneath. */
     @State private var pagePull: CGFloat = 0
@@ -381,8 +381,8 @@ struct SettingsView: View {
 
     private var alerts: some View {
         SettingsGroup(nil, footer: alertsFooter) {
-            SettingsToggleRow(icon: .voice, title: "Annonces vocales", text: voiceText, on: settings.voice) { settings.voice = $0 }
-            if settings.voice, VoiceStatus.shared.offered.count > 1 {
+            SettingsToggleRow(icon: .voice, title: "Annonces vocales", text: "Une voix dit les alertes. Désactivé : seulement des bips", on: settings.voice) { settings.voice = $0 }
+            if settings.voice {
                 SettingsSeparator()
                 voiceRow
             }
@@ -403,26 +403,18 @@ struct SettingsView: View {
         }
     }
 
-    /**
-     * The voice of the alerts, chosen by ear: each touch goes to the iPhone's next French voice, which
-     * says a sentence and stays. Nothing to show with a single voice.
-     */
+    /** Zenith's voice, the same on every phone, to be heard outside a drive. */
     private var voiceRow: some View {
-        let voices = VoiceStatus.shared.offered
-        let current = Bridge.shared.voicePick(ordered: voices, chosen: settings.voiceName)
-        let number = (current.flatMap { voices.firstIndex(of: $0) } ?? 0) + 1
-        return SettingsTryRow(
-            icon: .voice,
-            title: "Choisir la voix",
-            text: "Voix \(number) sur \(voices.count). Touche pour entendre la suivante : Zenith garde la dernière que tu as entendue",
-            pill: "Suivante"
+        SettingsTryRow(
+            icon: SettingsIcon(symbol: "speaker.wave.2.fill", rgb: 0x5E5CE6),
+            title: "La voix de Zenith",
+            text: "Claire, la même sur tous les téléphones, sans Internet",
+            pill: "Écouter"
         ) {
-            guard let next = Bridge.shared.voiceNext(ordered: voices, current: current) else { return }
-            settings.voiceName = next
             // The one of the drive under way, or two would talk over each other.
-            let speaker = Speaker.drive ?? trial ?? Speaker()
-            if Speaker.drive == nil { trial = speaker }
-            speaker.say(Bridge.shared.voiceSample(number: Int32((voices.firstIndex(of: next) ?? 0) + 1)), urgent: true)
+            let sounds = AlertSounds.drive ?? trial ?? AlertSounds()
+            if AlertSounds.drive == nil { trial = sounds }
+            sounds.play(nil, Bridge.shared.voiceSample(), urgent: true)
         }
         .onDisappear {
             trial?.shutdown()
@@ -748,13 +740,8 @@ struct SettingsView: View {
     // MARK: - Footers: what the rows no longer say
 
     private var alertsFooter: String {
-        var parts: [String] = []
-        if VoiceStatus.shared.frenchMissing {
-            parts.append("Aucune voix française sur cet iPhone : télécharge-en une dans Réglages › Accessibilité › " +
-                "Contenu énoncé › Voix › Français. En attendant, seuls les bips sonnent.")
-        }
-        parts.append("Musique en pause désactivée : pendant une annonce, la musique baisse seulement, puis remonte toute seule.")
-        return parts.joined(separator: "\n\n")
+        "Le son suit la voiture : plus discret en ville, plus fort quand tu roules vite. Musique en pause désactivée : " +
+            "pendant une annonce, elle baisse seulement, puis remonte toute seule."
     }
 
     private var announcedFooter: String {
@@ -839,10 +826,6 @@ struct SettingsView: View {
             settings.autoStart, settings.motionStart, permissions.location == .always, permissions.motion,
             spotify.connected, permissions.appleMusic, updateAvailable, trip != nil,
         ]
-    }
-
-    private var voiceText: String {
-        VoiceStatus.shared.frenchMissing ? "Aucune voix française : seuls les bips" : "Une voix dit les alertes. Désactivé : seulement des bips"
     }
 
     private var motionAvailable: Bool { CMMotionActivityManager.isActivityAvailable() }
@@ -981,7 +964,7 @@ private struct SettingsColumn<Rows: View>: View {
 }
 
 /** The way back the iOS way: a round glass button with a chevron. */
-private struct SettingsBackButton: View {
+struct SettingsBackButton: View {
     let action: () -> Void
 
     var body: some View {

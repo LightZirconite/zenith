@@ -47,6 +47,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Zenith's voice, alerts and button sounds, the same files as on iPhone.
+    sourceSets["main"].assets.srcDir("../sounds")
+
     buildFeatures {
         compose = true
         buildConfig = true

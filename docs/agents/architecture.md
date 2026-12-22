@@ -25,17 +25,19 @@ core/      Kotlin pur, testé (48 fichiers de tests) : géo, Kalman, map-matchin
            (pipeline déterministe : replay = direct), règles d'écran (Cockpit, Island), démo.
   src/main   compilé pour Android ET iOS.
   src/jvm    ce qui exige la JVM : Replay, FieldAudit, LimitAudit, RadarSweep, GpxJvm (relecture GPX),
-             CanvasFinder (cache Canvas), DemoDriveJvm (ressource de la démo).
+             Phrases (`./gradlew -q :core:phrases` : tout ce que la voix peut dire), CanvasFinder (cache Canvas), DemoDriveJvm (ressource de la démo).
   src/main/resources/demo/roads_85_19.json   tuile de Corse de la démo, embarquée.
 core-ios/  Kotlin/Native : les sources de core/src/main compilées en ZenithCore.xcframework (statique,
            iosArm64). src/iosMain : Bridge.kt et Views.kt (l'entrée de Swift), GzipSource.kt (tuiles en flux).
 app/       Android, Compose (app/src/main/kotlin/zenith/app) : couche mince. DriveService, DriveData,
-           DriveScreen, DriveMap (MapLibre), Onboarding, Speaker, Tones, TripRecorder, Updater…
+           DriveScreen, DriveMap (MapLibre), Welcome, AlertSounds, TripRecorder, Updater…
 ios/       iPhone, SwiftUI : project.yml (XcodeGen), Zenith/ (App, Audio, Core, Drive, Music, Pip, UI),
            ZenithWidget/ (Activité en direct), Shared/ (commun à l'app et au widget).
+sounds/    Les sons des deux applis : tones/ (alertes), ui/ (boutons), voice/ (la voix, un fichier par morceau de phrase).
 pipeline/  Python : build_roads.py, build_radars.py (osm | merge), check_data.py (dernier contrôle avant
            publication), build_patrols.py, harvest_lufop.py, lufop_db.sh ; tests/ (unittest).
 scripts/   release_assets.sh (liste des fichiers d'une release), release_upload.sh (envoi vérifié),
+           sounds.py et voice.py (fabriquent sounds/, à la main), voice_caf.py et check_voice.swift (la voix pour iOS),
            release_notes.py (texte « Nouveautés »), sidestore_source.py (source SideStore),
            setup-signing.sh (clé de signature, une seule fois).
 .github/workflows/   release, build-apk, ios, data, radars, pipeline.
@@ -51,14 +53,14 @@ scripts/   release_assets.sh (liste des fichiers d'une release), release_upload.
 
 | Workflow | Se lance | Fait | Publie |
 |---|---|---|---|
-| `release.yml` | push sur `main` touchant `app/**`, `core/**`, `gradle/**`, `*.gradle.kts`, `gradle.properties` ou lui-même ; lancement manuel (refusé hors de `main`) | `:core:test`, lint Android 10, APK signé | release `v0.1.N` marquée latest, avec `zenith.apk` et le texte des nouveautés |
+| `release.yml` | push sur `main` touchant `app/**`, `core/**`, `sounds/**`, `gradle/**`, `*.gradle.kts`, `gradle.properties` ou lui-même ; lancement manuel (refusé hors de `main`) | `:core:test`, lint Android 10, APK signé | release `v0.1.N` marquée latest, avec `zenith.apk` et le texte des nouveautés |
 | `build-apk.yml` | chaque pull request ; lancement manuel sur n'importe quelle branche | `:core:test`, lint Android 10, APK debug | rien : l'APK est un artefact (`zenith-debug-apk`) |
-| `ios.yml` | push (toute branche) ou pull request touchant `ios/**`, `core/src/main/**`, `core-ios/**`, `gradle/**`, `*.gradle.kts`, `gradle.properties`, `scripts/sidestore_source.py` ou lui-même ; lancement manuel | `:core:test`, framework Kotlin/Native, XcodeGen, IPA non signée | sur un push sur `main` seulement : release `ios` (`zenith-N.ipa`, `zenith.ipa`, `sidestore.json`) ; ailleurs un artefact (`zenith-ipa`) |
+| `ios.yml` | push (toute branche) ou pull request touchant `ios/**`, `core/src/main/**`, `core-ios/**`, `sounds/**`, `gradle/**`, `*.gradle.kts`, `gradle.properties`, `scripts/sidestore_source.py`, les scripts de la voix ou lui-même ; lancement manuel | `:core:test`, framework Kotlin/Native, XcodeGen, IPA non signée | sur un push sur `main` seulement : release `ios` (`zenith-N.ipa`, `zenith.ipa`, `sidestore.json`) ; ailleurs un artefact (`zenith-ipa`) |
 | `data.yml` | lancé par la chaîne `radars` quand le manifeste a plus de 7 jours ; cron du lundi 3 h UTC ; lancement manuel (refusé hors de `main`) | extrait OSM France → tuiles, `osm_radars.json`, routes des voitures radar, puis fusion des radars ; une fois par mois, caméras OSM des pays voisins | fichiers de la release `data` |
 | `radars.yml` | chaîne qui se relance seule toutes les 3 à 5 h ; 6 crons ; push de ce fichier sur `main` ; lancement manuel (refusé hors de `main`) | récolte Lufop (150 requêtes au plus sur 24 h glissantes) puis fusion | `radars.json`, `radars_abroad.json`, `official.json`, `lufop.json.enc` (+ `.bak`) |
 | `pipeline.yml` | push (toute branche) ou pull request touchant `pipeline/**`, `scripts/release_*.sh` ou lui-même ; lancement manuel | tests Python du pipeline et de l'envoi | rien |
 
-- **Un push sur `main` qui ne touche que de la documentation ne publie rien.** Un push qui touche `app/` ou `core/` publie une version Android que les téléphones installent seuls ; un push qui touche `ios/` ou `core/src/main` publie un build iPhone.
+- **Un push sur `main` qui ne touche que de la documentation ne publie rien.** Un push qui touche `app/`, `core/` ou `sounds/` publie une version Android que les téléphones installent seuls ; un push qui touche `ios/`, `core/src/main` ou `sounds/` publie un build iPhone.
 - **Numéros de version** : `0.1.N`, où N est le numéro d'exécution du workflow qui publie. Android (`release.yml`) et iPhone (`ios.yml`) ont donc chacun leur compteur : le même commit n'a pas le même numéro sur les deux.
 - **Lint Android 10** (`:app:lintDebug`, dans `release.yml` et `build-apk.yml`) : `NewApi` en erreur sur `app` et sur `core` (`checkDependencies`, plugin `com.android.lint` sur `core`). Tout appel à une API plus récente sans test de version fait échouer la compilation. Le rapport est affiché dans le journal.
 - **`ios.yml`** : runner `xcode-27` (macOS, Xcode 27, SDK d'iOS 27), aucune signature (`CODE_SIGNING_ALLOWED=NO`), projet Xcode généré par XcodeGen (jamais de `.xcodeproj` dans git). Les erreurs de compilation Swift sont regroupées dans l'étape « Build errors » ; l'étape « Core as Swift sees it » affiche ce que Swift voit du pont. Groupe `ios-<branche>` : sur une branche, un nouveau push annule la compilation en cours ; jamais sur `main`.

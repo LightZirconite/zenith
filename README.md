@@ -67,6 +67,7 @@ Zenith ne vient pas de l'App Store : il s'installe avec [SideStore](https://side
 | Logos de Waze et de Google Maps sur leurs boutons | donnés par le téléphone (l'icône de l'appli installée) | demandés une fois à l'App Store d'Apple, puis gardés 30 jours ; rien sur toi n'est envoyé |
 | Musique | tous les lecteurs (Spotify, YouTube, Deezer…) avec l'accès aux notifications ; sinon Spotify par compte connecté | Spotify (compte connecté) et Apple Music seulement |
 | Musique en pause pendant une alerte | tous les lecteurs ; relancés s'ils ne repartent pas seuls (accès aux notifications) | tous, sauf si iOS refuse avec Waze ou Maps devant : alors Spotify (compte connecté) et Apple Music, les autres baissent seulement |
+| Sortie des alertes en Bluetooth | la voiture si le téléphone y joue la musique, sinon le haut-parleur du téléphone ; tu peux forcer l'un ou l'autre | là où l'iPhone joue le son : iOS ne laisse pas une appli choisir |
 | Contrôle de Spotify | toujours avec l'accès aux notifications ; par compte connecté, avec Premium | précédent / pause / suivant avec Spotify Premium (règle de Spotify) |
 | Démarrage auto (désactivable d'un interrupteur) | en roulant ou à la connexion de la voiture | en roulant, et à la connexion de la voiture par une automatisation Raccourcis (voir plus bas) ; désactivé, l'automatisation reste mais ne démarre plus rien |
 | Mises à jour | une fenêtre les propose et les installe seule au bout de 10 secondes ; Android demande une confirmation avant Android 12 | la même fenêtre, sans compte à rebours : un appui, puis une confirmation dans SideStore |
@@ -97,7 +98,8 @@ Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tourn
 - Radars fixes, feux rouges, tronçons et itinéraires de contrôle, uniquement sur ta route
 - Radars autonomes possibles : les endroits où il en est parfois posé un, annoncés comme possibles
 - Voitures radar privées : personne ne sait où elles roulent aujourd'hui, mais Zenith te prévient sur les routes et aux heures où elles ont vraiment roulé souvent (mesures publiées par l'État ; il n'en publie presque aucune en Île-de-France, Auvergne-Rhône-Alpes, Provence-Alpes-Côte d'Azur, Occitanie et Corse)
-- Alertes vocales en français, avec la voix du téléphone que tu préfères, et bips qui s'accélèrent si tu roules trop vite ; la musique ou la vidéo baisse, se met en pause le temps de l'alerte, puis remonte en douceur (ou baisse seulement, au choix)
+- Alertes vocales en français avec la voix de Zenith, la même sur tous les téléphones et sans Internet, et bips qui se rapprochent en douceur si tu roules trop vite ; la musique ou la vidéo baisse, se met en pause le temps de l'alerte, puis remonte en douceur (ou baisse seulement, au choix)
+- Un son qui se règle seul : plus doux en ville, plus fort sur autoroute ; en Bluetooth, l'alerte sort de la voiture si ton téléphone y joue la musique, sinon du haut-parleur du téléphone (Android), pour ne jamais être perdue quand tu écoutes la radio
 - Moyenne en direct sur les radars tronçons
 - Dangers de la route sur ta route : passages à niveau, virages dangereux et enfants signalés dans OpenStreetMap
 - Tu choisis ce qui est annoncé : les radars toujours, le reste à la carte (excès de vitesse, bips de danger, résultat au passage, itinéraires de contrôle, dangers de la route, radars autonomes possibles, voitures radar) ; « trop vite » à partir de la vitesse où un radar flashe, marge déduite (ou dès 3 km/h si tu préfères)
@@ -114,14 +116,14 @@ Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tourn
 
 ## Autorisations (Android)
 
-Au premier lancement, Zenith explique chaque autorisation et un seul bouton « Continuer » les ouvre une par une.
+Au premier lancement, une page par autorisation : à quoi elle sert, quoi toucher, puis « Continuer ».
 
 - **Position précise** : mesurer ta vitesse et savoir quels radars sont sur ta route. Tes trajets restent dans le téléphone. Choisis « Pendant l'utilisation de l'appli ».
 - **Notifications** : Android exige une notification pour que Zenith reste actif en fond. Elle affiche ta vitesse et le prochain radar.
 - **Installer des applis inconnues** : pour les mises à jour automatiques, l'app ne vient pas du Play Store. Active l'interrupteur puis reviens.
 - **Batterie sans restriction** : pour qu'Android ne coupe pas les alertes pendant un long trajet. Accepte la fenêtre d'Android.
 - **Activité physique et position « Toujours »** : pour démarrer seul quand tu roules. Autorise l'activité, puis choisis « Toujours autoriser » pour la position.
-- **Musique : accès aux notifications, ou compte Spotify** (l'un des deux) : pour afficher et contrôler ta musique. L'accès aux notifications marche avec tous les lecteurs. Zenith n'y lit que le lecteur. Touche « Activer » ; si Android bloque, va dans Infos de l'appli → ⋮ → « Autoriser les paramètres restreints », puis « Activer » à nouveau. Avec Spotify, tu peux à la place connecter ton compte (Réglages → **Se connecter à Spotify**, mêmes limites que sur iPhone : 5 comptes ajoutés par l'auteur, commandes avec Premium). Le compte connecté baisse aussi Spotify pendant les alertes quand il joue sur l'autoradio ou une enceinte (Spotify Connect).
+- **Musique : accès aux notifications, ou compte Spotify** (l'un des deux) : pour afficher et contrôler ta musique. L'accès aux notifications marche avec tous les lecteurs. Zenith n'y lit que le lecteur. Touche « Continuer » ; si Android bloque, va dans Infos de l'appli → ⋮ → « Autoriser les paramètres restreints », puis « Continuer » à nouveau. Avec Spotify, tu peux à la place connecter ton compte (Réglages → **Se connecter à Spotify**, mêmes limites que sur iPhone : 5 comptes ajoutés par l'auteur, commandes avec Premium). Le compte connecté baisse aussi Spotify pendant les alertes quand il joue sur l'autoradio ou une enceinte (Spotify Connect).
 
 ## Autorisations (iPhone)
 
@@ -134,7 +136,7 @@ Au premier lancement, Zenith explique chaque autorisation et un seul bouton « C
 
 Zenith est sous licence [GPL-3.0](LICENSE) : libre et gratuit pour toujours. Tout le monde peut lire, modifier et partager le code, et contribuer. En échange, toute version modifiée qui est distribuée doit rester sous GPL-3.0, avec son code source ouvert : personne ne peut en tirer une application fermée.
 
-Les données gardent leur propre licence : cartes et routes © OpenStreetMap (ODbL), tuiles OpenFreeMap, radars et mesures des voitures radar data.gouv.fr (Licence Ouverte, ministère de l'Intérieur), Lufop (base non redistribuée, chiffrée). Les chiffres d'Android viennent de la police [Inter](https://rsms.me/inter/) (SIL Open Font License, texte dans `docs/licences/inter-OFL.txt`).
+Les données gardent leur propre licence : cartes et routes © OpenStreetMap (ODbL), tuiles OpenFreeMap, radars et mesures des voitures radar data.gouv.fr (Licence Ouverte, ministère de l'Intérieur), Lufop (base non redistribuée, chiffrée). Les chiffres d'Android viennent de la police [Inter](https://rsms.me/inter/) (SIL Open Font License, texte dans `docs/licences/inter-OFL.txt`). La voix a été enregistrée avec [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) (licence OpenRAIL-M).
 
 ## Contribuer
 

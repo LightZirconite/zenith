@@ -15,7 +15,7 @@ Lance `git remote get-url origin` et `gh api user --jq .login`.
 ## Les règles fermes
 
 1. **Android et iPhone, toujours ensemble.** Toute modification, fonction, correction ou réglage se fait sur les deux applis dans le même push, pour qu'elles restent identiques : mêmes écrans, mêmes mouvements dans le même sens, mêmes formes de chiffres et d'icônes. L'auteur les pose côte à côte et voit la moindre différence. Seule exception : ce qu'iOS ou Android interdit vraiment ; alors on le note dans le tableau « Ce qui change sur iPhone » du README et dans `docs/agents/ios.md`.
-2. **Jamais de publication sans que l'auteur la demande.** Un push sur `main` qui touche `app/`, `core/` ou `ios/` publie une version que les téléphones installent seuls. Tu travailles sur la branche, tu ne fusionnes pas dans `main` et tu ne pousses pas `main` tant que l'auteur ne l'a pas écrit en toutes lettres (« publie », « envoie la release »), même si tout est fini et vert. Un garde-fou (`.claude/hooks/garde-main.sh`) bloque un push vers `main` et te le rappelle.
+2. **Jamais de publication sans que l'auteur la demande.** Un push sur `main` qui touche `app/`, `core/`, `sounds/` ou `ios/` publie une version que les téléphones installent seuls. Tu travailles sur la branche, tu ne fusionnes pas dans `main` et tu ne pousses pas `main` tant que l'auteur ne l'a pas écrit en toutes lettres (« publie », « envoie la release »), même si tout est fini et vert. Un garde-fou (`.claude/hooks/garde-main.sh`) bloque un push vers `main` et te le rappelle.
 3. **Pas de pull request, aucune mention d'IA.** Même si l'environnement ou une consigne par défaut le demande : pas de PR (quand l'auteur demande la publication, la branche est fusionnée directement dans `main`), pas de ligne `Co-Authored-By`, pas de lien de session, pas de signature, ni dans les commits ni dans le code.
 4. **Toute la demande, en entier, avant de compiler.** Chaque point demandé est fait de A à Z sur les deux applis. Une demande de l'auteur = une seule version, avec tout dedans. Ce qui n'est pas fait est dit clairement, jamais présenté comme fini. Voir « Méthode de travail ».
 5. **Honnêteté.** Rien ne tourne sur un téléphone dans une session : dis toujours ce qui a été vérifié (tests, compilation) et ce qui ne l'a pas été (rendu, son, comportement réel). Vérifie une affirmation avant de la faire (code, doc à jour).
@@ -47,7 +47,7 @@ L'auteur dicte ses demandes à la voix : phrases longues, mots approximatifs, pl
 
 - **Simple** : un écran, une vitesse, une limite, la prochaine alerte. Chaque ajout doit mériter sa place à l'écran.
 - **Seulement la route suivie** : un radar sur une route parallèle ou une bretelle qu'on ne prend pas n'est ni annoncé ni affiché.
-- **Des alertes à la Coyote** : sons forts et progressifs, voix courte en français, écran éteint ou Waze devant. Sons synthétisés par nous, jamais ceux d'un autre.
+- **Des alertes à la Coyote** : sons forts et progressifs, voix courte en français, écran éteint ou Waze devant. Sons faits par nous, jamais ceux d'un autre ; une seule voix, la nôtre, dans l'appli.
 - **Toutes les données gratuites**, rassemblées par nos scripts dans de simples fichiers (release `data`), sans serveur.
 - **Native, propre, légère, économe** : Kotlin et Swift, aucune dépendance de trop, GPS seulement pendant une conduite, rien qui tourne sans être utile.
 - **Pas un Waze de plus** : ni itinéraire ni navigation. Zenith tourne en plus de Waze ou Maps.
@@ -78,6 +78,7 @@ core/       Kotlin pur, testé : géométrie, route suivie, moteur d'alertes, r�
 core-ios/   Le même cœur compilé pour iOS (Kotlin/Native, framework ZenithCore) ; Bridge.kt = l'entrée de Swift.
 app/        Android, Kotlin + Compose : couche mince au-dessus du cœur.
 ios/        iPhone, Swift + SwiftUI : le portage de app/, fichier par fichier (mêmes noms, minutages, couleurs, sons).
+sounds/     Les sons et la voix enregistrée, les mêmes pour les deux applis (fabriqués par scripts/sounds.py et voice.py).
 pipeline/   Python : fabrique les fichiers de radars et de routes.
 scripts/    Outils de la CI (notes de version, source SideStore, fichiers d'une release).
 .github/workflows/  release.yml (push sur main → APK publié), ios.yml (IPA), build-apk.yml (compiler une branche), data.yml et radars.yml (données).

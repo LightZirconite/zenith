@@ -16,8 +16,6 @@ final class SettingsStore {
     var raining = false
     /** False: alert tones only, no voice. */
     var voice: Bool { didSet { defaults.set(voice, forKey: "voice") } }
-    /** The voice picked by ear in the settings, by its iOS identifier; nil: the best one (core Voices). */
-    var voiceName: String? { didSet { defaults.set(voiceName, forKey: "voice_name") } }
     /** "Limite 80" when too fast for the road; off: the radars only. */
     var speeding: Bool { didSet { defaults.set(speeding, forKey: "say_speeding") } }
     /** Too fast from 3 km/h over the limit, instead of from the speed a radar flashes at. */
@@ -102,7 +100,6 @@ final class SettingsStore {
         }
         probationary = bool("probationary", false)
         voice = bool("voice", true)
-        voiceName = d.string(forKey: "voice_name")
         speeding = bool("say_speeding", true)
         earlySpeeding = bool("early_speeding", false)
         passResult = bool("say_pass", true)
@@ -131,6 +128,7 @@ final class SettingsStore {
         flight = bool("flight_fx", false)
         d.removeObject(forKey: "flight")
         d.removeObject(forKey: "voice_pause")
+        d.removeObject(forKey: "voice_name")
         liveActivity = bool("live_activity", true)
         autoPip = bool("auto_pip", true)
         buzzStrength = d.string(forKey: "practice_buzz").flatMap { Self.buzzNames.firstIndex(of: $0) } ?? 0

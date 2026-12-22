@@ -10,6 +10,7 @@ import zenith.core.AnnouncePrefs
 import zenith.core.AutoStartPause
 import zenith.core.BuzzStrength
 import zenith.core.DriverProfile
+import zenith.core.SoundChoice
 
 /** A car paired for the automatic start: its CompanionDeviceManager association and its name. */
 data class Car(val associationId: Int, val name: String)
@@ -20,8 +21,8 @@ data class SettingsState(
     val raining: Boolean = false,
     /** False: alert tones only, no voice. */
     val voice: Boolean = true,
-    /** The voice picked by ear in the settings, by the name its speech app gives it; null: the best one ([zenith.core.Voices]). */
-    val voiceName: String? = null,
+    /** Where the alerts go out while Bluetooth is linked ([zenith.core.SoundRouter]). */
+    val soundChoice: SoundChoice = SoundChoice.AUTO,
     /** "Limite 80" when too fast for the road; off: the radars only. */
     val speeding: Boolean = true,
     /** Too fast from 3 km/h over the limit, instead of from the speed a radar flashes at. */
@@ -101,7 +102,7 @@ object UserSettings {
             // Set by the weather during a drive, never kept from one drive to the next.
             raining = false,
             voice = p.getBoolean("voice", true),
-            voiceName = p.getString("voice_name", null),
+            soundChoice = SoundChoice.entries.firstOrNull { it.name == p.getString("sound_choice", null) } ?: SoundChoice.AUTO,
             speeding = p.getBoolean("say_speeding", true),
             earlySpeeding = p.getBoolean("early_speeding", false),
             passResult = p.getBoolean("say_pass", true),
@@ -144,7 +145,7 @@ object UserSettings {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
             putBoolean("probationary", next.probationary)
             putBoolean("voice", next.voice)
-            putString("voice_name", next.voiceName)
+            putString("sound_choice", next.soundChoice.name)
             putBoolean("say_speeding", next.speeding)
             putBoolean("early_speeding", next.earlySpeeding)
             putBoolean("say_pass", next.passResult)
@@ -170,6 +171,7 @@ object UserSettings {
             putString("appearance", next.appearance.key)
             putString("practice_buzz", next.buzzStrength.name)
             remove("flight")
+            remove("voice_name")
             remove("voice_pause")
             remove("pause_music")
             remove("car_id")

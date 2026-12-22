@@ -33,6 +33,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import zenith.core.AlertEvent
+import zenith.core.AlertTone
 import zenith.core.Announcer
 import zenith.core.BBox
 import zenith.core.ControlZone
@@ -40,7 +41,6 @@ import zenith.core.DangerBeeps
 import zenith.core.DemoDrive
 import zenith.core.DriveConfirm
 import zenith.core.DriveSnapshot
-import zenith.core.DriveVolume
 import zenith.core.DrivingSession
 import zenith.core.GpsFix
 import zenith.core.Puck
@@ -73,8 +73,7 @@ class DriveService : Service(), LocationListener {
     private val drive = driveExecutor.asCoroutineDispatcher()
     private lateinit var session: DrivingSession
     private lateinit var ducker: AudioDucker
-    private lateinit var speaker: Speaker
-    private lateinit var tones: TonePlayer
+    private lateinit var sounds: AlertSounds
 
     // Live drive only (the demo has no GPS, no downloads and records nothing).
     private var data: DriveData? = null
@@ -185,8 +184,7 @@ class DriveService : Service(), LocationListener {
     @Volatile
     private var zoneBoxes: List<Pair<ControlZone, BBox>> = emptyList()
     private var lastNearbyMs = 0L
-    /** The media volume before the drive and the level Zenith raised it to, if it did. */
-    private var volumeRaised: Pair<Int, Int>? = null
+    private val volumes by lazy { DriveVolumes(this) }
     /** GPS fixes handed to the drive thread and not yet taken up. */
     private val queuedFixes = AtomicInteger()
     /** Speed for the big number, from each fix as it comes (main thread). */
@@ -292,8 +290,7 @@ class DriveService : Service(), LocationListener {
         // A simulated drive is never picked up again by Android: nothing to remember.
         UserSettings.rememberOrigin(this, origin.takeIf { !demo }, hidden)
         ducker = AudioDucker(this)
-        speaker = Speaker(this, ducker).also { Speaker.drive = it }
-        tones = TonePlayer(ducker)
+        sounds = AlertSounds(this, ducker, volumes).also { AlertSounds.drive = it }
         // The phone silenced for the practice (not its simulated drive, tried at home); any other
         // drive first puts back what a practice that ended badly (a crash) left silenced.
         if (practice && !demo) PracticeSilence.apply(this) else PracticeSilence.restore(this)
@@ -304,7 +301,7 @@ class DriveService : Service(), LocationListener {
             DriveState.started(origin, demo)
             // The practice: no volume raised, no music bar (nor its Canvas).
             if (!practice) {
-                raiseVolume()
+                volumes.raise(AudioManager.STREAM_MUSIC)
                 NowPlaying.start(this)
             }
         }
@@ -346,7 +343,7 @@ class DriveService : Service(), LocationListener {
         UserSettings.rememberOrigin(this, origin)
         shownSinceMs = SystemClock.elapsedRealtime()
         DriveState.started(origin, demo)
-        raiseVolume()
+        volumes.raise(AudioManager.STREAM_MUSIC)
         NowPlaying.start(this)
         repostNotification()
         if (origin != DriveOrigin.HAND) MainActivity.openSmallWindow(this)
@@ -366,16 +363,11 @@ class DriveService : Service(), LocationListener {
             while (true) {
                 delay(2_000)
                 val s = DriveState.snapshot.value
-                val alerting = speaker.speaking || s == null || s.alerts.isNotEmpty() || s.section != null
+                val alerting = sounds.speaking || s == null || s.alerts.isNotEmpty() || s.section != null
                 if (UpdateReminder.calm(SystemClock.elapsedRealtime() - shownSinceMs, s?.speedKmh, alerting)) break
             }
             UpdateNotice.told(this@DriveService)
-            val settings = UserSettings.state.value
-            if (!settings.voice) return@launch
-            tones.play(Tone.CHIME, pauseMusic = settings.pauseMusic)
-            speaker.say(
-                UpdateReminder.spoken(Updater.late(this@DriveService)), delayMs = tones.durationMs(Tone.CHIME) + 80, pauseMusic = settings.pauseMusic,
-            )
+            if (UserSettings.state.value.voice) sounds.play(AlertTone.CHIME, UpdateReminder.spoken(Updater.late(this@DriveService)))
         }
     }
 
@@ -478,10 +470,8 @@ class DriveService : Service(), LocationListener {
 
     /** Chime then "GPS perdu, plus d'alertes" (or its return), if the driver wants to hear it. */
     private fun sayOutage(say: GpsLossVoice.Say) {
-        val s = UserSettings.state.value
-        if (destroyed || hidden || practice || !s.sayGps) return
-        tones.play(Tone.CHIME, pauseMusic = s.pauseMusic)
-        if (s.voice) speaker.say(say.text, delayMs = tones.durationMs(Tone.CHIME) + 80, pauseMusic = s.pauseMusic)
+        if (destroyed || hidden || practice || !UserSettings.state.value.sayGps) return
+        sounds.play(AlertTone.CHIME, say.text)
     }
 
     /** Rain mode from the weather: checked every 10 minutes at the car's position (rounded to ~10 km), spoken when it changes. */
@@ -516,16 +506,7 @@ class DriveService : Service(), LocationListener {
                     if (raining != s.raining) {
                         UserSettings.update(this@DriveService) { it.copy(raining = raining) }
                         // The practice says nothing: the lower limits are enough.
-                        if (!practice) {
-                            tones.play(Tone.CHIME, pauseMusic = s.pauseMusic)
-                            if (s.voice) {
-                                speaker.say(
-                                    if (raining) "Pluie, limites abaissées" else "Fin de la pluie, limites normales",
-                                    delayMs = tones.durationMs(Tone.CHIME) + 80,
-                                    pauseMusic = s.pauseMusic,
-                                )
-                            }
-                        }
+                        if (!practice) sounds.play(AlertTone.CHIME, RainDetector.spoken(raining))
                     }
                 }
                 delay(if (now != null) WEATHER_EVERY_MS else 2 * 60_000L)
@@ -543,30 +524,6 @@ class DriveService : Service(), LocationListener {
         } finally {
             conn.disconnect()
         }
-    }
-
-    /** Alerts must be heard: a low media volume goes up for the drive ([DriveVolume]). */
-    private fun raiseVolume() {
-        if (!UserSettings.state.value.raiseVolume) return
-        runCatching {
-            val audio = getSystemService(AudioManager::class.java)
-            if (audio.isVolumeFixed) return
-            val now = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-            val target = DriveVolume.raiseTo(now, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)) ?: return
-            audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
-            volumeRaised = now to target
-        }.onFailure { Log.w("Zenith", "raise volume", it) }
-    }
-
-    /** Back where it was, unless the driver set it meanwhile. */
-    private fun restoreVolume() {
-        val (before, raisedTo) = volumeRaised ?: return
-        volumeRaised = null
-        runCatching {
-            val audio = getSystemService(AudioManager::class.java)
-            DriveVolume.restoreTo(before, raisedTo, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
-                ?.let { audio.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0) }
-        }.onFailure { Log.w("Zenith", "restore volume", it) }
     }
 
     /** Hidden demo: replays [DemoDrive] in real time through the same pipeline, then stops. */
@@ -697,26 +654,19 @@ class DriveService : Service(), LocationListener {
         // Stopped on the main thread while this step ran: nothing more is said. Hidden: not a drive
         // yet. The practice: never a sound, its vibrations come from the snapshot.
         if (destroyed || hidden || practice) return
-        val settings = UserSettings.state.value
-        val plan = Announcer.plan(event, settings.announce) ?: return
-        val tone = plan.cue?.let { Tone.valueOf(it.name) }
-        tone?.let { tones.play(it, pauseMusic = settings.pauseMusic) }
-        if (!settings.voice) return
-        plan.text?.let {
-            speaker.say(it, delayMs = tone?.let { t -> tones.durationMs(t) + 80 } ?: 0, urgent = plan.urgent, pauseMusic = settings.pauseMusic)
-        }
+        val plan = Announcer.plan(event, UserSettings.state.value.announce) ?: return
+        sounds.play(plan.cue, plan.text, plan.urgent)
     }
 
     /**
-     * Like Coyote: while over the limit near a radar, beeps get faster as it gets closer. Asked ten
+     * Like Coyote: while over the limit near a radar, beeps get faster and clearer as it gets closer. Asked ten
      * times a second (main thread), so the rhythm does not hang on the GPS rate ([DangerBeeps]).
      */
     private fun dangerBeep() {
         val (seenMs, distanceM, speedMps) = danger ?: return
         if (hidden || practice) return
-        val settings = UserSettings.state.value
-        if (!settings.dangerBeeps || speaker.speaking) return // never over the voice
-        if (dangerBeeps.due(SystemClock.elapsedRealtime(), seenMs, distanceM, speedMps)) tones.play(Tone.DANGER, pauseMusic = settings.pauseMusic)
+        if (!UserSettings.state.value.dangerBeeps || sounds.speaking) return // never over the voice
+        dangerBeeps.next(SystemClock.elapsedRealtime(), seenMs, distanceM, speedMps)?.let(sounds::beep)
     }
 
     override fun onDestroy() {
@@ -724,7 +674,7 @@ class DriveService : Service(), LocationListener {
         runCatching { awake?.release() }
         awake = null
         scope.cancel()
-        restoreVolume()
+        volumes.restore()
         if (started) {
             if (!demo) runCatching { getSystemService(LocationManager::class.java).removeUpdates(this) }
             listenRough(false)
@@ -736,9 +686,8 @@ class DriveService : Service(), LocationListener {
                 trip?.close()
                 runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID) }
             }
-            Speaker.drive = null
-            speaker.shutdown()
-            driveExecutor.execute { runCatching { tones.release() } }
+            AlertSounds.drive = null
+            sounds.shutdown()
             ducker.shutdown()
             NowPlaying.stop()
             if (practice && !demo) PracticeSilence.restore(this)

@@ -1,30 +1,34 @@
 package zenith.ios
 
+import zenith.core.AlertTone
 import zenith.core.AnnouncePrefs
+import zenith.core.AutoStartPause
+import zenith.core.BBox
 import zenith.core.Buzz
 import zenith.core.BuzzPattern
 import zenith.core.BuzzStrength
-import zenith.core.BBox
 import zenith.core.CanvasAnswer
 import zenith.core.CanvasSearch
 import zenith.core.CanvasService
 import zenith.core.Cockpit
 import zenith.core.Compass
 import zenith.core.DangerBeeps
-import zenith.core.DriveConfirm
+import zenith.core.Daylight
 import zenith.core.DemoDrive
 import zenith.core.DemoScenario
-import zenith.core.AutoStartPause
+import zenith.core.DriveConfirm
 import zenith.core.DriveVolume
 import zenith.core.DriverProfile
 import zenith.core.DrivingSession
+import zenith.core.Gauge
+import zenith.core.Glide
 import zenith.core.GpsFix
 import zenith.core.GpsLoss
 import zenith.core.GpsLossVoice
-import zenith.core.Glide
 import zenith.core.Gpx
 import zenith.core.HomeLayout
 import zenith.core.HttpAnswer
+import zenith.core.Island
 import zenith.core.LatLon
 import zenith.core.Loudness
 import zenith.core.Moves
@@ -36,27 +40,25 @@ import zenith.core.RadarData
 import zenith.core.RadarIndex
 import zenith.core.RadarPack
 import zenith.core.RainDetector
-import zenith.core.Sky
-import zenith.core.SkyKind
-import zenith.core.SkyLook
+import zenith.core.ReleaseNotes
 import zenith.core.RoadNetwork
 import zenith.core.RoadSegment
 import zenith.core.RoadTiles
+import zenith.core.Sky
+import zenith.core.SkyKind
+import zenith.core.SkyLook
+import zenith.core.SmartSound
+import zenith.core.Speech
 import zenith.core.SpeedRules
 import zenith.core.SpeedStabilizer
 import zenith.core.SpotifyDuck
 import zenith.core.SpotifyTrack
-import zenith.core.Weather
-import zenith.core.Island
-import zenith.core.Gauge
-import zenith.core.Daylight
 import zenith.core.TileCache
 import zenith.core.TripStats
-import zenith.core.VehicleExit
-import zenith.core.Voices
-import zenith.core.ReleaseNotes
 import zenith.core.UpdateReminder
 import zenith.core.UpdateStep
+import zenith.core.VehicleExit
+import zenith.core.Weather
 
 /**
  * Entry points for the Swift app. A Kotlin exception reaching Swift aborts the app, so every call
@@ -285,12 +287,15 @@ object Bridge {
 
     fun dangerBeeps() = DangerBeeps()
 
-    /** Seconds between two asks of [dangerDue]. */
+    /** Seconds between two asks of [dangerNext]. */
     fun dangerTickS(): Double = DangerBeeps.TICK_MS / 1000.0
 
-    /** A danger beep is due now: the radar was [distanceM] away at [seenMs], the car at [speedMps]. */
-    fun dangerDue(beeps: DangerBeeps, nowMs: Long, seenMs: Long, distanceM: Double, speedMps: Double): Boolean =
-        beeps.due(nowMs, seenMs, distanceM, speedMps)
+    /** The danger beep due now, if any: the radar was [distanceM] away at [seenMs], the car at [speedMps]. */
+    fun dangerNext(beeps: DangerBeeps, nowMs: Long, seenMs: Long, distanceM: Double, speedMps: Double): CoreBeep? =
+        beeps.next(nowMs, seenMs, distanceM, speedMps)?.let { CoreBeep(CoreTone.of(it.tone), it.softDb) }
+
+    /** Longest wait between two danger beeps, in milliseconds: the music stays down in between. */
+    fun dangerMaxMs(): Int = DangerBeeps.MAX_INTERVAL_MS.toInt()
 
     /** The weather unread since [lastReportMs]: true when the rain mode has just been forgotten. */
     fun rainForget(rain: RainDetector, lastReportMs: Long, nowMs: Long): Boolean = rain.forget(lastReportMs, nowMs)
@@ -472,17 +477,32 @@ object Bridge {
 
     fun tripShownMs(): Long = TripStats.SHOWN_MS
 
-    // ---- The voice (Voices) ----
+    // ---- Alert sounds (AlertTone, SmartSound, Speech) ----
 
-    /** Their names, best first; [usual]: the one Zenith would take by itself. */
-    fun voiceOrder(voices: List<CoreVoice>, usual: String?): List<String> =
-        Voices.order(voices.map { Voices.Voice(it.id, it.quality, it.france) }, usual)
+    /** Every alert sound, to read their files ahead. */
+    fun tones(): List<CoreTone> = AlertTone.entries.map(CoreTone::of)
 
-    fun voicePick(ordered: List<String>, chosen: String?): String? = Voices.pick(ordered, chosen)
+    /** The calm chord before what Zenith says on its own: the rain, the lost signal, an update. */
+    fun chime(): CoreTone = CoreTone.of(AlertTone.CHIME)
 
-    fun voiceNext(ordered: List<String>, current: String?): String? = Voices.next(ordered, current)
+    /** Gain of a beep at [speedKmh] (-1 unknown), the volume at [volume] of its range; [softDb]: the beep's own. */
+    fun beepGain(speedKmh: Int, volume: Double, softDb: Double): Float =
+        SmartSound.gain(SmartSound.beepDb(speedKmh.takeIf { it >= 0 }, Loudness.streamDb(volume)) + softDb)
 
-    fun voiceSample(number: Int): String = Voices.sample(number)
+    fun voiceGain(speedKmh: Int, volume: Double): Float =
+        SmartSound.gain(SmartSound.voiceDb(speedKmh.takeIf { it >= 0 }, Loudness.streamDb(volume)))
+
+    /** Silence before a sound on Bluetooth, in milliseconds ([SmartSound.leadMs]). */
+    fun leadMs(idleMs: Long, playing: Boolean): Int = SmartSound.leadMs(idleMs, playing)
+
+    /** The recordings that make [text], in order, and the silence between two of them. */
+    fun voiceClips(text: String): List<String> = Speech.clips(text)
+
+    fun voiceGapMs(): Int = Speech.GAP_MS
+
+    fun voiceSample(): String = Speech.SAMPLE
+
+    fun rainSpoken(raining: Boolean): String = RainDetector.spoken(raining)
 
     // ---- Updates ----
 
