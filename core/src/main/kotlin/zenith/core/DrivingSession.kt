@@ -106,8 +106,21 @@ class DrivingSession(
     private var lastRealFixMs: Long? = null
     private var lastSpeedMps = 0.0
 
+    /** Last time the car was, for real or by the estimate, on a road the tiles say runs in a tunnel. */
+    private var lastTunnelMs: Long? = null
+
     /** Processes one fix; null when the filter rejected it as an outlier. */
     fun process(fix: GpsFix): DriveSnapshot? {
+        last?.takeIf { it.estimated }?.let { guess ->
+            // Out of the tunnel, away from the estimate (a jam inside, a slower drive) or long after
+            // it stopped: the fix is right, and radars the estimate alone went past may still be ahead.
+            val silenceMs = (fix.timeMs - guess.timeMs).coerceAtLeast(0)
+            val reach = lastSpeedMps * silenceMs / 1000.0 + maxOf(BACK_M, 2 * (fix.accuracyM ?: 0.0))
+            if (silenceMs > BACK_MS || Geo.distanceM(guess.position, fix.position) > reach) {
+                filter.restart()
+                engine.signalBack()
+            }
+        }
         val snapshot = step(fix, estimated = false) ?: return null
         lastRealFixMs = fix.timeMs
         lastSpeedMps = fix.speedMps ?: (snapshot.speedKmh ?: 0) / 3.6
@@ -117,12 +130,15 @@ class DrivingSession(
     /**
      * GPS lost (tunnel, trench): keeps the car moving along the road ahead at its last speed, so
      * radars inside still alert. Null when there is nothing to follow, the car was slow, or the
-     * signal has been lost for more than [MAX_COAST_MS].
+     * signal has been lost for more than [MAX_COAST_MS]; in a tunnel the tiles know, that minute
+     * only starts at its end (Mont-Blanc: 11.6 km, 10 to 14 minutes), [MAX_TUNNEL_MS] in all.
      */
     fun coast(nowMs: Long): DriveSnapshot? {
         val prev = last ?: return null
         val lostSince = lastRealFixMs ?: return null
-        if (nowMs - lostSince > MAX_COAST_MS || lastSpeedMps < MIN_COAST_MPS || prev.ahead.size < 2) return null
+        val since = maxOf(lostSince, lastTunnelMs ?: lostSince)
+        if (nowMs - since > MAX_COAST_MS || nowMs - lostSince > MAX_TUNNEL_MS) return null
+        if (lastSpeedMps < MIN_COAST_MPS || prev.ahead.size < 2) return null
         val dt = (nowMs - prev.timeMs) / 1000.0
         if (dt <= 0) return null
         val road = Polyline(prev.ahead)
@@ -139,12 +155,13 @@ class DrivingSession(
         // private lane): the nearest road is not its road, and its limit would be wrong.
         val sure = road != null && road.distanceM <= maxOf(MAX_MATCH_M, (fix.accuracyM ?: 0.0) + 10)
         val roadLimit = road?.limitKmh?.takeIf { sure }
+        if (sure && road.segment.tunnel) lastTunnelMs = state.timeMs
         val moving = motion.update(state, fix)
         val shown = stabilizer.update(fix, state.speedMps)
         val practicing = practice
         engine.earlySpeeding = profile.earlySpeeding || practicing
         engine.possibleRadars = profile.possibleRadars
-        val out = engine.step(state, road, net, motion = moving, shownKmh = shown)
+        val out = engine.step(state, road, net, motion = moving, shownKmh = shown, estimated = estimated)
         // A phone at home next to a control itinerary must not enter it either.
         val zone = if (moving == Motion.MOVING) zoneTracker.step(state) else zoneTracker.idle()
         val radars = engine.radars
@@ -184,6 +201,11 @@ class DrivingSession(
 
     companion object {
         const val MAX_COAST_MS = 60_000L
+        const val MAX_TUNNEL_MS = 15 * 60_000L
+
+        /** The first fix after an estimate, this far from it or this long after its end: the estimate no longer holds. */
+        private const val BACK_M = 60.0
+        private const val BACK_MS = 5_000L
         private const val MAX_MATCH_M = 30.0
         private const val MIN_COAST_MPS = 3.0
         private const val COAST_ACCURACY_M = 10.0

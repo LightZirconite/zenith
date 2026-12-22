@@ -37,9 +37,9 @@ class PointList(private val flat: DoubleArray) : AbstractList<LatLon>(), RandomA
  * class, name, [lat, lon, ...]], ...]}): rows are built as they are read, with no JSON tree in
  * between (the tree of the Paris tile alone took hundreds of megabytes). Names and limits are
  * shared between the segments of a tile. After the segments, "hazards" (dangers of the road),
- * "patrols" ([segment id, slots]: when the private radar cars drive it, see [PatrolSlots]) and
- * "junctions" ([segment id, kind, end]: what a driver meets at its end, see [RoadJunction]) are
- * put on their segments. Throws [IllegalArgumentException] on malformed input.
+ * "patrols" ([segment id, slots]: when the private radar cars drive it, see [PatrolSlots]),
+ * "junctions" ([segment id, kind, end]: what a driver meets at its end, see [RoadJunction]) and
+ * "tunnels" (segment ids) are put on their segments. Throws [IllegalArgumentException] on malformed input.
  */
 internal class TileReader(private val source: CharSource, private val classes: List<String>, private val sources: List<LimitSource>) {
     private val buf = CharArray(1 shl 16)
@@ -56,6 +56,7 @@ internal class TileReader(private val source: CharSource, private val classes: L
     private val hazards = ArrayList<RawHazard>()
     private val patrols = HashMap<Long, Int>()
     private val junctions = HashMap<Long, MutableList<RoadJunction>>()
+    private val tunnels = HashSet<Long>()
 
     fun read(): List<RoadSegment> {
         val out = ArrayList<RoadSegment>()
@@ -69,11 +70,12 @@ internal class TileReader(private val source: CharSource, private val classes: L
                 "hazards" -> hazardRows()
                 "patrols" -> patrolRows()
                 "junctions" -> junctionRows()
+                "tunnels" -> tunnelIds()
                 else -> skipValue()
             }
             when (val c = nextNonSpace()) {
                 ','.code -> continue
-                '}'.code -> return withHazards(withJunctions(withPatrols(out)))
+                '}'.code -> return withHazards(withTunnels(withJunctions(withPatrols(out))))
                 else -> fail("',' or '}' expected, got ${c.toChar()}")
             }
         }
@@ -151,6 +153,25 @@ internal class TileReader(private val source: CharSource, private val classes: L
                 else -> fail("',' or ']' expected, got ${c.toChar()}")
             }
         }
+    }
+
+    private fun tunnelIds() {
+        expect('[')
+        if (skipSpace() == ']'.code) return Unit.also { next() }
+        while (true) {
+            tunnels += long()
+            when (val c = nextNonSpace()) {
+                ','.code -> continue
+                ']'.code -> return
+                else -> fail("',' or ']' expected, got ${c.toChar()}")
+            }
+        }
+    }
+
+    private fun withTunnels(segments: MutableList<RoadSegment>): MutableList<RoadSegment> {
+        if (tunnels.isEmpty()) return segments
+        for (i in segments.indices) if (segments[i].id in tunnels) segments[i] = segments[i].copy(tunnel = true)
+        return segments
     }
 
     private fun withJunctions(segments: MutableList<RoadSegment>): MutableList<RoadSegment> {
