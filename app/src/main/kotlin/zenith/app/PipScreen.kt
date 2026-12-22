@@ -193,7 +193,8 @@ fun PipScreen(
                     fontSize = (unit * 30).sp,
                     lineHeight = (unit * 30).sp,
                     fontWeight = FontWeight.Bold,
-                    style = halo.copy(fontFeatureSettings = "tnum"),
+                    fontFamily = Digits,
+                    style = halo,
                 )
                 Text("km/h", color = zen.text.copy(alpha = 0.6f), fontSize = (unit * 7).sp, style = halo)
             }

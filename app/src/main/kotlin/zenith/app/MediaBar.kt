@@ -400,7 +400,7 @@ fun MusicPage(
                 color = speedColor(speed, limit, zen.text),
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
-                style = TextStyle(fontFeatureSettings = "tnum"),
+                fontFamily = Digits,
             )
             Text(" km/h", color = zen.dim, fontSize = 12.sp)
             if (limit != null) {

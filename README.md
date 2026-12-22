@@ -120,7 +120,7 @@ Au premier lancement, Zenith explique chaque autorisation et un seul bouton « C
 
 Zenith est sous licence [GPL-3.0](LICENSE) : libre et gratuit pour toujours. Tout le monde peut lire, modifier et partager le code, et contribuer. En échange, toute version modifiée qui est distribuée doit rester sous GPL-3.0, avec son code source ouvert : personne ne peut en tirer une application fermée.
 
-Les données gardent leur propre licence : cartes et routes © OpenStreetMap (ODbL), tuiles OpenFreeMap, radars et mesures des voitures radar data.gouv.fr (Licence Ouverte, ministère de l'Intérieur), Lufop (base non redistribuée, chiffrée).
+Les données gardent leur propre licence : cartes et routes © OpenStreetMap (ODbL), tuiles OpenFreeMap, radars et mesures des voitures radar data.gouv.fr (Licence Ouverte, ministère de l'Intérieur), Lufop (base non redistribuée, chiffrée). Les chiffres d'Android viennent de la police [Inter](https://rsms.me/inter/) (SIL Open Font License, texte dans `docs/licences/inter-OFL.txt`).
 
 ## Contribuer
 

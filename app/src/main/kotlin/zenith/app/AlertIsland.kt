@@ -276,7 +276,7 @@ private fun Distance(m: Double) {
     val number = text.substringBeforeLast(' ')
     val unit = text.substringAfterLast(' ')
     Row(verticalAlignment = Alignment.Bottom) {
-        Text(number, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+        Text(number, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = Digits, maxLines = 1, softWrap = false)
         Text(" $unit", color = IslandDim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.padding(bottom = 2.dp))
     }
 }
@@ -352,7 +352,7 @@ private fun SectionUnderWay(s: SectionStatus) {
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("${s.averageKmh.roundToInt()} km/h", color = if (slowDown) IslandRed else Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("${s.averageKmh.roundToInt()} km/h", color = if (slowDown) IslandRed else Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = Digits, maxLines = 1)
                 Text(
                     when {
                         s.lost -> "Moyenne trop haute : elle finira au-dessus de ${s.limitKmh}"

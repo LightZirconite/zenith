@@ -1393,26 +1393,27 @@ private fun BarHairline() {
 }
 
 /**
- * The app's own icon, as its launcher shows it: asked from the phone each time (nothing of theirs
+ * The app's own icon, shown at [size]: asked from the phone each time (nothing of theirs
  * is kept in Zenith). Null when the phone will not give it: the name alone, or our own tile.
  */
 @Composable
-private fun rememberAppIcon(app: NavApp): ImageBitmap? {
+private fun rememberAppIcon(app: NavApp, size: Dp): ImageBitmap? {
     val context = LocalContext.current
-    return remember(app.packageName) { app.icon(context)?.asImageBitmap() }
+    val px = with(LocalDensity.current) { size.roundToPx() }
+    return remember(app.packageName, px) { app.icon(context, px)?.asImageBitmap() }
 }
 
 /** One navigation app in the bottom bar: its icon and its name. */
 @Composable
 private fun NavAppButton(app: NavApp, onOpen: (NavApp) -> Unit, modifier: Modifier) {
-    val icon = rememberAppIcon(app)
+    val icon = rememberAppIcon(app, size)
     Row(
         modifier.tap(shape = RoundedCornerShape(50), sound = UiSound.Kind.OPEN) { onOpen(app) }.semantics { contentDescription = "Ouvrir ${app.label}" },
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Image(icon, contentDescription = null, modifier = Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)))
+            Image(icon, contentDescription = null, modifier = Modifier.size(NAV_ICON).clip(RoundedCornerShape(7.dp)))
             Spacer(Modifier.width(8.dp))
         }
         Text(app.label, color = zen.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
@@ -1437,6 +1438,9 @@ private fun TileLabel(text: String) {
 
 /** The two colours of a navigation app's tile, top to bottom, when the phone does not give the app's icon. */
 private fun appColors(label: String): Pair<Color, Color> = when (label) {
+/** The icon of an app beside its name in the bottom bar. */
+private val NAV_ICON = 26.dp
+
     "Waze" -> Color(0xFF4FD8FF) to Color(0xFF0B9BD8)
     "Maps" -> Color(0xFF5BE27A) to Color(0xFF1E9E48)
     else -> Color(0xFF64B5FF) to Color(0xFF0A6CE0)
@@ -1447,7 +1451,7 @@ private fun appColors(label: String): Pair<Color, Color> = when (label) {
 private fun AppTile(app: NavApp, size: Dp, onOpen: (NavApp) -> Unit) {
     val shape = RoundedCornerShape(size * 0.27f)
     val (top, bottom) = appColors(app.label)
-    val icon = rememberAppIcon(app)
+    val icon = rememberAppIcon(app, NAV_ICON)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(size).tap(shape = shape, sound = UiSound.Kind.OPEN, lift = 1.1f) { onOpen(app) }
@@ -1578,7 +1582,8 @@ private fun Dashboard(
                     fontWeight = FontWeight.Bold,
                     // Fixed-width digits, set tight: the number does not jump as it changes.
                     letterSpacing = (-4).sp,
-                    style = halo.copy(fontFeatureSettings = "tnum"),
+                    fontFamily = Digits,
+                    style = halo,
                     modifier = Modifier.alpha(if (speed == null) searchAlpha else 1f),
                 )
                 Text("km/h", color = dim, fontSize = if (compact) 13.sp else 15.sp)
@@ -1661,6 +1666,7 @@ private fun PrecipBadge(kind: SkyKind, size: Dp) {
             val drop = Path().apply {
                 moveTo(c.x, c.y - r * 0.58f)
                 cubicTo(c.x + r * 0.18f, c.y - r * 0.25f, c.x + r * 0.42f, c.y + r * 0.02f, c.x + r * 0.42f, c.y + r * 0.2f)
+            fontFamily = Digits,
                 cubicTo(c.x + r * 0.42f, c.y + r * 0.45f, c.x + r * 0.22f, c.y + r * 0.6f, c.x, c.y + r * 0.6f)
                 cubicTo(c.x - r * 0.22f, c.y + r * 0.6f, c.x - r * 0.42f, c.y + r * 0.45f, c.x - r * 0.42f, c.y + r * 0.2f)
                 cubicTo(c.x - r * 0.42f, c.y + r * 0.02f, c.x - r * 0.18f, c.y - r * 0.25f, c.x, c.y - r * 0.58f)
@@ -1773,7 +1779,8 @@ private fun Clock() {
         color = zen.text.copy(alpha = 0.92f),
         fontSize = 16.sp,
         fontWeight = FontWeight.SemiBold,
-        style = TextStyle(shadow = Shadow(zen.halo.copy(alpha = 0.7f), blurRadius = 10f), fontFeatureSettings = "tnum"),
+        fontFamily = Digits,
+        style = TextStyle(shadow = Shadow(zen.halo.copy(alpha = 0.7f), blurRadius = 10f)),
     )
 }
 
@@ -1827,7 +1834,8 @@ private fun BatteryLevel(modifier: Modifier = Modifier) {
             color = text.copy(alpha = 0.92f),
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
-            style = TextStyle(shadow = Shadow(zen.halo.copy(alpha = 0.7f), blurRadius = 10f), fontFeatureSettings = "tnum"),
+            fontFamily = Digits,
+            style = TextStyle(shadow = Shadow(zen.halo.copy(alpha = 0.7f), blurRadius = 10f)),
         )
         Canvas(Modifier.padding(start = 6.dp).size(width = 25.dp, height = 12.dp)) {
             val nub = 2.dp.toPx()
