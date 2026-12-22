@@ -601,7 +601,7 @@ private fun GlassWindow(visible: Boolean, onBack: () -> Unit, scroll: Boolean = 
             exit = leaving() + slideOutVertically(Moves.GLIDE.spec()) { it / 10 },
         ) {
             Column(
-                mist().widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), zen.group).sheen()
+                Modifier.widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), zen.group).sheen()
                     .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(20.dp),
                 content = content,
             )

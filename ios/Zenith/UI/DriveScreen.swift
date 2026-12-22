@@ -674,8 +674,8 @@ struct DriveScreen: View {
             }
             .animation(Moves.glide, value: music.media == nil)
             .transition(.asymmetric(
-                insertion: Moves.arriving(delay: Moves.turn(3), misty: false).combined(with: Moves.rise(0.33, Moves.arrive.delay(Moves.turn(3)))),
-                removal: Moves.leaving(misty: false)
+                insertion: Moves.arriving(delay: Moves.turn(3)).combined(with: Moves.rise(0.33, Moves.arrive.delay(Moves.turn(3)))),
+                removal: Moves.leaving()
             ))
         }
     }

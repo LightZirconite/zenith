@@ -493,7 +493,7 @@ private fun SettingsColumns(
                 shown.title,
                 low,
                 back = shown.parent?.let { parent -> { onOpen(parent) } },
-                modifier = mist().padding(start = if (low) 12.dp else 24.dp, end = if (low) 20.dp else 40.dp),
+                modifier = Modifier.padding(start = if (low) 12.dp else 24.dp, end = if (low) 20.dp else 40.dp),
             ) {
                 CompositionLocalProvider(LocalRowText provides ColumnText) { rows(shown) }
             }

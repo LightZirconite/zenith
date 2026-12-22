@@ -18,6 +18,7 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -56,7 +57,7 @@ fun <T> Moves.Spring.spec(delayMs: Int = 0, threshold: T? = null): FiniteAnimati
     return if (delayMs > 0) After(delayMs, spring) else spring
 }
 
-/** How a thing arrives: it fades in as it grows into place. Without its blur: use [Appear] for the whole. */
+/** How a thing arrives: it fades in as it grows into place. */
 fun arriving(delayMs: Int = 0, from: Float = Moves.APPEAR_SCALE): EnterTransition =
     fadeIn(tween(Moves.FADE_IN_MS, delayMs)) + scaleIn(Moves.ARRIVE.spec(delayMs), initialScale = from)
 
@@ -148,9 +149,10 @@ fun <T> PushedScreens(
 private const val HELD_SHARE = 0.4f
 
 /**
- * Shows and hides its content the one way the app does it: out of a light mist, it sharpens, fades
- * in and grows into place; it leaves the same way, quicker. [room]: what is around makes way for it
- * first (a banner in a column) instead of jumping. [delayMs]: its turn on its screen ([Moves.turnMs]).
+ * Shows and hides its content the one way the app does it: it fades in and grows into place, and
+ * leaves the same way, quicker. [room]: what is around makes way for it first (a banner in a column)
+ * instead of jumping. [delayMs]: its turn on its screen ([Moves.turnMs]). [misty]: it also sharpens
+ * out of a light [mist], for words and drawings laid straight on the screen.
  */
 @Composable
 fun Appear(
@@ -159,6 +161,7 @@ fun Appear(
     delayMs: Int = 0,
     from: Float = Moves.APPEAR_SCALE,
     room: Boolean = false,
+    misty: Boolean = false,
     content: @Composable AnimatedVisibilityScope.() -> Unit,
 ) {
     val enter = arriving(delayMs, from)
@@ -169,20 +172,22 @@ fun Appear(
         enter = if (room) enter + expandVertically(Moves.GLIDE.spec(delayMs), Alignment.Top, clip = false) else enter,
         exit = if (room) exit + shrinkVertically(Moves.GLIDE.spec(), Alignment.Top, clip = false) else exit,
     ) {
-        Box(mist(delayMs)) { content() }
+        Box(if (misty) mist(delayMs) else Modifier) { content() }
     }
 }
 
-/** The mist something sharpens out of as it appears (Android 12 and later; before, the fade alone). */
+/**
+ * The mist words and small drawings sharpen out of as they arrive (Android 12 and later; before, the
+ * fade alone): sharp before they are whole, and never blurred again as they leave.
+ */
 @Composable
 fun AnimatedVisibilityScope.mist(delayMs: Int = 0): Modifier {
     val blur by transition.animateFloat(
-        { if (targetState == EnterExitState.Visible) tween(Moves.FADE_IN_MS, delayMs) else tween(Moves.FADE_OUT_MS) },
+        { if (targetState == EnterExitState.Visible) tween(Moves.MIST_MS, delayMs) else snap() },
         label = "mist",
-    ) { if (it == EnterExitState.Visible) 0f else Moves.MIST }
+    ) { if (it == EnterExitState.PreEnter) Moves.MIST else 0f }
     return Modifier.graphicsLayer {
-        val radius = blur.dp.toPx()
-        renderEffect = if (radius > 0.5f) BlurEffect(radius, radius, TileMode.Decal) else null
+        renderEffect = if (blur > Moves.MIST_MIN) blur.dp.toPx().let { BlurEffect(it, it, TileMode.Decal) } else null
     }
 }
 

@@ -3,9 +3,9 @@ import ZenithCore
 
 /**
  * How everything moves (port of Appear.kt): the springs, the fades and the one way to appear are the
- * core's (core/Moves.kt), the same on Android. A thing arrives by sharpening out of a light mist as
- * it fades in and grows into place; it leaves the same way, quicker. With « Réduire les animations »
- * on, it only fades.
+ * core's (core/Moves.kt), the same on Android. A thing arrives by fading in as it grows into place,
+ * words and drawings also sharpening out of a light mist; it leaves the same way, quicker. With
+ * « Réduire les animations » on, it only fades.
  */
 @MainActor
 enum Moves {
@@ -28,6 +28,8 @@ enum Moves {
     static let appearScale = CGFloat(Bridge.shared.moveAppearScale())
     static let leaveScale = CGFloat(Bridge.shared.moveLeaveScale())
     private static let mistRadius = CGFloat(Bridge.shared.moveMist())
+    fileprivate static let mistMin = CGFloat(Bridge.shared.moveMistMin())
+    private static let mistMs = Int(Bridge.shared.moveMistMs())
 
     private static func spring(_ number: Int32) -> Animation {
         .spring(response: Double(Bridge.shared.moveResponse(spring: number)), dampingFraction: Double(Bridge.shared.moveDamping(spring: number)))
@@ -40,22 +42,26 @@ enum Moves {
 
     // MARK: Transitions
 
-    /** Arrives [delay] seconds later, from [from] of its size; leaves at once, quicker. For glass: no mist, which would dull it. */
+    /** Arrives [delay] seconds later, from [from] of its size; leaves at once, quicker. */
     static func appear(delay: Double = 0, from: CGFloat = appearScale) -> AnyTransition {
-        .asymmetric(insertion: arriving(delay: delay, from: from, misty: false), removal: leaving(misty: false))
+        .asymmetric(insertion: arriving(delay: delay, from: from), removal: leaving())
     }
 
-    /** [appear], out of the mist: words, drawings, the speed. */
+    /**
+     * [appear], out of the mist: words and drawings laid straight on the screen. Sharp before they are
+     * whole, never blurred again as they leave; never for glass, a video or a page, which a blur dulls
+     * and slows down.
+     */
     static func mist(delay: Double = 0, from: CGFloat = appearScale) -> AnyTransition {
-        .asymmetric(insertion: arriving(delay: delay, from: from, misty: true), removal: leaving(misty: true))
+        .asymmetric(insertion: arriving(delay: delay, from: from).combined(with: clearing(delay: delay)), removal: leaving())
     }
 
-    static func arriving(delay: Double = 0, from: CGFloat = appearScale, misty: Bool = true) -> AnyTransition {
-        fade(fadeIn.delay(delay)).combined(with: shaped(from, misty: misty).animation(arrive.delay(delay)))
+    static func arriving(delay: Double = 0, from: CGFloat = appearScale) -> AnyTransition {
+        fade(fadeIn.delay(delay)).combined(with: sized(from, arrive.delay(delay)))
     }
 
-    static func leaving(to: CGFloat = leaveScale, misty: Bool = true) -> AnyTransition {
-        fade(fadeOut).combined(with: shaped(to, misty: misty).animation(touch))
+    static func leaving(to: CGFloat = leaveScale) -> AnyTransition {
+        fade(fadeOut).combined(with: sized(to, touch))
     }
 
     /** A word rolls over into the next one: the old goes up, the new comes from below. */
@@ -65,14 +71,14 @@ enum Moves {
     )
 
     /** A small mark to notice: a check, a pill. */
-    static let mark = AnyTransition.asymmetric(insertion: zoom(0.4, pop).combined(with: fade(fadeIn)), removal: leaving(to: 0.8, misty: false))
+    static let mark = AnyTransition.asymmetric(insertion: zoom(0.4, pop).combined(with: fade(fadeIn)), removal: leaving(to: 0.8))
 
     /** Home's buttons rise back into place; [late]: after the way back, once the Earth has drifted away. */
     static func bottom(late: Bool) -> AnyTransition {
         let wait = late ? 0.55 : turn(2)
         return .asymmetric(
-            insertion: arriving(delay: wait, misty: false).combined(with: rise(0.33, arrive.delay(wait))),
-            removal: leaving(misty: false)
+            insertion: arriving(delay: wait).combined(with: rise(0.33, arrive.delay(wait))),
+            removal: leaving()
         )
     }
 
@@ -82,12 +88,14 @@ enum Moves {
         removal: fade(fadeOut).combined(with: rise(0.06, glide))
     )
 
-    private static func shaped(_ scale: CGFloat, misty: Bool) -> AnyTransition {
+    private static func sized(_ scale: CGFloat, _ animation: Animation) -> AnyTransition {
+        UIAccessibility.isReduceMotionEnabled ? .identity : zoom(scale, animation)
+    }
+
+    /** The mist lifting: on a short curve of its own, since a spring trails and swings past sharp. */
+    private static func clearing(delay: Double) -> AnyTransition {
         guard !UIAccessibility.isReduceMotionEnabled else { return .identity }
-        return .modifier(
-            active: Shaped(scale: scale, blur: misty ? mistRadius : 0),
-            identity: Shaped(scale: 1, blur: 0)
-        )
+        return AnyTransition.modifier(active: Mist(radius: mistRadius), identity: Mist(radius: 0)).animation(tween(mistMs).delay(delay))
     }
 
     // MARK: The flight and what it needs
@@ -130,22 +138,16 @@ enum Moves {
     static let cutShortIn = fade(tween(500, delay: 200)).combined(with: zoom(0.6, drift.delay(0.2)))
 }
 
-/** The size and the mist of something appearing or leaving. */
-private struct Shaped: ViewModifier, Animatable {
-    var scale: CGFloat
-    var blur: CGFloat
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(scale, blur) }
-        set {
-            scale = newValue.first
-            blur = newValue.second
-        }
+/** The blur of something arriving; none at all once it no longer shows, or it would still be drawn apart. */
+private struct Mist: ViewModifier, Animatable {
+    var radius: CGFloat
+    var animatableData: CGFloat {
+        get { radius }
+        set { radius = newValue }
     }
 
     func body(content: Content) -> some View {
-        content
-            .scaleEffect(scale)
-            .blur(radius: max(blur, 0))
+        content.blur(radius: radius > Moves.mistMin ? radius : 0)
     }
 }
 

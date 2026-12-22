@@ -942,9 +942,9 @@ fun DriveScreen(
             ) {
                 // In the status bar's room, folded away while driving: the time, the battery under it.
                 Box(Modifier.height(statusTop + 4.dp), contentAlignment = Alignment.BottomCenter) {
-                    Appear(drivingUi) { Clock() }
+                    Appear(drivingUi, misty = true) { Clock() }
                 }
-                Appear(drivingUi, delayMs = Moves.turnMs(1)) {
+                Appear(drivingUi, delayMs = Moves.turnMs(1), misty = true) {
                     BatteryLevel(Modifier.padding(top = 4.dp))
                 }
                 Spacer(Modifier.height(14.dp))
@@ -1171,7 +1171,7 @@ private fun AcrossHome(
             Column(content = banners)
             Spacer(Modifier.weight(1f))
             HomeName(home.title)
-            Appear(trip == null || !home.low, room = true) { RadarsLine(data, Modifier.padding(top = 4.dp, bottom = 6.dp)) }
+            Appear(trip == null || !home.low, room = true, misty = true) { RadarsLine(data, Modifier.padding(top = 4.dp, bottom = 6.dp)) }
             TripCard(trip, comingHome)
         }
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { HomeLogo(home.logo.dp, onDemo) }
@@ -1742,7 +1742,7 @@ private fun StartStop(
 @Composable
 private fun TopStrip(visible: Boolean, height: Dp) {
     Box(Modifier.height(height), contentAlignment = Alignment.CenterStart) {
-        Appear(visible) {
+        Appear(visible, misty = true) {
             Clock()
         }
     }
@@ -1752,7 +1752,7 @@ private fun TopStrip(visible: Boolean, height: Dp) {
 @Composable
 private fun BatteryCorner(visible: Boolean, height: Dp, modifier: Modifier = Modifier) {
     Box(modifier.height(height), contentAlignment = Alignment.CenterEnd) {
-        Appear(visible) {
+        Appear(visible, misty = true) {
             BatteryLevel()
         }
     }

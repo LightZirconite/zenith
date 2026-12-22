@@ -63,7 +63,7 @@ struct RootView: View {
                     OnboardingView(returning: onboarded) {
                         onboarded = true
                     }
-                    .transition(.asymmetric(insertion: Moves.fade(Moves.fadeIn), removal: Moves.leaving(to: 1.06, misty: false)))
+                    .transition(.asymmetric(insertion: Moves.fade(Moves.fadeIn), removal: Moves.leaving(to: 1.06)))
                     .zIndex(2)
                 } else {
                     if model.practicing {

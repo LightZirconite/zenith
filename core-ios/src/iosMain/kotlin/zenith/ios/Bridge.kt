@@ -387,6 +387,10 @@ object Bridge {
 
     fun moveMist(): Float = Moves.MIST
 
+    fun moveMistMs(): Int = Moves.MIST_MS
+
+    fun moveMistMin(): Float = Moves.MIST_MIN
+
     fun moveTurnMs(index: Int): Int = Moves.turnMs(index)
 
     fun homeUpright(width: Float, height: Float): HomeLayout = HomeLayout.upright(width, height)

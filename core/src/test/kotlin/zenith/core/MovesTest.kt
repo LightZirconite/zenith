@@ -49,6 +49,12 @@ class MovesTest {
     }
 
     @Test
+    fun `a thing is sharp before it is whole`() {
+        assertTrue(Moves.MIST_MS < Moves.FADE_IN_MS)
+        assertTrue(Moves.MIST_MIN < Moves.MIST / 10)
+    }
+
+    @Test
     fun `a screen's parts follow one another, the late ones together`() {
         assertEquals(0, Moves.turnMs(0))
         assertEquals(40, Moves.turnMs(1))

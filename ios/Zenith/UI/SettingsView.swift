@@ -135,7 +135,7 @@ struct SettingsView: View {
                     .environment(\.settingsRowText, 15)
                     .padding(.leading, low ? 12 : 24)
                     .padding(.trailing, low ? 20 : 40)
-                    .transition(Moves.mist(from: 0.985))
+                    .transition(Moves.appear(from: 0.985))
                     .id(selected)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
