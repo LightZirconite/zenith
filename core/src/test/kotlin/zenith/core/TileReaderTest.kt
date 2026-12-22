@@ -52,6 +52,14 @@ class TileReaderTest {
     }
 
     @Test
+    fun `tunnels are put on their segments`() {
+        val rows = """[1,1,2,0,50,50,0,2,"T",[45.0,5.0,45.01,5.0]],[2,2,3,0,50,50,0,2,"T",[45.01,5.0,45.02,5.0]]"""
+        assertEquals(listOf(false, true), RoadTiles.parse("""{"v":1,"segments":[$rows],"tunnels":[2, 99]}""").map { it.tunnel })
+        assertEquals(listOf(false, false), RoadTiles.parse("""{"v":1,"segments":[$rows],"tunnels":[]}""").map { it.tunnel })
+        assertEquals(listOf(false, false), RoadTiles.parse("""{"v":1,"segments":[$rows]}""").map { it.tunnel })
+    }
+
+    @Test
     fun `names and limits are shared between segments`() {
         val tile = """{"segments":[[1,1,2,0,130,130,0,0,"A 6",[45.0,3.0,45.1,3.1]],[2,2,3,0,130,130,0,0,"A 6",[45.1,3.1,45.2,3.2]]]}"""
         val (a, b) = RoadTiles.parse(tile)

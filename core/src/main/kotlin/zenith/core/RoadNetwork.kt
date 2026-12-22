@@ -61,6 +61,8 @@ data class RoadSegment(
     val patrolSlots: Int = 0,
     /** What a driver meets at its ends (driving-test practice), from the tile's "junctions". */
     val junctions: List<RoadJunction> = emptyList(),
+    /** Under a tunnel or a gallery, where the GPS goes quiet, from the tile's "tunnels". */
+    val tunnel: Boolean = false,
 ) {
     init {
         require(points.size >= 2) { "segment $id needs at least 2 points" }

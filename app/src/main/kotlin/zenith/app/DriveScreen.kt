@@ -679,12 +679,14 @@ fun DriveScreen(
         ) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val globe = minOf(maxWidth, maxHeight) * GLOBE_SHARE
+                val outage by DriveState.gpsOutage.collectAsState()
                 FlightCaption(
                     sky,
                     demo,
                     Modifier.align(Alignment.TopCenter).padding(top = maxHeight * HEART_Y + globe * 1.75f + 16.dp),
                     locked = phase == FlightPhase.ARRIVE,
                     roadsLoading = fixGood && !roadsOk,
+                    outage = outage,
                 )
             }
         }

@@ -456,7 +456,7 @@ class MainActivity : ComponentActivity() {
                     version = blocked?.version.orEmpty(),
                     onSettings = ::openAutoBlocker,
                     onRetry = Updater::retry,
-                    onLater = { Updater.dismissBlocked(context) },
+                    onLater = Updater::dismissBlocked,
                 )
                 // Opened from the settings: over them; after an update: on home only, nothing else open.
                 val whatsNewOpen = whatsNew != WhatsNewState.Closed && !running && !showWelcome

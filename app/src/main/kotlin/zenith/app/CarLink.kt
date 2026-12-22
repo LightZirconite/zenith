@@ -85,20 +85,35 @@ object CarLink {
     }
 
     /** Fallback notification: one tap starts the drive. */
-    fun notifyTapToStart(context: Context, title: String = "Voiture connectée") {
+    fun notifyTapToStart(context: Context, title: String = "Voiture connectée") =
+        notify(context, title, "Touche pour démarrer Zenith", start = true)
+
+    /**
+     * The drive under way ended without the driver (crash, killed by Android and not allowed back):
+     * one tap takes it up again. The practice is only opened: its start is in the settings.
+     */
+    fun notifyStopped(context: Context, practice: Boolean) = if (practice) {
+        notify(context, "L'entraînement s'est arrêté", "Zenith ne vibre plus. Touche pour l'ouvrir", start = false, STOPPED_FOR_MS)
+    } else {
+        notify(context, "Zenith s'est arrêté, plus d'alertes", "Touche pour reprendre la conduite", start = true, STOPPED_FOR_MS)
+    }
+
+    /** [start]: the tap starts a drive; [forMs]: the notification goes by itself after that. */
+    private fun notify(context: Context, title: String, text: String, start: Boolean, forMs: Long = 0) {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Voiture", NotificationManager.IMPORTANCE_HIGH))
         val open = PendingIntent.getActivity(
-            context, 2, Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_START_DRIVE),
+            context, 2, Intent(context, MainActivity::class.java).apply { if (start) action = MainActivity.ACTION_START_DRIVE },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
-            .setContentText("Touche pour démarrer Zenith")
+            .setContentText(text)
             .setContentIntent(open)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            .apply { if (forMs > 0) setTimeoutAfter(forMs) }
             .build()
         runCatching { manager.notify(NOTIFICATION_ID, notification) }
     }
@@ -107,6 +122,9 @@ object CarLink {
 
     private const val CHANNEL_ID = "car"
     private const val NOTIFICATION_ID = 2
+
+    /** A drive that stopped is worth taking up again during its trip, not the next day. */
+    private const val STOPPED_FOR_MS = 60 * 60_000L
 }
 
 /** Woken by Android when the paired car connects or disconnects. */

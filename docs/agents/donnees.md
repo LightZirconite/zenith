@@ -11,7 +11,7 @@ Fiche pour les agents : la fabrication des données (dossier `pipeline/`, workfl
 - **La base Lufop n'est jamais publiée en clair** (dépôt public : la redistribuer pourrait faire couper la clé). Toujours passer par `pipeline/lufop_db.sh`. La clé `LUFOP_DB_KEY` n'est jamais régénérée.
 - **Quota Lufop : jamais plus de 150 appels sur 24 h glissantes**, quel que soit le nombre de passages. Aucune requête Lufop depuis le téléphone (même quota de 200 par jour, clé de l'auteur).
 - **Les radars officiels ne sont jamais retirés** par la fusion. La liste officielle fait foi pour la position, le type et la limite.
-- **Les garde-fous de publication restent** (`build_radars.py check`, base Lufop à 90 %, `osm_abroad.json`, sources officielles à 80 %). On ne les assouplit pas pour faire passer un job.
+- **Les garde-fous de publication restent** (`check_data.py`, base Lufop à 90 %, sources officielles à 80 %). On ne les assouplit pas pour faire passer un job.
 - **La release `data` reste prerelease, jamais latest** (sinon `releases/latest/download/zenith.apk` casse).
 - **`data.yml` et `radars.yml` ne tournent que sur `main`** : lancés sur une branche, ils s'arrêtent à leur première étape.
 - **Rien n'attend ni ne dort dans le groupe de concurrence `data-release`.**
@@ -37,17 +37,17 @@ Licences à citer : OpenStreetMap (ODbL), data.gouv.fr (Licence Ouverte).
 
 ### `data.yml` (routes, OSM, fusion)
 
-- Tâche des tuiles, groupe `data-tiles` (hors de `data-release`) : télécharge l'extrait France, filtre les routes, caméras et relations `enforcement` (`drive.osm.pbf`), fait un second petit extrait `places.osm.pbf` (`osmium tags-filter -R … n/place=city,town,village r/admin_level=8`), lance `build_radars.py osm`, `build_patrols.py fetch`, `build_roads.py`, puis publie les tuiles, `manifest.json`, `osm_radars.json` et `patrols.json.gz`.
+- Tâche des tuiles, groupe `data-tiles` (hors de `data-release`) : télécharge l'extrait France, filtre les routes, caméras et relations `enforcement` (`drive.osm.pbf`), fait un second petit extrait `places.osm.pbf` (`osmium tags-filter -R … n/place=city,town,village r/admin_level=8`), lance `build_radars.py osm`, `build_patrols.py fetch`, `build_roads.py`, contrôle le tout (`check_data.py osm` et `tiles`), puis publie `osm_radars.json`, les tuiles, `manifest.json` et `patrols.json.gz`. Les fichiers en ligne qui servent de comparaison sont lus au début, avant les deux heures de travail.
 - `places.osm.pbf` est obligatoire : l'extrait des routes (`w/highway`) ne garde ni les nœuds `place` ni les communes. Sans lui, l'étape `osm` n'a lu que 69 villes et le texte officiel n'a donné un sens qu'à 2 radars. `-R` évite de tirer les contours des communes.
-- Tâche `abroad`, groupe `data-abroad`, une fois par mois (fichier de 28 jours ou plus, champ `generated`) : extraits Geofabrik de Belgique, Luxembourg, Pays-Bas, Allemagne, Suisse, Autriche, Italie, Monaco, Espagne, Andorre et Portugal, filtrés un par un, fusionnés, puis la même étape `osm` → `osm_abroad.json`. Tous les pays ou rien. Refusé sous 1 000 radars ou sous 80 % du fichier précédent.
-- Tâche de fusion, groupe `data-release` : `merge` puis `check`, publie `radars.json`, `official.json`, `radars_abroad.json`.
+- Tâche `abroad`, groupe `data-abroad`, une fois par mois (fichier de 28 jours ou plus, champ `generated`) : extraits Geofabrik de Belgique, Luxembourg, Pays-Bas, Allemagne, Suisse, Autriche, Italie, Monaco, Espagne, Andorre et Portugal, filtrés un par un, fusionnés, puis la même étape `osm` → `osm_abroad.json`. Tous les pays ou rien. Contrôlé par `check_data.py osm --abroad`.
+- Tâche de fusion, groupe `data-release` : `merge` puis `check_data.py radars`, publie `radars.json`, `official.json`, `radars_abroad.json`.
 - Dernière tâche : relance la chaîne `radars` si aucun passage ne tourne.
 - Geofabrik refuse parfois la connexion quelques minutes : `curl --retry 8 --retry-delay 90 --retry-all-errors`.
 
 ### `radars.yml` (récolte Lufop et fusion)
 
 - Tâche `delay` : attente aléatoire (jusqu'à 45 min), hors du groupe.
-- Tâche `radars`, groupe `data-release` : récolte Lufop, sauvegarde de la base, `merge`, `check`, publication de `radars.json`, `official.json`, `radars_abroad.json`, `lufop.json.enc` et sa copie.
+- Tâche `radars`, groupe `data-release` : récolte Lufop, sauvegarde de la base, `merge`, `check_data.py radars`, publication de `radars.json`, `official.json`, `radars_abroad.json`, `lufop.json.enc` et sa copie.
 - Tâche `next`, hors du groupe : dort 3 h à 4 h 50 (pour tenir dans les 6 h d'une tâche), puis relance `radars.yml` (`workflow_dispatch`, `chained=true` : une part aléatoire du quota, pas tout). Elle reste « en cours » pendant sa pause : c'est normal, son nom d'étape le dit.
 - Lancement manuel sans `chained` : `all`, tout le quota restant d'un coup.
 
@@ -59,6 +59,13 @@ Licences à citer : OpenStreetMap (ODbL), data.gouv.fr (Licence Ouverte).
 - Les deux workflows se raniment l'un l'autre. Un push de `radars.yml` sur `main` ou un lancement manuel relance la chaîne si elle casse.
 - Chaque appel à GitHub est coupé à 60 s et réessayé 5 fois. Une chaîne pas relancée est une erreur visible du job.
 - But de l'auteur : les radars se mettent à jour seuls, indéfiniment, sans personne derrière.
+
+### L'envoi (`scripts/release_upload.sh`)
+
+- GitHub refuse un fichier de temps en temps (502), après avoir déjà supprimé l'ancien. Un seul refus sur 326 tuiles arrêtait tout et laissait la release à moitié à jour : une tuile manquante, 298 qui n'allaient plus avec le manifeste.
+- Après chaque tour, la release est relue : ce qui manque ou n'est pas identique (SHA-256 calculé par GitHub) est renvoyé, et rien d'autre. Six essais, par 50, puis 10, puis un par un. Le script ne réussit que quand tout est en ligne.
+- Le manifeste part après les tuiles : il ne dit qu'une tuile a changé qu'une fois la nouvelle en ligne.
+- Un fichier déjà identique n'est pas renvoyé.
 
 ### Pièges de la CI des données
 
@@ -93,6 +100,9 @@ Licences à citer : OpenStreetMap (ODbL), data.gouv.fr (Licence Ouverte).
 - Les radars OSM et Lufop sont rangés dans une grille pour la recherche de voisins (1,5 s au lieu de 428 s, résultat identique à l'octet près). Ne pas revenir à une comparaison de tous contre tous.
 - La date `update` d'un mobile Lufop passe dans `radars.json` (`at`, secondes epoch, heure de Paris) : sans date, un mobile vieux d'une semaine serait annoncé comme en direct.
 
+- **Deux caméras au même endroit** (`other_camera`, `OTHER_CAMERA_DEG`) : une caméra OSM au sens sûr, à plus de 60° du sens gardé pour le radar officiel, est l'autre caméra de la route (une par chaussée) ou du carrefour : elle reste un radar à part. Fondue dans le premier, son sens était parcouru sans un mot (`fr-12553`). Pas pour une tourelle ou un urbain dans l'axe (déjà annoncés dans les deux sens), ni pour un tronçon.
+- **Sens pris parmi plusieurs caméras** (`camera_rank`) : une relation d'abord, qui ne contredit pas le texte officiel de préférence, puis la plus proche.
+
 ### Genres
 
 - **« Radar Urbain » officiel** : il contrôle la vitesse ou le franchissement. Identifiant en chiffres → « Vitesse VL 50 » ; identifiant `FE…` → « Franchissement de feux » seul. Le détail de la carte (`rulesmesured`, `sr_detail` → `kind`) donne le genre ; un fixe `fr-FE…` sans limite est un feu rouge (`merge_official`). data.gouv range les deux en radar fixe.
@@ -121,11 +131,13 @@ Règles :
 - `merge … --france manifest.json --abroad radars_abroad.json` : un radar dans une tuile de routes françaises ou une voisine reste dans `radars.json` ; les autres vont dans `radars_abroad.json` (même format, sans `zones`).
 - `--osm-abroad osm_abroad.json` ajoute les caméras des pays voisins : presque tout va dans `radars_abroad.json`, les bords de la France dans `radars.json`. Une caméra frontalière présente dans les deux fichiers OSM n'est gardée qu'une fois (même nœud).
 
-## Contrôle avant publication (`build_radars.py check`)
+## Contrôle avant publication (`check_data.py`)
 
-- Refuse un `radars.json` qui perd plus de 10 % des radars (`MAX_LOSS`, comparé à l'ancienne version passée elle aussi par `absorb_twins`), 10 % des radars avec limite, 20 % d'un type de plus de 200 radars, ou 20 % des itinéraires de contrôle.
-- Refuse un `radars_abroad.json` qui perd plus de 20 % (`--abroad … --previous-abroad …`).
-- `check --france` compare la seule partie française.
+Un refus arrête le job et laisse en ligne les fichiers d'avant ; le journal donne toutes les raisons d'un coup. Deux familles de tests :
+
+- **Contre la version en ligne**, radar par radar : pertes en tout (10 %), par genre (20 %, 40 % pour un petit genre), par zone de 1° (35 % : une région perdue ne pèse que 5 % du total), radars retournés ou limites changées (5 %), sens perdus (20 %) ; pour les tuiles, leur nombre, ce qu'elles contiennent (`counts`) et la limite moyenne (3 km/h d'écart).
+- **Contre des planchers** (`FLOORS`, environ les trois quarts de ce qui était en ligne le 22/12/2026) : une comparaison seule ne voit ni un fichier d'avant qui manque, ni de petites pertes qui s'ajoutent semaine après semaine.
+- Trois modes : `radars` (France, et l'étranger avec `--abroad`), `osm` (`--abroad` pour les voisins), `tiles`. Une vraie baisse au-delà d'un seuil se règle en changeant le seuil, avec sa raison dans le commit.
 - Le résumé du job donne les comptes par source, par type, les noms Lufop et la ligne « radar tourelle ou urbain : les deux sens ».
 
 ## Lufop
@@ -170,6 +182,10 @@ Règles :
 - Mesuré sur toute la France (13/11/2026, 251 944 km de routes à double sens à limite connue) : l'ancienne règle « 50 en zone `landuse`, 80 ailleurs » n'était juste qu'à 60,5 % ; le 50 actuel est juste (≤ 50) à 96 %, l'écart restant étant surtout des zones 30. Un 80 deviné, même limité aux routes communales loin de tout bâti, est faux 4 fois sur 10.
 - **Panneaux d'agglomération** (`snap_to_signs`) : sur une route sans limite étiquetée, un changement bâti / non bâti à moins de 200 m (`SIGN_SNAP_M`) d'un panneau posé sur un de ses nœuds (`traffic_sign=city_limit`, `FR:EB10`, `FR:EB20`) est déplacé sur le panneau.
 - À chaque passage, la règle du lieu est contrôlée contre les routes à limite connue, par classe de route : résumé dans le journal de `data.yml` (`--check` pour le faire sans écrire les tuiles). **À relire avant de toucher à la règle.**
+
+## Tunnels (`build_roads.py`)
+
+- Clé `"tunnels"` : les segments où le ciel est caché sur toute la longueur (`is_tunnel` : `tunnel=*` sauf passage sous un immeuble et buse, `covered=yes`). L'appli y suit la route sans GPS jusqu'à la sortie (`alertes.md`).
 
 ## Dangers de la route (`build_roads.py`)
 
@@ -221,4 +237,5 @@ Règles :
 - Petit extrait : `https://download.geofabrik.de/europe/france/corse-latest.osm.pbf` (35 Mo, environ 20 s). Sans accès à Geofabrik, un petit fichier `.osm` XML écrit à la main se lit pareil (ids triés : nœuds, puis chemins par id croissant).
 - `build_patrols.py local out/patrols.json.gz mesures.csv` lit des fichiers locaux (`fetch` = depuis data.gouv, en CI).
 - Depuis le conteneur cloud, data.gouv.fr et Geofabrik sont injoignables ; la carte Sécurité routière et les releases GitHub répondent. Pour tester la reprise sur copie, remplacer `official()` par une fonction qui lève : `official.json` prend le relais.
-- Toute nouvelle règle de fusion ou de sens se mesure avant et après sur les mêmes entrées (comptes par type, `check`), et les bancs du cœur sont relancés (`:core:sweep`, `:core:audit`, voir `alertes.md`).
+- Tests : `python -m unittest discover -b -s pipeline/tests` (fusion, tuiles, contrôle, envoi avec un faux `gh`), lancés aussi par `pipeline.yml` à chaque push qui touche le pipeline.
+- Toute nouvelle règle de fusion ou de sens se mesure avant et après sur les mêmes entrées (comptes par type, `check_data.py`), et les bancs du cœur sont relancés (`:core:sweep`, `:core:audit`, voir `alertes.md`).

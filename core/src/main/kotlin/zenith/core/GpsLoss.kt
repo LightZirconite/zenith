@@ -10,6 +10,9 @@ package zenith.core
  * Indoors the satellite chip often goes quiet while the phone still knows where it is (Wi-Fi, cell
  * towers): stopped, such a rough position ([ROUGH_FRESH_MS]) means nothing is lost. Moving, it does
  * not count: a position to 100 m announces no radar.
+ *
+ * A drive that never got a single fix (underground car park, broken receiver, Android giving no
+ * position to a drive it restarted) is no better: said too, after [NEVER_AFTER_MS] ([never]).
  */
 object GpsLoss {
     /** Moving at the last fix: lost after this long without a fix nor an estimate… */
@@ -24,6 +27,15 @@ object GpsLoss {
     /** A rough (network) position this recent keeps a stopped car from "GPS perdu". */
     const val ROUGH_FRESH_MS = 20_000L
 
+    /** Not one fix since the drive started: a receiver under open sky needs half a minute at most. */
+    const val NEVER_AFTER_MS = 60_000L
+
+    /** Vaguer than this, a position without a measured speed comes from Wi-Fi or the cell towers… */
+    private const val ROUGH_M = 30.0
+
+    /** …and vaguer than this, whatever comes with it. */
+    private const val ROUGH_ANYWAY_M = 100.0
+
     /**
      * [silenceMs] since the last fix; [coasting]: the position is still being estimated;
      * [lastSpeedKmh] the speed of the last fix (unknown: moving, the safe side); [roughAgeMs] since
@@ -35,6 +47,17 @@ object GpsLoss {
         if (still && roughAgeMs != null && roughAgeMs < ROUGH_FRESH_MS) return false
         return silenceMs >= if (still) STILL_AFTER_MS else MOVING_AFTER_MS
     }
+
+    /** No fix at all [sinceStartMs] after the start of the drive. */
+    fun never(sinceStartMs: Long): Boolean = sinceStartMs >= NEVER_AFTER_MS
+
+    /**
+     * iOS mixes satellites, Wi-Fi and cell towers in one stream of positions: this one is no GPS fix
+     * ([speedKnown]: the satellites also measure the speed, the others never do). It announces no
+     * radar and must not pass for a signal, or a tunnel would neither be coasted nor "GPS perdu"
+     * ever said. Android gives the two apart.
+     */
+    fun rough(accuracyM: Double, speedKnown: Boolean): Boolean = accuracyM > if (speedKnown) ROUGH_ANYWAY_M else ROUGH_M
 }
 
 /**
@@ -47,27 +70,31 @@ class GpsLossVoice {
     enum class Say(val text: String) {
         LOST("GPS perdu, plus d'alertes"),
         OFF("Localisation désactivée, plus d'alertes"),
+        NEVER("GPS introuvable, pas encore d'alertes"),
         BACK("GPS retrouvé"),
+        FOUND("GPS trouvé"),
     }
 
     private var since = -1L
-    private var said = false
+    private var said: Say? = null
     private var lastSaidMs = -1L
 
-    /** Asked every second or so: [lost] no fix and no estimate, [off] location turned off; what to say now, if anything. */
-    fun step(lost: Boolean, off: Boolean, nowMs: Long): Say? {
-        if (!lost && !off) {
+    /**
+     * Asked every second or so: [lost] no fix and no estimate, [off] location turned off, [never] no
+     * fix since the start; what to say now, if anything.
+     */
+    fun step(lost: Boolean, off: Boolean, nowMs: Long, never: Boolean = false): Say? {
+        if (!lost && !off && !never) {
             since = -1L
-            if (!said) return null
-            said = false
-            return Say.BACK
+            val was = said ?: return null
+            said = null
+            return if (was == Say.NEVER) Say.FOUND else Say.BACK
         }
         if (since < 0) since = nowMs
-        if (said || nowMs - since < AFTER_MS) return null
+        if (said != null || nowMs - since < AFTER_MS) return null
         if (lastSaidMs >= 0 && nowMs - lastSaidMs < AGAIN_MS) return null
-        said = true
         lastSaidMs = nowMs
-        return if (off) Say.OFF else Say.LOST
+        return (if (off) Say.OFF else if (never) Say.NEVER else Say.LOST).also { said = it }
     }
 
     companion object {

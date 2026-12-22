@@ -130,6 +130,7 @@ struct RootView: View {
             // The volume a practice silenced, back if it ended away from the screen (iOS killed Zenith).
             if !model.practicing { PracticeSilence.restore() }
             permissions.refresh()
+            DriveEngine.shared.resumeCut()
             MotionStarter.shared.sync()
             Updater.shared.checkIfDue()
             // The sky over the home screen, from where the phone last was.

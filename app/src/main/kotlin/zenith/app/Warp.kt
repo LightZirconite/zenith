@@ -386,16 +386,25 @@ fun ShockRing(progress: Float, modifier: Modifier = Modifier) {
 /**
  * The words under the globe while the GPS searches: what is happening, and four lights coming on
  * one by one as satellites lock (four make a position). [locked]: the airlock, the position is
- * there. In the demo, [gps] is simulated.
+ * there. In the demo, [gps] is simulated. [outage]: the position does not come, and why.
  */
 @Composable
-fun FlightCaption(gps: GpsInfo, demo: Boolean, modifier: Modifier = Modifier, locked: Boolean = false, roadsLoading: Boolean = false) {
-    val ready = locked || gps.used >= 4
+fun FlightCaption(
+    gps: GpsInfo,
+    demo: Boolean,
+    modifier: Modifier = Modifier,
+    locked: Boolean = false,
+    roadsLoading: Boolean = false,
+    outage: GpsOutage? = null,
+) {
+    val missing = outage != null && !locked && !roadsLoading
+    val ready = locked || (gps.used >= 4 && !missing)
     val halo = TextStyle(shadow = Shadow(Color.Black, blurRadius = 18f))
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         val status = when {
             // Position found, the roads around it still coming: the tunnel waits for them.
             roadsLoading && !locked -> "Chargement des routes…"
+            missing -> outage.label
             ready -> "Position verrouillée"
             gps.used > 0 -> "Triangulation · ${gps.used} sur 4"
             gps.visible > 0 -> "Contact des satellites…"
@@ -417,7 +426,11 @@ fun FlightCaption(gps: GpsInfo, demo: Boolean, modifier: Modifier = Modifier, lo
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            if (demo) "Trajet simulé · démo" else "${gps.visible} satellites en vue",
+            when {
+                demo -> "Trajet simulé · démo"
+                missing -> "Pas d'alerte tant que la position manque"
+                else -> "${gps.visible} satellites en vue"
+            },
             color = Color.White.copy(alpha = 0.55f),
             fontSize = 14.sp,
             style = halo,

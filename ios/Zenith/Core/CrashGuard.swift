@@ -27,6 +27,12 @@ final class CrashGuard {
         report = (try? String(contentsOf: file, encoding: .utf8)).flatMap { $0.isEmpty ? nil : $0 }
     }
 
+    /** Zenith crashed in the last two minutes: a drive cut by it is not picked up again at once. */
+    var crashedRecently: Bool {
+        guard let written = try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date else { return false }
+        return Date().timeIntervalSince(written) < 120
+    }
+
     /** Installs the handlers; called once at launch. */
     func install() {
         baseHeader = """

@@ -177,7 +177,7 @@ struct OnboardingView: View {
                 return "Encore « Toujours » : Zenith peut alors démarrer seul quand tu roules, même fermé, et garder ses " +
                     "alertes écran éteint. Si iOS ne demande rien, ses réglages s'ouvrent : Position → Toujours."
             case .notAsked, .always:
-                return "Pour mesurer ta vitesse et savoir quels radars sont sur ta route. Ta position ne quitte jamais l'iPhone. " +
+                return "Pour mesurer ta vitesse et savoir quels radars sont sur ta route. Tes trajets restent dans l'iPhone. " +
                     "Choisis d'abord « Lorsque l'app est active » et garde « Position exacte » ; « Toujours » vient juste après."
             }
         case .notifications:

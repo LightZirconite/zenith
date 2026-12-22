@@ -12,6 +12,8 @@ final class DriveData {
     private static let base = "https://github.com/LightZirconite/zenith/releases/download/data"
     private static let day: TimeInterval = 24 * 3600
     private static let retry: TimeInterval = 60
+    /** A manifest this old is read again before a whole tile is downloaded on its word. */
+    private static let manifestAgain: TimeInterval = 3600
     /** Road tiles within this distance stay in memory (5 km are wanted around the car). */
     private static let keepM: Double = 12_000
     /** radars.json is rebuilt several times a day (new official cameras, Lufop). */
@@ -26,6 +28,8 @@ final class DriveData {
     private let queue = DispatchQueue(label: "zenith-data")
     /** The radar lists: downloaded, read and delivered there, never behind a road tile download. */
     private let fetch = DispatchQueue(label: "zenith-data-radars")
+    /** Outdated tiles, fetched again one at a time without holding the others back. */
+    private let renewing = DispatchQueue(label: "zenith-data-renew", qos: .utility)
     private let lock = NSLock()
     /** The status, changed from both queues. */
     private let statusLock = NSLock()
@@ -35,14 +39,14 @@ final class DriveData {
     /** Radars abroad (Lufop harvest outside France), fetched only once the car drives abroad. */
     private let abroadFile: URL
     private let manifestFile: URL
-    private let schemaFile: URL
     private let http: URLSession
 
     // Data queue only.
     private var tiles: [String: [RoadSegment]] = [:]
-    private var pending = Set<String>()
     private var failedAt: [String: Date] = [:]
     private var lastWanted: [String] = []
+    /** The latest position asked for. */
+    private var here: (lat: Double, lon: Double)?
     private var availableTiles: [String: Int64?]?
     private var abroadAsked = false
     /** Old tiles are cleared once per drive. */
@@ -74,8 +78,9 @@ final class DriveData {
         radarFile = dir.appendingPathComponent("radars.json")
         abroadFile = dir.appendingPathComponent("radars_abroad.json")
         manifestFile = dir.appendingPathComponent("manifest.json")
-        schemaFile = tileDir.appendingPathComponent("schema")
         try? FileManager.default.createDirectory(at: tileDir, withIntermediateDirectories: true)
+        // Downloaded again whenever needed: no place taken in the iCloud backup.
+        dir.leaveOutOfBackup()
         let config = URLSessionConfiguration.default
         // 15 s without a byte ends a download; the whole of it may take long on a weak link (Paris's
         // tile is 9.5 MB): a short limit there made it start over for ever.
@@ -123,70 +128,123 @@ final class DriveData {
         return Bridge.shared.radarData(text: text) != nil
     }
 
-    /** Makes sure the road tiles around the point are loaded; cheap to call on every fix. */
+    /**
+     * Makes sure the road tiles around the point are loaded; cheap to call on every fix. What the
+     * phone already has comes first, whatever its age and the network: an outdated tile still knows
+     * the road, and its fresh copy takes its place once it is there ([renew]).
+     */
     func ensureTiles(lat: Double, lon: Double) {
         queue.async { [self] in
-            let flat = Bridge.shared.tilesAround(lat: lat, lon: lon, marginM: 5_000).map { Int32($0.intValue) }
-            var wanted: [(Int32, Int32)] = []
-            var i = 0
-            while i + 1 < flat.count {
-                wanted.append((flat[i], flat[i + 1]))
-                i += 2
-            }
-            let names = wanted.map { Bridge.shared.tileFileName(i: $0.0, j: $0.1) }
+            let names = Self.tileNames(lat: lat, lon: lon, marginM: 5_000)
             lastWanted = names
-            let here = Bridge.shared.tileFileName(i: Int32((lat * 2).rounded(.down)), j: Int32((lon * 2).rounded(.down)))
-            checkAbroad(here)
+            here = (lat, lon)
+            let name = Bridge.shared.tileFileName(i: Int32((lat * 2).rounded(.down)), j: Int32((lon * 2).rounded(.down)))
+            checkAbroad(name)
             let now = Date()
-            let missing = zip(names, wanted).filter { name, _ in
-                tiles[name] == nil && !pending.contains(name) && now.timeIntervalSince(failedAt[name] ?? .distantPast) > Self.retry
-            }
+            let missing = names.filter { tiles[$0] == nil && now.timeIntervalSince(failedAt[$0] ?? .distantPast) > Self.retry }
             if missing.isEmpty {
                 let ready = settled(names)
                 if currentStatus.roadsReady != ready { change { $0.roadsReady = ready } }
                 return
             }
-            change { $0.roadsReady = false; $0.loading = true }
-            let available = availableTiles ?? loadManifest()
-            checkAbroad(here)
+            let opened = missing.filter(openCached)
+            let absent = missing.filter { tiles[$0] == nil }
+            change { $0.roadsReady = false; $0.loading = !absent.isEmpty }
+            if !opened.isEmpty { publish() }
+            if availableTiles == nil { loadManifest() }
+            checkAbroad(name)
             var failed: String?
-            for (name, _) in missing {
-                pending.insert(name)
-                let file = tileDir.appendingPathComponent(name)
-                if let segments = loadTile(name, file: file, available: available) {
-                    tiles[name] = segments
-                    failedAt[name] = nil
-                    if FileManager.default.fileExists(atPath: file.path) { touchTile(name) }
-                } else {
+            for name in absent {
+                if let availableTiles, availableTiles[name] == nil {
+                    // Not published: no road of ours there (abroad, at sea).
+                    tiles[name] = []
+                } else if !(download(name, to: tileDir.appendingPathComponent(name)) && openCached(name)) {
                     failedAt[name] = Date()
                     failed = "Données tuile \(name) indisponibles"
                 }
-                pending.remove(name)
             }
-            // Only the tiles within keepM stay in memory: a whole ring of neighbours around Paris filled
-            // Android's heap (out of memory). The margin over the 5 km wanted spares reloads.
-            let near = Bridge.shared.tilesAround(lat: lat, lon: lon, marginM: Self.keepM).map { Int32($0.intValue) }
-            var keep = Set(lastWanted)
-            var k = 0
-            while k + 1 < near.count {
-                keep.insert(Bridge.shared.tileFileName(i: near[k], j: near[k + 1]))
-                k += 2
-            }
-            tiles = tiles.filter { keep.contains($0.key) }
-            let net = Bridge.shared.network(tiles: Array(tiles.values))
-            lock.lock()
-            _network = net
-            lock.unlock()
-            let ready = settled(lastWanted)
-            let count = tiles.count
+            if !absent.isEmpty { publish() }
             // A tile that failed once and came back (network back) no longer shows an error.
-            change { $0.tilesLoaded = count; $0.loading = false; $0.tileError = failed; $0.roadsReady = ready }
-            CrashGuard.shared.note(tiles: count)
+            change { $0.loading = false; $0.tileError = failed }
             if !tilesPurged {
                 tilesPurged = true
                 purgeTiles()
             }
+            opened.forEach(renew)
         }
+    }
+
+    /** Names of the road tiles within [marginM] of the point. */
+    private static func tileNames(lat: Double, lon: Double, marginM: Double) -> [String] {
+        let flat = Bridge.shared.tilesAround(lat: lat, lon: lon, marginM: marginM).map { Int32($0.intValue) }
+        return stride(from: 0, to: flat.count - 1, by: 2).map { Bridge.shared.tileFileName(i: flat[$0], j: flat[$0 + 1]) }
+    }
+
+    /** The cached copy of a tile, into memory; false when there is none, or a damaged one (gone, fetched again). Data queue. */
+    private func openCached(_ name: String) -> Bool {
+        let file = tileDir.appendingPathComponent(name)
+        guard FileManager.default.fileExists(atPath: file.path) else { return false }
+        // Read as it inflates, never whole in memory (as on Android).
+        guard let segments = Bridge.shared.tileFile(path: file.path) else {
+            try? FileManager.default.removeItem(at: file)
+            return false
+        }
+        tiles[name] = segments
+        failedAt[name] = nil
+        touchTile(name)
+        return true
+    }
+
+    /**
+     * The tiles in memory, to the drive (data queue). Only those within keepM stay: a whole ring of
+     * neighbours around Paris filled Android's heap (out of memory). The margin over the 5 km wanted
+     * spares reloads.
+     */
+    private func publish() {
+        if let here {
+            let keep = Set(lastWanted).union(Self.tileNames(lat: here.lat, lon: here.lon, marginM: Self.keepM))
+            tiles = tiles.filter { keep.contains($0.key) }
+        }
+        let net = Bridge.shared.network(tiles: Array(tiles.values))
+        lock.lock()
+        _network = net
+        lock.unlock()
+        let ready = settled(lastWanted)
+        let count = tiles.count
+        change { $0.tilesLoaded = count; $0.roadsReady = ready }
+        CrashGuard.shared.note(tiles: count)
+    }
+
+    /**
+     * A tile loaded from the phone, rebuilt since (weekly): the new one is fetched beside it, one at a
+     * time and never holding the other tiles back, and takes its place if it can be read.
+     */
+    private func renew(_ name: String) {
+        let file = tileDir.appendingPathComponent(name)
+        guard outdated(name, file, in: availableTiles) else { return }
+        renewing.async { [weak self] in
+            guard let self else { return }
+            // The list of sizes may be a day old itself: a tile downloaded since would look outdated at every drive.
+            if age(manifestFile) > Self.manifestAgain, download("manifest.json", to: manifestFile, valid: { Self.sizes($0) != nil }) {
+                let sizes = Self.sizes(manifestFile)
+                queue.async { self.availableTiles = sizes ?? self.availableTiles }
+                guard outdated(name, file, in: sizes) else { return }
+            }
+            var read: [RoadSegment]?
+            guard download(name, to: file, valid: { read = Bridge.shared.tileFile(path: $0.path); return read != nil }), let fresh = read else { return }
+            queue.async {
+                // The car may have left it behind meanwhile.
+                guard self.tiles[name] != nil else { return }
+                self.tiles[name] = fresh
+                self.publish()
+            }
+        }
+    }
+
+    /** The tile on the phone is no longer the published one (core TileCache.outdated). */
+    private func outdated(_ name: String, _ file: URL, in sizes: [String: Int64?]?) -> Bool {
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int64) ?? -1
+        return Bridge.shared.tileOutdated(bytes: bytes, published: (sizes?[name] ?? nil) ?? -1, ageMs: Int64(min(age(file), 1e9) * 1000))
     }
 
     /** A cached tile is in use: its last use written, at most once a day (data queue). */
@@ -224,56 +282,25 @@ final class DriveData {
         (UserDefaults.standard.dictionary(forKey: tileUseKey) ?? [:]).compactMapValues { ($0 as? NSNumber)?.int64Value }
     }
 
-    /** One tile: cached, refreshed when the manifest gives another size, parsed; nil on failure. */
-    private func loadTile(_ name: String, file: URL, available: [String: Int64?]?) -> [RoadSegment]? {
-        if let available, available[name] == nil { return [] }
-        let exists = FileManager.default.fileExists(atPath: file.path)
-        if !exists {
-            guard download(name, to: file) else { return nil }
-        } else {
-            // A size different from the manifest's: the tile was rebuilt (weekly), fetch the new one.
-            let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int64) ?? -1
-            let outdated: Bool
-            if let known = available?[name], let expected = known { outdated = expected != size } else { outdated = age(file) > 30 * Self.day }
-            // Offline: the cached tile still does.
-            if outdated { _ = download(name, to: file) }
-        }
-        // Read as it inflates, never whole in memory (as on Android).
-        guard let segments = Bridge.shared.tileFile(path: file.path) else {
-            // A damaged cached tile would fail forever: fetched again on the next try.
-            try? FileManager.default.removeItem(at: file)
-            return nil
-        }
-        return segments
-    }
-
     /** Each tile is loaded, or failed and waits for its retry (offline): nothing more to wait for. */
     private func settled(_ names: [String]) -> Bool {
-        names.allSatisfy { (tiles[$0] != nil || failedAt[$0] != nil) && !pending.contains($0) }
+        names.allSatisfy { tiles[$0] != nil || failedAt[$0] != nil }
     }
 
-    private func loadManifest() -> [String: Int64?]? {
+    /** The published tiles and their sizes (data queue). */
+    private func loadManifest() {
         if !FileManager.default.fileExists(atPath: manifestFile.path) || age(manifestFile) > Self.day {
             // Without it every tile is simply tried: a failing tile says so itself.
-            _ = download("manifest.json", to: manifestFile)
+            _ = download("manifest.json", to: manifestFile) { Self.sizes($0) != nil }
         }
-        guard let data = try? Data(contentsOf: manifestFile),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let list = json["tiles"] as? [String: Any] else { return nil }
-        dropOutdatedTiles(schema: (json["schema"] as? Int) ?? 1)
-        var out: [String: Int64?] = [:]
-        for (name, size) in list { out[name] = (size as? NSNumber)?.int64Value }
-        availableTiles = out
-        return out
+        availableTiles = Self.sizes(manifestFile) ?? availableTiles
     }
 
-    /** Tiles of an older content version are deleted once, so they come back new. */
-    private func dropOutdatedTiles(schema: Int) {
-        let cached = (try? String(contentsOf: schemaFile, encoding: .utf8)).flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 1
-        guard schema > cached else { return }
-        let files = (try? FileManager.default.contentsOfDirectory(at: tileDir, includingPropertiesForKeys: nil)) ?? []
-        for f in files where f.lastPathComponent.hasSuffix(".json.gz") { try? FileManager.default.removeItem(at: f) }
-        try? String(schema).write(to: schemaFile, atomically: true, encoding: .utf8)
+    private static func sizes(_ manifest: URL) -> [String: Int64?]? {
+        guard let data = try? Data(contentsOf: manifest),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let list = json["tiles"] as? [String: Any] else { return nil }
+        return list.mapValues { ($0 as? NSNumber)?.int64Value }
     }
 
     /** The cached radars.json to the drive (radar queue). */
@@ -386,5 +413,15 @@ final class DriveData {
         task.resume()
         done.wait()
         return ok
+    }
+}
+
+extension URL {
+    /** This folder (or file) stays out of the iCloud and computer backups. */
+    func leaveOutOfBackup() {
+        var url = self
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
     }
 }

@@ -111,6 +111,9 @@ class DriveService : Service(), LocationListener {
     private var lastSignalMs = 0L
     /** The speed shown at the last fix: a stopped car waits longer before "GPS perdu" ([GpsLoss]). */
     private var lastSignalKmh: Int? = null
+    /** When the drive began to show (time since boot): a GPS that never comes is told from there ([GpsLoss.never]). */
+    @Volatile
+    private var shownSinceMs = 0L
     private val gpsVoice = GpsLossVoice()
 
     /**
@@ -243,13 +246,10 @@ class DriveService : Service(), LocationListener {
             }
             return START_STICKY
         }
-        // Android restarting the drive right after a crash: declined, or the crash would loop.
-        if (intent == null && CrashGuard.crashedRecently(this)) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        // Android requires the location permission for a "location" foreground service, demo included.
-        if (!canLocate(this)) {
+        // Android restarting the drive right after a crash: declined, or the crash would loop. And it
+        // requires the location permission for a "location" foreground service, demo included.
+        if ((intent == null && CrashGuard.crashedRecently(this)) || !canLocate(this)) {
+            if (intent == null) sayStopped()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -263,18 +263,20 @@ class DriveService : Service(), LocationListener {
             else -> DriveOrigin.HAND
         }
         demo = origin == DriveOrigin.DEMO || intent?.action == ACTION_PRACTICE_DEMO
-        // Not a drive picked up again by Android: that one did drive, and may stand in a jam now.
-        hidden = origin == DriveOrigin.MOTION && intent != null
+        // Picked up again by Android, a drive that did drive shows at once: it may stand in a jam now.
+        hidden = origin == DriveOrigin.MOTION && (intent != null || UserSettings.rememberedHidden(this))
         createChannel()
         val foreground = runCatching {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(null), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         }
         if (foreground.isFailure) {
-            // Android refused a start from the background (car connected while the phone was idle).
+            // Android refused a start from the background (car connected while the phone was idle, or
+            // a drive it had killed itself).
             Log.w("Zenith", "foreground start", foreground.exceptionOrNull())
-            when (origin) {
-                DriveOrigin.CAR -> CarLink.notifyTapToStart(this)
-                DriveOrigin.MOTION -> CarLink.notifyTapToStart(this, "En voiture ?")
+            when {
+                intent == null -> sayStopped()
+                origin == DriveOrigin.CAR -> CarLink.notifyTapToStart(this)
+                origin == DriveOrigin.MOTION -> CarLink.notifyTapToStart(this, "En voiture ?")
                 else -> Unit
             }
             stopSelf()
@@ -284,7 +286,7 @@ class DriveService : Service(), LocationListener {
         CarLink.cancelTapToStart(this)
         UserSettings.init(this)
         // A simulated drive is never picked up again by Android: nothing to remember.
-        UserSettings.rememberOrigin(this, origin.takeIf { !demo })
+        UserSettings.rememberOrigin(this, origin.takeIf { !demo }, hidden)
         ducker = AudioDucker(this)
         speaker = Speaker(this, ducker)
         tones = TonePlayer(ducker)
@@ -294,6 +296,7 @@ class DriveService : Service(), LocationListener {
         if (hidden) {
             DriveState.waiting(true)
         } else {
+            shownSinceMs = SystemClock.elapsedRealtime()
             DriveState.started(origin, demo)
             // The practice: no volume raised, no music bar (nor its Canvas).
             if (!practice) {
@@ -317,16 +320,26 @@ class DriveService : Service(), LocationListener {
     }
 
     /**
+     * The drive Android had killed does not go on: the driver would believe the alerts still on. Not
+     * for one that was still hidden (nobody knew of it).
+     */
+    private fun sayStopped() {
+        val was = UserSettings.rememberedOrigin(this)
+        val shown = was != null && !UserSettings.rememberedHidden(this)
+        UserSettings.rememberOrigin(this, null)
+        if (shown) CarLink.notifyStopped(this, practice = was == DriveOrigin.PRACTICE)
+    }
+
+    /**
      * The hidden drive is confirmed: the car moves, or [by] says who else started it now ("Démarrer"
      * touched, the car connected). It shows and sounds as any drive. Main thread.
      */
     private fun reveal(by: DriveOrigin = origin) {
         if (!hidden || destroyed) return
         hidden = false
-        if (by != origin) {
-            origin = by
-            UserSettings.rememberOrigin(this, origin)
-        }
+        origin = by
+        UserSettings.rememberOrigin(this, origin)
+        shownSinceMs = SystemClock.elapsedRealtime()
         DriveState.started(origin, demo)
         raiseVolume()
         NowPlaying.start(this)
@@ -406,19 +419,23 @@ class DriveService : Service(), LocationListener {
                 if (signal > 0 && now - signal > ROUGH_AFTER_MS) listenRough(true)
                 val roughAge = lastRoughMs.takeIf { it > 0 }?.let { now - it }
                 val outage = when {
+                    // Not a drive yet: nothing to say of its GPS.
+                    hidden -> null
                     locationOff -> GpsOutage.OFF
-                    signal > 0 && GpsLoss.lost(now - signal, coasting, lastSignalKmh, roughAge) -> GpsOutage.LOST
+                    signal == 0L -> GpsOutage.NEVER.takeIf { GpsLoss.never(now - shownSinceMs) }
+                    GpsLoss.lost(now - signal, coasting, lastSignalKmh, roughAge) -> GpsOutage.LOST
                     else -> null
                 }
                 showOutage(outage)
                 // A loss that lasts is also heard: a phone in a pocket shows nothing ([GpsLossVoice]).
-                gpsVoice.step(lost = outage == GpsOutage.LOST, off = outage == GpsOutage.OFF, nowMs = now)?.let(::sayOutage)
+                gpsVoice.step(lost = outage == GpsOutage.LOST, off = outage == GpsOutage.OFF, nowMs = now, never = outage == GpsOutage.NEVER)
+                    ?.let(::sayOutage)
                 if (parking?.onSilence(now) == true) endByItself()
             }
         }
     }
 
-    /** "GPS perdu" or "Localisation désactivée" on screen and in the notification, or back to normal; any thread. */
+    /** "GPS perdu", "GPS introuvable" or "Localisation désactivée" on screen and in the notification, or back to normal; any thread. */
     private fun showOutage(outage: GpsOutage?) {
         if (destroyed || DriveState.gpsOutage.value == outage) return
         DriveState.gpsOutage(outage)

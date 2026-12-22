@@ -29,7 +29,11 @@ give way, 2 traffic lights, 3 roundabout entry, 4 priority to the right, 5 junct
 mapped (see junction_kind). Controls are the stop, give-way and traffic-signal nodes of that road
 within CONTROL_M before the junction, or on the junction itself.
 
-Where such a road carries a town sign on one of its nodes (traffic_sign=city_limit, FR:EB10,
+Each tile's "tunnels" list gives the ids of its segments under a tunnel, a gallery or a cover
+(is_tunnel), where the phone loses the GPS: the app then follows the road to the end of the tunnel
+instead of giving up after a minute.
+
+Where a road without a limit carries a town sign on one of its nodes (traffic_sign=city_limit, FR:EB10,
 FR:EB20), a change between built-up and not found within SIGN_SNAP_M of it is moved onto the
 sign: the 50 then starts and ends where the real sign stands, not on the ~110 m grid.
 
@@ -41,7 +45,10 @@ driving), the segments that run on the cars' measurement points are written to e
 "patrols" list as [segment id, slots]: bit b (0 to 7) of slots for the 3-hour block b of the day,
 bit 8 + d for the week day d (Monday first), Paris time.
 
-Usage: build_roads.py <extract.osm.pbf> <out_dir> [--check] [--patrols <patrols.json.gz>]
+With "--manifest manifest.json", also writes the list of the tiles the apps read (write_manifest),
+with what the tiles hold in all: check_data.py compares it with the published one.
+
+Usage: build_roads.py <extract.osm.pbf> <out_dir> [--check] [--patrols <patrols.json.gz>] [--manifest <manifest.json>]
 """
 import gzip
 import json
@@ -49,12 +56,17 @@ import math
 import os
 import re
 import sys
-from collections import deque
+from collections import Counter, deque
+from datetime import datetime, timezone
 
 import osmium
 import osmium.index
 
 TILE_PER_DEG = 2
+# Content version of the tiles. The apps from before the tunnels list drop their cached tiles once
+# when it rises; the later ones only look at the sizes.
+# 2 = limits from built-up areas (src 3), 3 = junctions for the driving-test practice.
+SCHEMA = 3
 CLASSES = [
     "motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential",
     "living_street", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link",
@@ -316,6 +328,11 @@ def limits(tags, highway):
     return fwd, bwd, src
 
 
+def is_tunnel(tags):
+    """The sky is hidden for the whole way. A passage under a building is too short to matter."""
+    return tags.get("tunnel", "no") not in ("no", "building_passage", "culvert") or tags.get("covered") == "yes"
+
+
 def left_out(tags):
     """A drivable way written to no tile."""
     return tags.get("area") == "yes" or tags.get("access") in ("no", "private")
@@ -514,7 +531,9 @@ class TileWriter:
         self.hazards = {}
         self.patrols = {}
         self.junctions = {}
-        self.count = 0
+        self.tunnels = {}
+        self.counts = Counter()
+        self.kmh = 0  # sum of the known limits, for their average
 
     def write(self, segment, coords):
         lats = coords[0::2]
@@ -537,33 +556,58 @@ class TileWriter:
                 f.write(",\n")
             f.first = False
             f.write(line)
-        self.count += 1
+        self.counts["segments"] += 1
+        limit = segment[4] or segment[5]
+        if limit and segment[6] in (SRC_EXPLICIT, SRC_IMPLICIT):
+            self.counts["limited"] += 1
+            self.kmh += limit
         return keys
 
     def hazard(self, row):
         """A hazard of the segment just written, in every tile that segment went to."""
+        self.counts["hazards"] += 1
         for key in self.last_keys:
             self.hazards.setdefault(key, []).append(row)
 
     def patrol(self, row):
         """The radar cars' slots of the segment just written, in every tile that segment went to."""
+        self.counts["patrols"] += 1
         for key in self.last_keys:
             self.patrols.setdefault(key, []).append(row)
 
+    def tunnel(self, seg_id):
+        """The segment just written runs in a tunnel, in every tile it went to."""
+        self.counts["tunnels"] += 1
+        for key in self.last_keys:
+            self.tunnels.setdefault(key, []).append(seg_id)
+
     def junction(self, keys, row):
         """A junction row of a segment written earlier, in the tiles [keys] that segment went to."""
+        self.counts["junctions"] += 1
         for key in keys:
             self.junctions.setdefault(key, []).append(row)
 
     def close(self):
         for key, f in self.files.items():
             f.write("\n]")
-            for name, lists in (("hazards", self.hazards), ("patrols", self.patrols), ("junctions", self.junctions)):
+            for name, lists in (("hazards", self.hazards), ("patrols", self.patrols), ("junctions", self.junctions),
+                                ("tunnels", self.tunnels)):
                 rows = lists.get(key)
                 if rows:
                     f.write(f',"{name}":[\n' + ",\n".join(json.dumps(r, separators=(",", ":")) for r in rows) + "\n]")
             f.write("}\n")
             f.close()
+
+    def write_manifest(self, path):
+        """The tiles and their sizes (how the apps see that one was rebuilt), once closed."""
+        names = sorted(f"roads_{i}_{j}.json.gz" for i, j in self.files)
+        manifest = {
+            "v": 1, "schema": SCHEMA, "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "tiles": {name: os.path.getsize(os.path.join(self.out_dir, name)) for name in names},
+            "counts": dict(self.counts), "mean_kmh": round(self.kmh / max(self.counts["limited"], 1), 1),
+        }
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(manifest, f, separators=(",", ":"))
 
 
 class SegmentBuilder(osmium.SimpleHandler):
@@ -577,7 +621,6 @@ class SegmentBuilder(osmium.SimpleHandler):
         self.junction_arms = {}
         self.junction_counts = [0] * len(JUNCTION_NAMES)
         self.patrols = patrols  # build_patrols.PatrolGrid, or None
-        self.patrol_segments = 0
         self.patrol_m = 0.0
         self.hazards = hazards or {}
         self.arms = arms or {}
@@ -590,6 +633,7 @@ class SegmentBuilder(osmium.SimpleHandler):
         self.writer = writer
         self.check = check
         self.area_segments = 0
+        self.tunnel_m = 0.0
 
     def hazard_rows(self, nodes, reversed_way):
         """Node index -> (kind, direction) of the hazards this way writes.
@@ -739,6 +783,9 @@ class SegmentBuilder(osmium.SimpleHandler):
             "rank": RANK[highway], "roundabout": int(tags.get("junction") in ("roundabout", "circular")),
             "priority": int(tags.get("priority_road") in PRIORITY_ROAD),
         }
+        tunnel = is_tunnel(tags)
+        if tunnel:
+            self.tunnel_m += along[-1]
         start = 0
         piece = 0
         for k in range(1, len(nodes)):
@@ -763,10 +810,11 @@ class SegmentBuilder(osmium.SimpleHandler):
                 for at, side in ((start, 1), (k, -1)):
                     if nodes[at][0] in self.junction:
                         self.add_arm(nodes, along, at, side, oneway, reversed_way, seg_id, keys, way_arm)
+                if tunnel:
+                    self.writer.tunnel(seg_id)
                 slots = self.patrols.mask_of(coords) if self.patrols else 0
                 if slots:
                     self.writer.patrol([seg_id, slots])
-                    self.patrol_segments += 1
                     self.patrol_m += sum(
                         metres(coords[i:i + 2], coords[i + 2:i + 4]) for i in range(0, len(coords) - 2, 2)
                     )
@@ -817,15 +865,18 @@ def main():
     if writer:
         builder.write_junctions()
         writer.close()
-        print(f"{writer.count} segments ({builder.area_segments} avec la limite par défaut du lieu), {len(writer.files)} tiles")
+        if "--manifest" in sys.argv[3:]:
+            writer.write_manifest(sys.argv[sys.argv.index("--manifest") + 1])
+        print(f"{writer.counts['segments']} segments ({builder.area_segments} avec la limite par défaut du lieu), {len(writer.files)} tiles")
         print("dangers sur les routes : " + ", ".join(f"{n} {name}" for n, name in zip(builder.hazard_counts, HAZARD_NAMES))
               + f" ({len(hazards.kinds)} nœuds balisés dans l'extrait)")
         print(f"panneaux d'agglomération : {len(hazards.town_signs)} dans l'extrait, {builder.snapped} routes calées dessus")
         print("carrefours (entraînement au permis), par route d'arrivée : "
               + ", ".join(f"{n} {name}" for n, name in zip(builder.junction_counts, JUNCTION_NAMES))
               + f" ({len(hazards.controls)} stops, cédez-le-passage et feux dans l'extrait)")
+        print(f"tunnels et galeries : {writer.counts['tunnels']} segments, {builder.tunnel_m / 1000:.0f} km")
         if patrols:
-            print(f"routes des voitures radar : {builder.patrol_segments} segments, {builder.patrol_m / 1000:.0f} km")
+            print(f"routes des voitures radar : {writer.counts['patrols']} segments, {builder.patrol_m / 1000:.0f} km")
     check.report()
 
 

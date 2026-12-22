@@ -19,6 +19,8 @@ final class TripRecorder {
     init() {
         let dir = Self.directory
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // The trips stay in the phone: not even in the iCloud backup.
+        dir.leaveOutOfBackup()
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd_HH-mm-ss"

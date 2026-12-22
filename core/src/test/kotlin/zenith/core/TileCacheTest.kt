@@ -74,4 +74,13 @@ class TileCacheTest {
         assertTrue(TileCache.touch(now + day, now))
         assertTrue(TileCache.touch(946_684_800_000L, now))
     }
+
+    @Test
+    fun `a tile rebuilt since is fetched again, the same one never`() {
+        assertTrue(TileCache.outdated(1_000, published = 1_001, ageMs = 0))
+        assertFalse(TileCache.outdated(1_000, published = 1_000, ageMs = 200 * day))
+        // No manifest: only its age says.
+        assertFalse(TileCache.outdated(1_000, published = null, ageMs = 29 * day))
+        assertTrue(TileCache.outdated(1_000, published = null, ageMs = 31 * day))
+    }
 }

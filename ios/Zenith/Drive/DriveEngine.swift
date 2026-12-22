@@ -25,6 +25,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private var origin = DriveOrigin.hand
     /** The simulated drive (core DemoDrive): the hidden demo, or the practice's. */
     private var demo = false
+    /** A drive on the road, not a simulated one. */
+    var realDrive: Bool { running && !demo }
     /** The driving-test practice: no sound at all from Zenith, light vibrations instead (Buzzer). */
     private var practice: Bool { origin == .practice }
     private var manager: CLLocationManager?
@@ -54,6 +56,10 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private var confirm: DriveConfirm?
     /** When the receiver last gave a fix; nil before the first one. */
     private var lastSignal: Date?
+    /** When Wi-Fi or the cell towers last gave a position: the phone is not lost, but no radar is announced on it. */
+    private var lastRough: Date?
+    /** When the drive began to show: a GPS that never comes is told from there (core GpsLoss.never). */
+    private var shownSince = Date()
     /** The speed shown at the last fix (-1 unknown): a stopped car waits longer before "GPS perdu" (core GpsLoss). */
     private var lastSignalKmh: Int32 = -1
     /** Location turned off, or Zenith's permission taken back, during the drive. */
@@ -95,16 +101,25 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private static let maxFixAge: TimeInterval = 10
     /** The "Zenith est en route" notification. */
     private static let startedNotice = "drive-start"
+    /**
+     * "Zenith s'est arrêté", put off every minute while the drive is alive: iOS shows it by itself
+     * once nobody does any more (Zenith killed, crashed). A touch takes the drive up again.
+     */
+    static let cutNotice = "drive-cut"
+    private static let cutNoticeAfter: TimeInterval = 180
     /** A drive under way, kept while it runs (Android's drive_origin): iOS may kill the app mid-drive. */
     private static let originKey = "drive_origin"
     private static let aliveKey = "drive_alive"
-    /** A drive marked alive this recently, then killed, is the one an automatic start picks up again. */
+    /** A drive marked alive this recently, then killed, is the one picked up again. */
     private static let resumeWithin: TimeInterval = 15 * 60
 
     // MARK: - Start / stop
 
-    /** [simulated]: the practice on the simulated drive (Réglages, « Essayer sur un trajet simulé »). */
-    func start(origin asked: DriveOrigin = .hand, simulated practiceDemo: Bool = false) {
+    /**
+     * [simulated]: the practice on the simulated drive (Réglages, « Essayer sur un trajet simulé »).
+     * [resuming]: [asked] is the drive iOS cut a moment ago ([resumeCut]).
+     */
+    func start(origin asked: DriveOrigin = .hand, simulated practiceDemo: Bool = false, resuming: Bool = false) {
         guard !running else {
             // "Démarrer", or the car connecting, while a drive started by itself waits for the road: it shows now.
             if hidden && (asked == .hand || asked == .car) { reveal(by: asked) }
@@ -120,7 +135,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         // Started by hand (the practice too): a pause of the automatic start (stop by hand earlier) is over.
         if asked == .hand || (asked == .practice && !simulated) { settings.autoPauseSince = 0 }
         // iOS killed the app during a drive, which starts again by itself: the same drive goes on.
-        let resumed = Self.resumable(asked)
+        let resumed = resuming ? asked : (asked == .motion || asked == .car ? Self.cutDrive : nil)
         dangerTimer?.invalidate()
         running = true
         self.origin = resumed ?? asked
@@ -130,6 +145,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         confirm = nil
         ending = false
         lastSignal = nil
+        lastRough = nil
+        shownSince = Date()
         lastSignalKmh = -1
         locationOff = false
         Bridge.shared.gpsVoiceReset()
@@ -158,6 +175,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         // The demo tile missing stops the drive at once: nothing more to set up.
         guard running, generation == gen else { return }
         if !demo && !hidden { markAlive(force: true) }
+        MotionStarter.shared.sync()
         // After the session is on the drive queue: the demo too follows the settings.
         applyProfile()
         // The beeps' own clock, ten times a second: their rhythm does not hang on the GPS rate. In
@@ -180,8 +198,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             guard let self, self.generation == gen else { return }
             self.present()
         }
-        // Started by itself (car, riding), Zenith in the background: a notification says so and opens it.
-        if (origin == .car || origin == .motion) && UIApplication.shared.applicationState != .active { notifyStarted() }
+        // Started by itself (car, riding, or picked up again), Zenith in the background: a notification says so and opens it.
+        if (origin == .car || origin == .motion || self.resumed) && !practice && UIApplication.shared.applicationState != .active { notifyStarted() }
     }
 
     /** Volume, music and Live Activity of a drive that shows; none of them in the practice. */
@@ -199,6 +217,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private func reveal(by: DriveOrigin? = nil) {
         guard running, hidden else { return }
         hidden = false
+        shownSince = Date()
         if let by { origin = by }
         if origin == .hand { settings.autoPauseSince = 0 }
         model.started(origin, demo: false)
@@ -231,19 +250,39 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     }
 
     /**
-     * The origin of a drive iOS killed a moment ago (marked alive within [resumeWithin]), when an
-     * automatic start picks it up again; nil: a new drive. A start by hand or a demo is always new.
+     * What had started the drive iOS killed a moment ago (marked alive within [resumeWithin]); nil:
+     * none, or it ended properly. A start by hand or a demo is always a new drive.
      */
-    private static func resumable(_ origin: DriveOrigin) -> DriveOrigin? {
-        guard origin == .motion || origin == .car else { return nil }
-        let d = UserDefaults.standard
-        guard let raw = d.string(forKey: originKey), let was = DriveOrigin(rawValue: raw) else { return nil }
-        let alive = d.double(forKey: aliveKey)
-        guard alive > 0, Date().timeIntervalSince1970 - alive < resumeWithin else { return nil }
+    static var cutDrive: DriveOrigin? {
+        let alive = UserDefaults.standard.double(forKey: aliveKey)
+        guard let was = lastDrive, alive > 0, Date().timeIntervalSince1970 - alive < resumeWithin else { return nil }
         return was
     }
 
-    /** Main thread: the drive under way is written down, at most once a minute ([force]: now). */
+    /** What started the drive written down as under way, however long ago. */
+    private static var lastDrive: DriveOrigin? {
+        UserDefaults.standard.string(forKey: originKey).flatMap(DriveOrigin.init(rawValue:))
+    }
+
+    /**
+     * The drive iOS killed goes on, whatever the setting of the automatic start: the driver believes
+     * the alerts on. Asked when iOS wakes Zenith up on the road (MotionStarter) and when Zenith comes
+     * back in front. Not right after a crash, which could come again at once.
+     */
+    @discardableResult
+    func resumeCut() -> Bool {
+        guard !running, let was = Self.cutDrive, !CrashGuard.shared.crashedRecently else { return false }
+        start(origin: was, resuming: true)
+        return running
+    }
+
+    /** "Zenith s'est arrêté" was touched: the same drive goes on, or a new one of its kind when it is long gone. */
+    func resumeFromNotice() {
+        guard !running, let was = Self.lastDrive else { return }
+        if Self.cutDrive != nil { start(origin: was, resuming: true) } else { start(origin: was == .practice ? .practice : .hand) }
+    }
+
+    /** Main thread: the drive under way is written down, at most once a minute ([force]: now), and its end's notice put off. */
     private func markAlive(force: Bool = false) {
         let now = Date()
         guard force || now.timeIntervalSince(aliveMarkedAt) >= 60 else { return }
@@ -251,6 +290,16 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         let d = UserDefaults.standard
         d.set(origin.rawValue, forKey: Self.originKey)
         d.set(now.timeIntervalSince1970, forKey: Self.aliveKey)
+        let content = UNMutableNotificationContent()
+        content.title = practice ? "L'entraînement s'est arrêté" : "Zenith s'est arrêté, plus d'alertes"
+        content.body = practice ? "Zenith ne vibre plus. Touche pour le reprendre." : "Touche pour reprendre la conduite."
+        content.sound = .default
+        content.interruptionLevel = .timeSensitive
+        let later = UNTimeIntervalNotificationTrigger(timeInterval: Self.cutNoticeAfter, repeats: false)
+        let notices = UNUserNotificationCenter.current()
+        // A drive is on (again): what a former one left on the lock screen is no longer true.
+        if force { notices.removeDeliveredNotifications(withIdentifiers: [Self.cutNotice]) }
+        notices.add(UNNotificationRequest(identifier: Self.cutNotice, content: content, trigger: later))
     }
 
     /**
@@ -276,8 +325,9 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         aliveMarkedAt = .distantPast
         // "Zenith est en route" would still say the alerts are on.
         let notices = UNUserNotificationCenter.current()
-        notices.removeDeliveredNotifications(withIdentifiers: [Self.startedNotice])
-        notices.removePendingNotificationRequests(withIdentifiers: [Self.startedNotice])
+        notices.removeDeliveredNotifications(withIdentifiers: [Self.startedNotice, Self.cutNotice])
+        notices.removePendingNotificationRequests(withIdentifiers: [Self.startedNotice, Self.cutNotice])
+        MotionStarter.shared.sync()
         UIDevice.current.isBatteryMonitoringEnabled = false
         manager?.stopUpdatingLocation()
         manager?.delegate = nil
@@ -512,15 +562,21 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             if let confirm, Bridge.shared.confirmExpired(c: confirm, nowMs: Self.nowMs()) { endByItself(falseStart: true) }
             return
         }
+        // Alive, even without a fix (a long tunnel).
+        markAlive()
+        let roughMs = lastRough.map { Int64(Date().timeIntervalSince($0) * 1000) } ?? -1
         if locationOff {
             setOutage(.off)
-        } else if let last = lastSignal, Bridge.shared.gpsLost(silenceMs: Int64(Date().timeIntervalSince(last) * 1000), coasting: coasting, lastSpeedKmh: lastSignalKmh) {
-            setOutage(.lost)
+        } else if let last = lastSignal {
+            let silenceMs = Int64(Date().timeIntervalSince(last) * 1000)
+            setOutage(Bridge.shared.gpsLost(silenceMs: silenceMs, coasting: coasting, lastSpeedKmh: lastSignalKmh, roughAgeMs: roughMs) ? .lost : nil)
         } else {
-            setOutage(nil)
+            setOutage(Bridge.shared.gpsNever(sinceStartMs: Int64(Date().timeIntervalSince(shownSince) * 1000)) ? .never : nil)
         }
         // A loss that lasts is also heard: a phone in a pocket shows nothing (core GpsLossVoice).
-        let say = Bridge.shared.gpsVoice(lost: model.gpsOutage == .lost, off: model.gpsOutage == .off, nowMs: Self.nowMs())
+        let say = Bridge.shared.gpsVoice(
+            lost: model.gpsOutage == .lost, off: model.gpsOutage == .off, never: model.gpsOutage == .never, nowMs: Self.nowMs()
+        )
         // The practice says nothing: its screen shows the loss.
         guard !say.isEmpty, settings.sayGps, !practice, let tones else { return }
         tones.play(.chime)
@@ -531,7 +587,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         guard outage != model.gpsOutage else { return }
         model.setGpsOutage(outage)
         if outage != nil { model.setLiveSpeed(nil) }
-        if settings.liveActivity, !practice, let s = model.snapshot { LiveActivityManager.shared.update(s) }
+        if settings.liveActivity, !practice { LiveActivityManager.shared.update(model.snapshot) }
     }
 
     /** Main thread, each fix. */
@@ -550,6 +606,16 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             courseDeg: loc.course
         )
         satellites(accuracy: loc.horizontalAccuracy)
+        // Wi-Fi or the cell towers, not the satellites: it says where the phone is, not which road it
+        // takes. Taken for a fix, a tunnel would be neither followed nor "GPS perdu" ever said.
+        if Bridge.shared.roughPosition(accuracyM: loc.horizontalAccuracy, speedKnown: loc.speed >= 0 && loc.speedAccuracy >= 0) {
+            lastRough = Date()
+            if lastSignal == nil {
+                data?.ensureTiles(lat: loc.coordinate.latitude, lon: loc.coordinate.longitude)
+                model.setLastKnown(GeoPoint(lat: loc.coordinate.latitude, lon: loc.coordinate.longitude))
+            }
+            return
+        }
         // The signal is back: no more "GPS perdu".
         lastSignal = Date()
         locationOff = false
@@ -562,7 +628,6 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             }
         } else {
             setOutage(nil)
-            markAlive()
         }
         // The big number first, from this very fix: no wait for the road horizon on the drive queue.
         let shown = Bridge.shared.liveSpeed(stabilizer: liveSpeed, fix: fix, filteredMps: Double(model.snapshot?.speedKmh ?? 0) / 3.6)

@@ -37,6 +37,9 @@ enum class GpsOutage(val label: String) {
     /** No fix for a while, and no tunnel estimate either. */
     LOST("GPS perdu"),
 
+    /** Not one fix since the drive started. */
+    NEVER("GPS introuvable"),
+
     /** The location was turned off on the phone. */
     OFF("Localisation désactivée"),
 }

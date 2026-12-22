@@ -15,7 +15,11 @@ import CoreMotion
  * been seen out of the vehicle (settings.motionQuietSince), or a stop while still driving would
  * start again at once. iOS hands no activity to a suspended app, so each wake reads what happened meanwhile from
  * the coprocessor's history: that is also where the end of a trip is seen (walking), which lifts
- * the pause left by "Arrêter". Main thread.
+ * the pause left by "Arrêter".
+ *
+ * The significant changes are also watched during any real drive, whatever the setting: if iOS kills
+ * Zenith then, the next one (about 500 m further, a few minutes at most) opens it again in the
+ * background, and the drive goes on ([DriveEngine.resumeCut]). Main thread.
  */
 final class MotionStarter: NSObject, CLLocationManagerDelegate {
     static let shared = MotionStarter()
@@ -23,6 +27,8 @@ final class MotionStarter: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     private let activity = CMMotionActivityManager()
     private var watching = false
+    /** The significant changes are on, for the automatic start or for the drive under way. */
+    private var following = false
 
     override init() {
         super.init()
@@ -31,20 +37,24 @@ final class MotionStarter: NSObject, CLLocationManagerDelegate {
 
     /** Follows the setting and the permissions; called at launch, on a background wake and when they change. */
     func sync() {
-        let want = SettingsStore.shared.motionWanted
-            && manager.authorizationStatus == .authorizedAlways
+        let always = manager.authorizationStatus == .authorizedAlways
+        let want = SettingsStore.shared.motionWanted && always
             && CMMotionActivityManager.isActivityAvailable()
             && CMMotionActivityManager.authorizationStatus() != .denied
             && CMMotionActivityManager.authorizationStatus() != .restricted
+        // A drive under way, or one iOS cut and that this very launch may take up again.
+        let follow = want || (always && (DriveEngine.shared.realDrive || DriveEngine.cutDrive != nil))
+        if follow != following {
+            following = follow
+            if follow { manager.startMonitoringSignificantLocationChanges() } else { manager.stopMonitoringSignificantLocationChanges() }
+        }
         if want && !watching {
             watching = true
-            manager.startMonitoringSignificantLocationChanges()
             activity.startActivityUpdates(to: .main) { [weak self] a in
                 if let a { self?.onActivity(a) }
             }
         } else if !want && watching {
             watching = false
-            manager.stopMonitoringSignificantLocationChanges()
             activity.stopActivityUpdates()
         }
     }
@@ -74,8 +84,13 @@ final class MotionStarter: NSObject, CLLocationManagerDelegate {
 
     /** Woken by a significant change: what happened since the last drive, and is the phone riding now? */
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        if DriveEngine.shared.running || DriveEngine.shared.resumeCut() { return }
         let settings = SettingsStore.shared
-        guard settings.motionWanted, !DriveEngine.shared.running else { return }
+        guard settings.motionWanted else {
+            // Nothing left to pick up: no need of the changes any more.
+            sync()
+            return
+        }
         let now = Date()
         // Back to the last "Arrêter" or false start (the coprocessor keeps a week), the last 3 minutes at least.
         let marks = [settings.motionQuietSince, settings.autoPauseSince].filter { $0 > 0 }.map { Date(timeIntervalSince1970: Double($0) / 1000) }

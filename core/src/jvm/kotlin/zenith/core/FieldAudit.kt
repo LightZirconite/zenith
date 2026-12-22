@@ -11,8 +11,9 @@ import kotlin.random.Random
  * Bench on real data: random drives on the real road tiles with the real radars.json, through the
  * full pipeline with GPS noise, compared with the truth of the route actually driven.
  * `./gradlew :core:audit --args="radars.json dossier_des_tuiles [trajets] [graine]"`.
- * - missed: a radar standing on the route (snapped to a driven direction) never announced before
- *   the car reached it, although the route ran at least [LEAD_M] before it;
+ * - missed: a radar standing on the route (snapped to a driven direction) not announced before the
+ *   car reached it, although the route ran at least [LEAD_M] before it; a route that turns round
+ *   and drives by it again counts as many times;
  * - off route: a radar announced that the route never drives past (side branches within 500 m by
  *   road included: they are listed apart, as alerts kept on purpose when the road is in doubt);
  * - wrong next: share of the time the "next radar" shown is not on the route ahead;
@@ -22,6 +23,9 @@ import kotlin.random.Random
 object FieldAudit {
     private const val LEAD_M = 600.0
     private const val ROUTE_M = 6_000.0
+
+    /** A radar on two pieces of the same road: driven by once. */
+    private const val SAME_PASS_M = 150.0
 
     data class Step(val segment: RoadSegment, val forward: Boolean)
 
@@ -58,22 +62,24 @@ object FieldAudit {
             val route = route(network, starts.random(rnd), rnd)
             val line = Polyline(geometry(route).takeIf { it.size >= 2 } ?: return@repeat)
             if (line.lengthM < 2 * LEAD_M) return@repeat
-            // Truth: where each radar of the route stands along it (first time the route drives by it).
-            val startAt = HashMap<Pair<Long, Boolean>, Double>()
+            // Truth: where the route drives by each of its radars (again and again when it turns round).
+            val startAt = HashMap<Pair<Long, Boolean>, MutableList<Double>>()
             var acc = 0.0
             for (s in route) {
-                startAt.putIfAbsent(s.segment.id to s.forward, acc)
+                startAt.getOrPut(s.segment.id to s.forward) { mutableListOf() } += acc
                 acc += s.segment.lengthM
             }
             val near = sample(line).flatMap { index.near(it, 120.0) }.distinctBy { it.id }
             val alongRadar = near.mapNotNull { r ->
-                snapper.snap(r).mapNotNull { s -> startAt[s.segment.id to s.forward]?.plus(s.offsetM) }.minOrNull()?.let { r to it }
+                snapper.snap(r).flatMap { s -> startAt[s.segment.id to s.forward].orEmpty().map { it + s.offsetM } }.sorted()
+                    .fold(emptyList<Double>()) { kept, at -> if (kept.isNotEmpty() && at - kept.last() < SAME_PASS_M) kept else kept + at }
+                    .takeIf { it.isNotEmpty() }?.let { r to it }
             }.toMap()
             val along = alongRadar.mapKeys { it.key.id }
             val fixes = drive(line, route, rnd)
             val session = DrivingSession(network, radars.filter { !it.type.mobile })
             val snaps = DrivingSession.replay(fixes, session)
-            val firstSeen = HashMap<String, Double>()
+            val seen = HashMap<String, MutableList<Double>>()
             val travelled = fixes.associate { it.timeMs to (it.speedMps ?: 0.0) }
             var done = 0.0
             var lastT: Long? = null
@@ -83,17 +89,21 @@ object FieldAudit {
                 lastT = s.timeMs
                 for (e in s.events) {
                     when (e) {
-                        is AlertEvent.Approach -> if (e.radar.id in firstSeen) {
-                            afterPass += "trajet $k : ${e.radar.id} ${e.radar.type} annoncé deux fois"
-                        } else {
-                            val at = along[e.radar.id]
+                        is AlertEvent.Approach -> {
+                            val passes = along[e.radar.id].orEmpty()
+                            val before = seen[e.radar.id]?.last()
+                            if (before != null && passes.none { it > before && it < done + 30 }) {
+                                afterPass += "trajet $k : ${e.radar.id} ${e.radar.type} annoncé deux fois"
+                                continue
+                            }
+                            val at = passes.firstOrNull { it >= done - 30 } ?: passes.lastOrNull()
                             val near = passed.firstOrNull { (p, t) -> s.timeMs - t < 30_000 && Geo.distanceM(p.position, e.radar.position) < 400 }
                             if (at != null && at < done - 30) {
                                 afterPass += "trajet $k : ${e.radar.id} ${e.radar.type} annoncé ${(done - at).toInt()} m après lui"
                             } else if (near != null && at == null) {
                                 afterPass += "trajet $k : ${e.radar.id} ${e.radar.type} annoncé à ${e.distanceM.toInt()} m juste après ${near.first.id} ${near.first.type}"
                             }
-                            firstSeen[e.radar.id] = done
+                            seen.getOrPut(e.radar.id) { mutableListOf() } += done
                             announced++
                             if (e.radar.id !in along && !e.radar.id.endsWith(">start") && done + e.distanceM < line.lengthM - 50) {
                                 val far = e.distanceM > 500
@@ -111,20 +121,24 @@ object FieldAudit {
                     // Beyond the end of the simulated route the truth is unknown.
                     if (u.radar.id.endsWith(">start") || done + u.distanceM > line.lengthM - 100) return@let
                     snapshots++
-                    val at = along[u.radar.id]
+                    val passes = along[u.radar.id].orEmpty()
+                    val at = passes.firstOrNull { it >= done - 50 } ?: passes.lastOrNull()
                     if (at == null || at < done - 50) {
                         wrongNext++
                         if (wrongNext % 200 == 1) wrongExamples += "trajet $k : ${u.radar.id} à ${u.distanceM.toInt()} m, parcouru ${done.toInt()} m, sur la route à ${at?.toInt()}"
                     }
                 }
             }
-            for ((r, at) in alongRadar) {
-                if (at < LEAD_M || at > line.lengthM - 50) continue
-                onRoute++
+            for ((r, passes) in alongRadar) {
                 val twins = alongRadar.keys.filter { it.type == r.type && Geo.distanceM(it.position, r.position) <= 150 }.map { it.id } + r.id
-                val seen = twins.mapNotNull { firstSeen[it] }.minOrNull()
-                if (seen == null || seen > at) missed += "trajet $k : ${r.id} ${r.type} à ${at.toInt()} m du départ" +
-                    (seen?.let { " (annoncé à ${it.toInt()} m)" } ?: "")
+                passes.forEachIndexed { i, at ->
+                    val from = passes.getOrNull(i - 1) ?: 0.0
+                    if (at - from < LEAD_M || at > line.lengthM - 50) return@forEachIndexed
+                    onRoute++
+                    val said = twins.flatMap { seen[it].orEmpty() }.filter { it >= from }.minOrNull()
+                    if (said == null || said > at) missed += "trajet $k : ${r.id} ${r.type} à ${at.toInt()} m du départ" +
+                        (if (i > 0) ", au retour" else "") + (said?.let { " (annoncé à ${it.toInt()} m)" } ?: "")
+                }
             }
         }
         return Report(drives, onRoute, announced, missed, offRoute, branch, snapshots, wrongNext, falseFlash, wrongExamples, afterPass)

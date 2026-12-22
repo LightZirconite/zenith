@@ -643,20 +643,23 @@ struct ShockRing: View, Animatable {
 /**
  * The words under the globe while the GPS searches: what is happening, and four lights coming on
  * one by one as satellites lock (four make a position). [locked]: the airlock, the position is
- * there. In the demo, [gps] is simulated.
+ * there. In the demo, [gps] is simulated. [outage]: the position does not come, and why.
  */
 struct FlightCaption: View {
     let gps: GpsInfo
     let demo: Bool
     var locked: Bool = false
     var roadsLoading: Bool = false
+    var outage: GpsOutage? = nil
 
     var body: some View {
-        let ready = locked || gps.used >= 4
+        let missing = outage != nil && !locked && !roadsLoading
+        let ready = locked || (gps.used >= 4 && !missing)
         // Position found, the roads around it still coming: the tunnel waits for them.
         let waiting = roadsLoading && !locked
         let status: String = {
             if waiting { return "Chargement des routes…" }
+            if missing, let outage { return outage.label }
             if ready { return "Position verrouillée" }
             if gps.used > 0 { return "Triangulation · \(gps.used) sur 4" }
             if gps.visible > 0 { return "Contact des satellites…" }
@@ -681,7 +684,8 @@ struct FlightCaption: View {
                 }
             }
             .padding(.top, 14)
-            Text(verbatim: demo ? "Trajet simulé · démo" : "\(gps.visible) satellites en vue")
+            Text(verbatim: demo ? "Trajet simulé · démo"
+                : missing ? "Pas d'alerte tant que la position manque" : "\(gps.visible) satellites en vue")
                 .font(.system(size: 14))
                 .foregroundStyle(Color.white.opacity(0.55))
                 .shadow(color: .black, radius: 6)

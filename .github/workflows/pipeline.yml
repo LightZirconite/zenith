@@ -1,0 +1,25 @@
+name: pipeline
+
+# Tests of the data pipeline and of its upload script, on every branch: data.yml and radars.yml only
+# run on main, where a mistake would already be on its way to the phones.
+on:
+  push:
+    paths: [pipeline/**, scripts/release_*.sh, .github/workflows/pipeline.yml]
+  pull_request:
+    paths: [pipeline/**, scripts/release_*.sh, .github/workflows/pipeline.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -q -r pipeline/requirements.txt
+      - run: python -m unittest discover -b -s pipeline/tests

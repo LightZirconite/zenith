@@ -17,6 +17,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import zenith.core.UpdateStep
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -67,6 +69,10 @@ object Updater {
     @Volatile
     private var installingSinceMs = 0L
 
+    /** The last build the phone or the driver refused, and when: its file stays, it is not offered again at once ([UpdateStep]). */
+    @Volatile
+    private var refused: Pair<Long, Long>? = null
+
     private fun dir(context: Context) = File(context.cacheDir, "update")
 
     /** Checks GitHub at most once a minute: at each return to the app, and every 2 minutes while it is open. */
@@ -90,20 +96,28 @@ object Updater {
         runCatching {
             val release = Json.parseToJsonElement(get(LATEST)).jsonObject
             val tag = release.getValue("tag_name").jsonPrimitive.content // v0.1.N
-            val build = tag.substringAfterLast('.').toIntOrNull() ?: return@runCatching
+            val build = tag.substringAfterLast('.').toLongOrNull() ?: return@runCatching
             val installed = PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0))
-            cleanup(context)
-            if (build <= installed) {
-                _state.value = UpdateState.UpToDate(context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty())
-                return@runCatching
-            }
-            val url = release.getValue("assets").jsonArray.map { it.jsonObject }
-                .firstOrNull { it["name"]?.jsonPrimitive?.content == "zenith.apk" }
-                ?.getValue("browser_download_url")?.jsonPrimitive?.content ?: return@runCatching
             val version = tag.removePrefix("v")
             val file = File(dir(context).apply { mkdirs() }, "zenith-$build.apk")
-            download(url, file) { _state.value = UpdateState.Downloading(version, it) }
-            _state.value = UpdateState.Ready(version, file)
+            // The APKs of other builds go; this one, whole, is not downloaded twice.
+            cleanup(context, keep = file.takeIf { build > installed })
+            val apk = release.getValue("assets").jsonArray.map { it.jsonObject }.firstOrNull { it["name"]?.jsonPrimitive?.content == "zenith.apk" }
+            val kept = file.length() > 0 && file.length() == apk?.get("size")?.jsonPrimitive?.longOrNull
+            // An install screen left without an answer is a refusal too.
+            if (stuck) refuse(build)
+            val (refusedBuild, refusedAt) = refused ?: (null to 0L)
+            when (UpdateStep.of(build, installed, refusedBuild, System.currentTimeMillis() - refusedAt, kept, force)) {
+                UpdateStep.UP_TO_DATE ->
+                    _state.value = UpdateState.UpToDate(context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty())
+                UpdateStep.REFUSED -> _state.value = UpdateState.Failed("Version $version pas encore installée : touche « Rechercher maintenant »")
+                UpdateStep.INSTALL -> _state.value = UpdateState.Ready(version, file)
+                UpdateStep.DOWNLOAD -> {
+                    val url = apk?.getValue("browser_download_url")?.jsonPrimitive?.content ?: return@runCatching
+                    download(url, file) { _state.value = UpdateState.Downloading(version, it) }
+                    _state.value = UpdateState.Ready(version, file)
+                }
+            }
         }.onFailure {
             Log.w("Zenith", "update check", it)
             _state.value = UpdateState.Failed("Mise à jour impossible : ${it.message}")
@@ -158,6 +172,7 @@ object Updater {
             Log.w("Zenith", "update install", it)
             // A session left open would keep its copy of the APK until the next reboot.
             if (sessionId >= 0) runCatching { installer.abandonSession(sessionId) }
+            refuse(ready.version.build())
             _state.value = UpdateState.Failed("Installation impossible : ${it.message}")
         }
     }
@@ -179,7 +194,7 @@ object Updater {
         val version = (_state.value as? UpdateState.Installing)?.version
         val file = dir(context).listFiles()?.filter { it.name.endsWith(".apk") }?.maxByOrNull { it.lastModified() }
         if (version == null || file == null) {
-            finished(context, message)
+            failed(message)
             return
         }
         Log.w("Zenith", "update blocked: $message")
@@ -192,21 +207,35 @@ object Updater {
         _state.value = if (blocked.file.exists()) UpdateState.Ready(blocked.version, blocked.file) else UpdateState.Idle
     }
 
-    /** "Plus tard": the window goes; the next check downloads it again. */
-    fun dismissBlocked(context: Context) {
-        if (_state.value !is UpdateState.Blocked) return
+    /** "Plus tard": the window goes; the APK waits on the phone for the next time it is offered. */
+    fun dismissBlocked() {
+        val blocked = _state.value as? UpdateState.Blocked ?: return
+        refuse(blocked.version.build())
+        _state.value = UpdateState.Idle
+    }
+
+    internal fun installed(context: Context) {
         cleanup(context)
         _state.value = UpdateState.Idle
     }
 
-    internal fun finished(context: Context, message: String?) {
-        cleanup(context)
-        _state.value = if (message == null) UpdateState.Idle else UpdateState.Failed(message)
+    /** The install did not go through. [damaged]: Android could not read the APK, it is fetched again. */
+    internal fun failed(message: String, damaged: Context? = null) {
+        refuse((_state.value as? UpdateState.Installing)?.version?.build())
+        damaged?.let { cleanup(it) }
+        _state.value = UpdateState.Failed(message)
     }
 
-    /** Deletes downloaded APKs (old ones, or after an install). */
-    private fun cleanup(context: Context) {
-        dir(context).listFiles()?.forEach { it.delete() }
+    private fun refuse(build: Long?) {
+        if (build != null) refused = build to System.currentTimeMillis()
+    }
+
+    /** "0.1.N" → N. */
+    private fun String.build(): Long? = substringAfterLast('.').toLongOrNull()
+
+    /** Deletes the downloaded APKs, but [keep]. */
+    private fun cleanup(context: Context, keep: File? = null) {
+        dir(context).listFiles()?.forEach { if (it != keep) it.delete() }
     }
 
     private fun get(url: String): String {
@@ -268,7 +297,7 @@ class UpdateReceiver : BroadcastReceiver() {
                 } ?: return
                 Updater.needsConfirmation(confirm)
             }
-            PackageInstaller.STATUS_SUCCESS -> Updater.finished(context, null)
+            PackageInstaller.STATUS_SUCCESS -> Updater.installed(context)
             else -> {
                 val message = "Installation refusée ($status) : ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()}"
                 // Samsung's Auto Blocker refuses apps from outside the stores and answers "blocked",
@@ -278,8 +307,9 @@ class UpdateReceiver : BroadcastReceiver() {
                     status == PackageInstaller.STATUS_FAILURE_BLOCKED -> Updater.blocked(context, message)
                     samsung && (status == PackageInstaller.STATUS_FAILURE || status == PackageInstaller.STATUS_FAILURE_ABORTED) ->
                         Updater.blocked(context, message)
-                    status == PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.finished(context, "Mise à jour annulée, nouvel essai plus tard")
-                    else -> Updater.finished(context, message)
+                    status == PackageInstaller.STATUS_FAILURE_ABORTED ->
+                        Updater.failed("Mise à jour annulée : touche « Rechercher maintenant » pour l'installer")
+                    else -> Updater.failed(message, damaged = context.takeIf { status == PackageInstaller.STATUS_FAILURE_INVALID })
                 }
             }
         }

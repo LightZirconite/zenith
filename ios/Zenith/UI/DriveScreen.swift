@@ -297,7 +297,7 @@ struct DriveScreen: View {
             // The flight's words, under the globe at the tunnel's heart; "Position verrouillée" a
             // beat, then they rush past the viewer as the jump begins.
             if phase == .search || (phase == .arrive && !f.diving && !f.landed) {
-                FlightCaption(gps: sky, demo: model.demo, locked: phase == .arrive, roadsLoading: fixGood && !roadsOk)
+                FlightCaption(gps: sky, demo: model.demo, locked: phase == .arrive, roadsLoading: fixGood && !roadsOk, outage: model.gpsOutage)
                     .padding(.top, size.height * HEART_Y + min(size.width, size.height) * GLOBE_SHARE * 1.75 + 16)
                     .frame(width: size.width, height: size.height, alignment: .top)
                     .allowsHitTesting(false)

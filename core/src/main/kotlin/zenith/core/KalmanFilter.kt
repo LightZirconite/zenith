@@ -75,6 +75,11 @@ class KalmanFilter(
         return state()
     }
 
+    /** Forgets where the car was thought to be: the next fix is taken as it is. */
+    fun restart() {
+        frame = null
+    }
+
     private fun reset(fix: GpsFix) {
         frame = LocalFrame(fix.position)
         val v = if (fix.speedMps != null && fix.bearingDeg != null) Vec2.fromHeading(fix.bearingDeg) * fix.speedMps else Vec2(0.0, 0.0)

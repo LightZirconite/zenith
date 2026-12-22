@@ -59,6 +59,8 @@ Zenith ne vient pas de l'App Store : il s'installe avec [SideStore](https://side
 | Démarrage à l'allumage (autoradio Android) | oui, sur un appareil sans téléphone | sans objet (iOS ne lance aucune app au démarrage) |
 | Samsung (blocage des mises à jour, mise en veille) | fenêtre et réglage qui y mènent | sans objet |
 | Batterie à l'écran pendant la conduite | pourcentage et petite pile | petite pile seule (iOS ne donne le niveau qu'à 5 % près) |
+| Zenith coupé en pleine conduite par le téléphone | reprend tout seul, sinon une notification te le dit | une notification te le dit au bout de 3 minutes ; reprend tout seul en roulant, ou quand tu la touches |
+| Changement de téléphone | rien n'est copié (trajets, réglages, compte Spotify) | tes trajets ne sont pas copiés (hors d'iCloud) |
 | Verre liquide des boutons et des cartes | imité (Android ne sait pas flouter ce qui est derrière) | le verre d'iOS lui-même, interrupteurs d'iOS 27 |
 | Entraînement au permis : appels et notifications | coupés (« Ne pas déranger ») si tu le permets, sinon en vibreur | iOS ne laisse pas Zenith les couper : active le mode silencieux et « Ne pas déranger » avant de partir |
 | Entraînement au permis : vibrations en poche | écran éteint, à la force choisie | laisse Zenith ouvert : son écran s'éteint seul dans la poche et la force choisie s'applique ; écran verrouillé, l'iPhone vibre avec sa propre vibration, plus marquée |
@@ -70,7 +72,7 @@ Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tourn
 - **Les radars d'abord** : Zenith rassemble chaque jour toutes les sources gratuites (liste officielle, carte de la Sécurité routière, OpenStreetMap en France et chez les voisins, Lufop, mesures publiées des voitures radar), les fusionne et retire les doublons. Pas besoin d'attendre qu'un autre conducteur signale un radar.
 - **Seulement ta route** : un radar sur une route parallèle ou une sortie que tu ne prends pas ne sonne pas. Garé ou à la maison, rien ne sonne.
 - **Des alertes faites pour ça** : voix courte, bips qui s'accélèrent si tu es trop vite, « Ralentis » quand il est temps de freiner, moyenne en direct sur les tronçons. Elle ne parle que quand c'est utile (vraiment trop vite, sur une limite sûre), et tu peux ne garder que les radars.
-- **Libre et sans rien en échange** : code ouvert, aucune publicité, aucun compte, ta position ne quitte jamais le téléphone.
+- **Libre et sans rien en échange** : code ouvert, aucune publicité, aucun compte, tes trajets restent dans ton téléphone. Zenith ne demande à Internet que la météo (avec une position arrondie à une dizaine de kilomètres) et les morceaux de carte et de routes de la région où tu roules.
 - **Une app soignée** : décollage dans les étoiles, verre, transitions et sons pensés pour la route.
 
 ## Fonctionnalités
@@ -98,7 +100,7 @@ Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tourn
 
 Au premier lancement, Zenith explique chaque autorisation et un seul bouton « Continuer » les ouvre une par une.
 
-- **Position précise** : mesurer ta vitesse et savoir quels radars sont sur ta route. Ta position ne quitte jamais le téléphone. Choisis « Pendant l'utilisation de l'appli ».
+- **Position précise** : mesurer ta vitesse et savoir quels radars sont sur ta route. Tes trajets restent dans le téléphone. Choisis « Pendant l'utilisation de l'appli ».
 - **Notifications** : Android exige une notification pour que Zenith reste actif en fond. Elle affiche ta vitesse et le prochain radar.
 - **Installer des applis inconnues** : pour les mises à jour automatiques, l'app ne vient pas du Play Store. Active l'interrupteur puis reviens.
 - **Batterie sans restriction** : pour qu'Android ne coupe pas les alertes pendant un long trajet. Accepte la fenêtre d'Android.
@@ -107,8 +109,8 @@ Au premier lancement, Zenith explique chaque autorisation et un seul bouton « C
 
 ## Autorisations (iPhone)
 
-- **Position, puis « Toujours »** : vitesse, route suivie, radars ; « Toujours » garde les alertes écran éteint et permet le démarrage en roulant. Ta position ne quitte jamais le téléphone.
-- **Notifications** : « Zenith est en route » quand la conduite démarre seule.
+- **Position, puis « Toujours »** : vitesse, route suivie, radars ; « Toujours » garde les alertes écran éteint et permet le démarrage en roulant. Tes trajets restent dans le téléphone.
+- **Notifications** : « Zenith est en route » quand la conduite démarre seule, « Zenith s'est arrêté » si iOS la coupe.
 - **Mouvements et forme** : reconnaître que tu montes en voiture.
 - **Apple Music** : afficher et piloter le titre en cours de l'app Musique.
 

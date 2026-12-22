@@ -34,7 +34,9 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 | Mises à jour | installées seules | proposées, une confirmation dans SideStore |
 | Samsung (blocage, veille) | fenêtre et réglage | sans objet |
 | Téléphone gardé éveillé (`WAKE_LOCK`) | oui | sans objet : la position en arrière-plan garde l'appli en marche |
-| Position du réseau quand le GPS se tait | écoutée à part | iOS mêle déjà Wi-Fi et antennes à ses positions |
+| Position du réseau quand le GPS se tait | écoutée à part | iOS mêle Wi-Fi et antennes à ses positions : Zenith les écarte (`GpsLoss.rough`) |
+| Conduite coupée par le système | le service est relancé seul, sinon une notification le dit | une notification le dit au bout de 3 min ; reprise toute seule au prochain mouvement (500 m) |
+| Sauvegarde | aucune, ni nuage ni nouveau téléphone | trajets et données hors d'iCloud ; les réglages n'en sont pas exclus |
 | Nombre de satellites | donné par Android | absent : compté par paliers de précision |
 | Volume monté en conduite | API du volume | glissière d'un `MPVolumeView` hors écran |
 | Batterie à l'écran | pourcentage et pile | pile seule |
@@ -92,12 +94,13 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 
 - **Position** : `kCLLocationAccuracyBestForNavigation`, en arrière-plan avec « Toujours ». Une position mémorisée par iOS de plus de 10 s n'est pas un point de la conduite (sinon « Position verrouillée » trop tôt).
 - **Satellites** : iOS ne donne pas leur nombre ; le décollage en compte un par palier de précision atteint (150, 65, 25, 10 m) (`DriveEngine.satellites`).
-- **GPS perdu** : mêmes délais que le cœur ; pas d'écoute à part de la position réseau. La voix passe par `DriveEngine.watchSignal` et `Bridge.gpsVoice`.
+- **GPS perdu** : mêmes délais que le cœur. Une position venue du Wi-Fi ou des antennes (`Bridge.roughPosition`) n'est jamais donnée au moteur ni prise pour un signal : elle charge les routes au départ et dit « pas perdu » à l'arrêt, rien d'autre. La voix passe par `DriveEngine.watchSignal` et `Bridge.gpsVoice`.
 - **Boussole du point bleu** : `startUpdatingHeading`, `trueHeading`, seulement pendant que le point est affiché sur un écran visible, jamais dans la petite fenêtre.
 - **Carte fluide** : redessinée par un `CADisplayLink` (glissement entre deux points, règles dans `core/Glide`).
 - **Pluie** : 15 s au plus par relevé météo.
 - **GPX** : le fichier est créé au premier point (jamais de trajet vide).
-- **Conduite reprise quand iOS tue l'appli en route** : clés `drive_origin` et `drive_alive` ; reprise dans les 15 min avec la même origine, jamais traitée comme une conduite à confirmer.
+- **Conduite reprise quand iOS tue l'appli en route** : clés `drive_origin` et `drive_alive` ; reprise dans les 15 min avec la même origine, jamais traitée comme une conduite à confirmer (`DriveEngine.resumeCut`), même « Démarrage automatique » coupé. Elle a lieu au réveil par un changement de position (`MotionStarter` les suit pendant toute vraie conduite, avec « Toujours »), au retour dans Zenith, ou en touchant la notification. Pas dans les 2 min qui suivent un plantage.
+- **« Zenith s'est arrêté, plus d'alertes »** : notification programmée 3 min plus loin et repoussée chaque minute tant que la conduite vit ; iOS l'affiche donc seul quand plus personne ne la repousse. Retirée par « Arrêter ».
 - **Appli balayée pendant une conduite** : la conduite se termine proprement, l'Activité en direct quitte l'écran verrouillé.
 
 ### Démarrage en roulant (`MotionStarter`)
@@ -118,6 +121,8 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 
 - **Tuiles lues en flux** : `core-ios/GzipSource` (zlib) alimente la même lecture qu'Android (`core/Utf8Blocks`, testé). Avant, la tuile était gonflée entière puis copiée en texte Swift puis Kotlin : environ 150 Mo pour Paris.
 - Seules les tuiles à moins de 12 km restent chargées (`keepM`), comme sur Android.
+- Mêmes règles qu'Android pour les tuiles : la copie du téléphone d'abord, le renouvellement ensuite, sur sa propre file (`renewing`) pour ne retenir ni les tuiles ni les radars.
+- Dossiers `data` et trajets hors de la sauvegarde iCloud (`URL.leaveOutOfBackup`) ; les jetons Spotify sont dans le trousseau, sur ce téléphone seulement.
 - **Téléchargements** : les listes de radars ont leur propre file (les tuiles n'attendent pas derrière `radars.json`). Pas de limite courte pour un téléchargement entier : 15 s sans un octet, 15 min en tout (la tuile de Paris, 9,5 Mo, recommençait sans fin sur un réseau faible avec 120 s).
 - Les routes proches pour la petite fenêtre (`DriveModel.nearbyRoads`) ne sont calculées que quand elle peut s'afficher.
 
@@ -130,7 +135,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 - **Pause réelle pendant les alertes** (réglage `alerts_pause`) : iOS n'interrompt une autre appli que quand une session non mixable *devient active* ; pendant une conduite, celle de Zenith l'est presque toujours déjà, et changer seulement sa catégorie laissait la musique jouer, baissée. `AudioFocus.pauseNow` rend la session inactive un instant puis la réactive non mixable, dans un blanc entre deux sons de Zenith (sinon ils seraient coupés ; 4 s au plus, puis la musique reste baissée). Une phrase qui met la musique en pause attend ce moment (`acquire(pause:whenReady:)`) ; le temps passé compte dans son silence d'avant. Bips de danger : `TonePlayer.play(.danger, pauseMusic:)`.
 - **Limite d'iOS** : en fond, iOS peut refuser d'interrompre une autre appli ; la musique reste alors baissée.
 - **Services audio relancés par iOS** (`mediaServicesWereReset`) : les lecteurs de sons et la voix sont refaits. Après un appel, la session est reprise.
-- **Voix** : la voix française est cherchée au lancement, en fond (`Speaker.prewarm`), pour que « Démarrer » réponde tout de suite.
+- **Voix** : la voix française est cherchée au lancement, en fond (`Speaker.prewarm`), pour que « Démarrer » réponde tout de suite ; pas trouvée, elle est cherchée de nouveau à chaque conduite.
 - **Musique pendant le décollage** : baissée, jamais mise en pause (un lecteur en pause ne reprend qu'en rendant la session, ce qui couperait les sons de l'appli) ; la baisse se lève 0,8 s après le boum. Volume, musique et Activité en direct sont lancés 0,35 s après l'appui sur « Démarrer ».
 - **Volume monté en conduite** (`VolumeRaiser`) : iOS n'a pas d'API ; la glissière d'un `MPVolumeView` hors écran le fait, Zenith devant. Elle est retirée de la fenêtre après usage.
 - **Spotify sur un autre appareil** (`SpotifyRemoteDuck`, règles dans `core/SpotifyDuck`) : branché sur `AudioFocus`, baisse au premier son, retour dès que la baisse s'arrête (sans attendre que la session soit rendue), même si un appel a pris la session. iOS 16+ ne donne aux applis que « iPhone » comme nom d'appareil alors que Spotify dit « iPhone de … » : un téléphone n'est donc jamais baissé à distance (voir `docs/agents/son-musique.md`).
@@ -197,4 +202,5 @@ Rien ne tourne dans le conteneur, et le Swift n'est compilé que par `ios.yml`. 
 - le verre liquide, les interrupteurs et l'aspect iOS 27 des commandes ;
 - le thème « Automatique » qui suit le téléphone ;
 - Spotify baissé sur un autoradio ou une enceinte (jamais essayé en voiture) ;
-- le démarrage en roulant caché jusqu'à la confirmation, et la reprise d'une conduite après que iOS a tué l'appli.
+- le démarrage en roulant caché jusqu'à la confirmation, la reprise d'une conduite après que iOS a tué l'appli et sa notification ;
+- le tri des positions Wi-Fi (seuils de 30 et 100 m) dans un tunnel, un parking, en ville.

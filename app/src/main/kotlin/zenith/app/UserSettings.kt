@@ -220,18 +220,24 @@ object UserSettings {
     /**
      * What started the drive under way, kept so that Android restarting the service after killing
      * the app (no intent) still knows a car started it: such a drive ends with the car, not parked.
+     * [hidden]: it still waits for the car to move, nobody has seen it.
      */
-    fun rememberOrigin(context: Context, origin: DriveOrigin?) {
+    fun rememberOrigin(context: Context, origin: DriveOrigin?, hidden: Boolean = false) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
             if (origin == null) remove(ORIGIN_KEY) else putString(ORIGIN_KEY, origin.name)
+            putBoolean(ORIGIN_HIDDEN_KEY, hidden)
         }
     }
+
+    fun rememberedHidden(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ORIGIN_HIDDEN_KEY, false)
 
     fun rememberedOrigin(context: Context): DriveOrigin? =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(ORIGIN_KEY, null)
             ?.let { name -> DriveOrigin.entries.firstOrNull { it.name == name } }
 
     private const val ORIGIN_KEY = "drive_origin"
+    private const val ORIGIN_HIDDEN_KEY = "drive_origin_hidden"
 
     private fun readCars(json: String?): List<Car>? = json?.let {
         runCatching {

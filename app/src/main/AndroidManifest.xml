@@ -60,7 +60,12 @@
         <package android:name="com.samsung.android.lool" />
     </queries>
 
+    <!-- No backup, to Google's cloud or to another phone: it would take the recorded trips, the roads
+         driven and the Spotify account. Some makers copy the app to a new phone all the same (Android
+         12+): the rules leave everything out. -->
     <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.Zenith"
