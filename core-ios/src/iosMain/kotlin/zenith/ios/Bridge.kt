@@ -208,6 +208,9 @@ object Bridge {
     /** A tile is used now: true when its last use must be written ([lastUsedMs] -1: none yet). */
     fun tileTouch(lastUsedMs: Long, nowMs: Long): Boolean = TileCache.touch(lastUsedMs.takeIf { it >= 0 }, nowMs)
 
+    /** The tile on the phone is no longer the published one (see TileCache.outdated); [published] -1 unknown. */
+    fun tileOutdated(bytes: Long, published: Long, ageMs: Long): Boolean = TileCache.outdated(bytes, published.takeIf { it >= 0 }, ageMs)
+
     // ---- Demo ----
 
     fun demo(tileText: String): DemoScenario? = runCatching { DemoDrive.scenario(tileText) }.getOrNull()

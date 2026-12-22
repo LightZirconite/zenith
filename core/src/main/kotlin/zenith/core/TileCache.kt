@@ -1,14 +1,18 @@
 package zenith.core
 
 /**
- * Which cached road tiles to delete: a tile not used for [MAX_IDLE_MS] goes, never one wanted now,
- * so the cache of a head unit with little storage does not keep every tile it ever drove through.
+ * Which cached road tiles to delete, and which to fetch again. A tile not used for [MAX_IDLE_MS]
+ * goes, never one wanted now, so the cache of a head unit with little storage does not keep every
+ * tile it ever drove through.
  * Each app keeps the last use of each tile in a small record of its own: the file's date says when
  * it was downloaded, and drives its refresh.
  */
 object TileCache {
     const val DAY_MS = 24 * 3_600_000L
     const val MAX_IDLE_MS = 90 * DAY_MS
+
+    /** Without the published sizes, a tile downloaded this long ago is fetched again. */
+    const val MAX_AGE_MS = 30 * DAY_MS
 
     /** A tile's last use is written at most once a day. */
     const val TOUCH_EVERY_MS = DAY_MS
@@ -39,6 +43,13 @@ object TileCache {
         }
         return Plan(stale, kept)
     }
+
+    /**
+     * The tile on the phone ([bytes], downloaded [ageMs] ago) is no longer the published one: another
+     * size than the manifest gives ([published], null unknown: its age then decides).
+     */
+    fun outdated(bytes: Long, published: Long?, ageMs: Long): Boolean =
+        if (published != null) published != bytes else ageMs > MAX_AGE_MS
 
     /** A tile is used now: true when its record must be written ([lastUsedMs] null: none yet). */
     fun touch(lastUsedMs: Long?, nowMs: Long): Boolean =
