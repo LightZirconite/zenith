@@ -31,8 +31,8 @@ class SpeedRulesTest {
 
     @Test
     fun `points scale`() {
-        assertEquals(0, SpeedRules.pointsLost(0.0))
-        assertEquals(1, SpeedRules.pointsLost(19.0))
+        // Under 5 km/h over: the fine only, since 2024.
+        assertEquals(listOf(0, 0, 0, 1, 1), listOf(0.0, 1.0, 4.0, 5.0, 19.0).map(SpeedRules::pointsLost))
         assertEquals(2, SpeedRules.pointsLost(20.0))
         assertEquals(3, SpeedRules.pointsLost(35.0))
         assertEquals(4, SpeedRules.pointsLost(49.0))

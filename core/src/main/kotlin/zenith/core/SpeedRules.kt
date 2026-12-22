@@ -25,9 +25,12 @@ object SpeedRules {
         return v
     }
 
-    /** Points lost for an excess of [excessKmh] over the limit (retained speed). 0 when not speeding. */
+    /**
+     * Points lost for an excess of [excessKmh] over the limit (retained speed). None under 5 km/h
+     * over since 1 January 2024 (Code de la route, R413-14): only the fine is left.
+     */
     fun pointsLost(excessKmh: Double): Int = when {
-        excessKmh <= 0 -> 0
+        excessKmh < 5 -> 0
         excessKmh < 20 -> 1
         excessKmh < 30 -> 2
         excessKmh < 40 -> 3
