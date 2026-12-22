@@ -77,5 +77,7 @@ dependencies {
     implementation(libs.maplibre.android)
     // Activity recognition (vehicle enter / exit) for the automatic start without Bluetooth.
     implementation(libs.play.services.location)
+    // Tells whether Play Protect is on, to warn before its question at an update (PlayProtect).
+    implementation(libs.play.services.safetynet)
     debugImplementation(libs.compose.ui.tooling)
 }

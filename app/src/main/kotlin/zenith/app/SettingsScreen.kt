@@ -68,6 +68,7 @@ import kotlin.math.roundToInt
 import zenith.core.Buzz
 import zenith.core.BuzzStrength
 import zenith.core.Moves
+import zenith.core.UpdateReminder
 import zenith.core.Voices
 
 /** Grouped lists the iOS way: the system's red and green, the rest from the palette ([zen]). */
@@ -83,7 +84,6 @@ private enum class SettingsPage(val title: String, val parent: SettingsPage? = n
     SCREEN("Écran"),
     MUSIC("Musique"),
     CAR("En voiture"),
-    PIP("Petite fenêtre"),
     APP("Application"),
 
     /** The driving-test practice, a little hidden: at the bottom of « Application ». */
@@ -122,6 +122,8 @@ fun SettingsScreen(
     onWhatsNew: () -> Unit = {},
     /** Samsung only: opens its sleeping-apps screen. */
     onSamsungSleep: (() -> Unit)? = null,
+    /** Google Play Protect is on ([PlayProtect]); null: not known. */
+    playProtect: Boolean? = null,
     /** Opens Play Protect's screen; null without the Play Store. */
     onPlayProtect: (() -> Unit)? = null,
     /** Starts the driving-test practice (and leaves the settings). */
@@ -363,18 +365,8 @@ fun SettingsScreen(
                     }
                 }
             }
-            SettingsPage.PIP -> {
-                Section(
-                    null,
-                    footer = "Elle s'ouvre quand tu passes sur Waze ou Maps pendant la conduite. Un double appui l'agrandit un moment.",
-                ) {
-                    ToggleRow("Petite fenêtre carrée", "Plus grande. Désactivé : un bandeau fin qui laisse voir Waze", settings.pipLarge, icon = Glyphs.pip, tint = Color(0xFFFF9F0A)) { on ->
-                        onChange { it.copy(pipLarge = on) }
-                    }
-                }
-            }
             SettingsPage.APP -> {
-                Section(null) {
+                Section(null, footer = UpdateReminder.EXPLAINED) {
                     InfoRow(
                         "Mises à jour",
                         when (update) {
@@ -401,8 +393,13 @@ fun SettingsScreen(
                         Divider()
                         InfoRow(
                             "Play Protect",
-                            "S'il te redemande à chaque mise à jour, désactive « Analyser les applications avec Play Protect » " +
-                                "(Play Store, ta photo de profil, Play Protect, roue dentée). Il ne vérifiera alors plus aucune appli du téléphone",
+                            if (playProtect == false) {
+                                "Désactivé : les mises à jour de Zenith s'installent sans sa question. Il ne vérifie plus aucune appli du téléphone"
+                            } else {
+                                (if (playProtect == true) "Activé : il peut te demander ton accord à chaque mise à jour. " else "") +
+                                    "Pour ne plus voir sa question, désactive « Analyser les applications avec Play Protect » " +
+                                    "(Play Store, ta photo de profil, Play Protect, roue dentée). Il ne vérifiera alors plus aucune appli du téléphone"
+                            },
                             icon = Glyphs.warning,
                             tint = Color(0xFF34C759),
                         )
@@ -578,8 +575,6 @@ private fun SettingsMenu(
             )
             Divider()
             MenuRow(SettingsPage.CAR, if (settings.autoStart) "Automatique" else "À la main", Glyphs.car, Color(0xFF34C759), selected, onOpen)
-            Divider()
-            MenuRow(SettingsPage.PIP, if (settings.pipLarge) "Carrée" else "Bandeau", Glyphs.pip, Color(0xFFFF9F0A), selected, onOpen)
         }
         Section(null) {
             MenuRow(

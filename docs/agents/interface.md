@@ -48,7 +48,7 @@ Ce qu'il a refusé (ne pas y revenir) :
 - Liseré et ombre de couleur autour de l'île sur Android.
 - Pluie faite de traînées presque invisibles (« il faut de vraies gouttes »).
 - Le geste « toucher la pochette pour inverser carte et Canvas » ; un bord net entre la carte et le Canvas.
-- Petite fenêtre carrée par défaut (« énorme »).
+- Petite fenêtre en bandeau 16:9, ou son réglage « carrée ».
 - Réglages en jargon, descriptions coupées, tout sur une seule longue page (« le bordel »).
 
 ## Style (`Style.kt` / `Style.swift`)
@@ -171,13 +171,13 @@ Réglage « Animations de départ et d'arrivée » (section Écran, clé `flight
 
 - **Accueil** : le logo en grand, qui respire (tailles : `core/HomeLayout` ; halo rouge qui s'épanouit à l'ouverture et après une conduite, pas en revenant des réglages), « Zenith », une seule ligne « 9 318 radars · à jour à 15:35 » (point vert sous 24 h, orange au-delà ; le nombre défile en comptant à l'ouverture), et en bas la barre de verre : « Démarrer » en pastille blanche, qui émet de temps en temps une onde lumineuse, et le bouton Réglages rond à côté ; dessous, les crédits « © OpenStreetMap · OpenFreeMap » (complets dans les réglages). Pas d'icône à côté des textes. **Couché ou sur tablette couchée** (`AcrossHome` / `home(landscape:)`) : tout l'écran sert, sans dock. À gauche, en bas, « Zenith » en très grand, la ligne des radars, puis la même barre Démarrer + Réglages (280 à 440 de large) ; à droite, l'arc du logo en très grand ; les crédits en bas à droite. Après une conduite, le résumé du trajet se place au-dessus de la barre (téléphone couché : à la place de la ligne des radars). Ne pas revenir au dock à l'accueil ni au bloc centré.
 - **Résumé du trajet** (`core/TripStats`) : à l'arrêt, une carte « Trajet terminé · 23 km · 32 min · 4 radars passés · 92 km/h au plus », 9 s ou jusqu'à un appui.
-- **Fenêtres de verre sur l'accueil** (`GlassWindow`, la même pour toutes ; en bas sur un téléphone, au milieu sur une tablette), jamais pendant une conduite ni l'une sur l'autre : Nouveautés, mise à jour prête (`UpdateWindow`), mise à jour bloquée (`UpdateBlockedWindow`), invitation au démarrage automatique (`AutoStartInviteWindow`). Leur logique : `docs/agents/conduite.md`.
+- **Fenêtres de verre sur l'accueil** (`GlassWindow`, la même pour toutes ; toujours au milieu, presque opaque pour couvrir le logo), jamais pendant une conduite ni l'une sur l'autre : Nouveautés, mise à jour prête (`UpdateWindow`), mise à jour bloquée (`UpdateBlockedWindow`), invitation au démarrage automatique (`AutoStartInviteWindow`). Leur logique : `docs/agents/conduite.md`.
 - **Premier lancement** (`Onboarding`) : une barre se remplit au fil des autorisations, chaque étape accordée s'allume (coche qui rebondit, anneau de lumière), le bouton roule de « encore 3 » à « C'est parti » qui pulse en vert.
 - **Démo cachée** : appui long sur le logo de l'accueil ; puce « Démo » à l'écran. Contenu du trajet : `docs/agents/alertes.md`.
 
 ## Réglages (`SettingsScreen` / `SettingsView`)
 
-- **Comme l'app Réglages d'iOS** : un menu (carte d'état en tête : radars, date de la base, « À jour » ; puis trois groupes : Apparence, Son et voix, Ce qui est annoncé, Limites de vitesse · Écran, Musique, En voiture, Petite fenêtre · Application). Chaque ligne a sa tuile de couleur, ce qu'elle vaut en gris (« Automatique », « Voix », « Radars + 5 », « Bandeau », « À jour »…) et un chevron.
+- **Comme l'app Réglages d'iOS** : un menu (carte d'état en tête : radars, date de la base, « À jour » ; puis trois groupes : Apparence, Son et voix, Ce qui est annoncé, Limites de vitesse · Écran, Musique, En voiture · Application ; « Petite fenêtre » en plus sur iPhone, pour son ouverture automatique et l'Activité en direct). Chaque ligne a sa tuile de couleur, ce qu'elle vaut en gris (« Automatique », « Voix », « Radars + 5 », « À jour »…) et un chevron.
 - Une **sous-page** par catégorie (`SettingsPage`, `MenuRow`), poussée depuis la droite ; retour par le bouton rond en verre à chevron, le geste retour d'Android ou un glissement vers la droite sur iPhone. Une page peut en ouvrir une autre (`parent`) : « Application » ouvre « Entraînement au permis » (`entrainement.md`), dont le retour revient à « Application ».
 - **Deux colonnes dès 840 dp/pt de large** (tablette, téléphone couché ; `COLUMNS_MIN_WIDTH`) : le menu à gauche sur 392, ou 340 sur un écran bas (`COLUMNS_LOW_HEIGHT`), la page choisie à droite, 640 de large au plus. **Lisible de loin** : fond uni sans étoiles ni filet, les deux titres (28) sur la même ligne et toujours visibles pendant que le reste défile, descriptions plus grandes que sur une page seule (15 au lieu de 14) et en gris clair, menu sans carte d'état ni chevrons. La ligne choisie est en bleu d'accent. Toucher une autre ligne change la page sur place ; une page ouverte depuis une autre a son bouton retour vers elle. Le retour quitte les réglages. En dessous de 840, rien ne change ; en repassant en étroit, la catégorie choisie reste ouverte.
 - **Mots simples** : chaque ligne dit ce qu'elle fait dans une phrase entière (« Zenith se lance seul quand… », « Désactivé : … »), sans jargon (pas de « marge déduite », « limite sûre », « Open-Meteo »). Les explications longues vont en pied de groupe, en paragraphes courts. Une description passe à la ligne autant qu'il faut (iOS : ni `lineLimit(1)` ni texte rétréci). Mêmes textes sur Android et iOS.
@@ -198,7 +198,7 @@ Réglage « Animations de départ et d'arrivée » (section Écran, clé `flight
 ## Petite fenêtre, Android (`PipScreen`)
 
 - Zenith en miniature : la carte remplit toute la fenêtre, voiture au milieu (voilée, plus vers le bas), pastille du prochain radar en haut, grosse vitesse et panneau de limite en bas, cadre rouge qui pulse si trop vite près d'un radar (la fenêtre a des coins connus : c'est le seul endroit où un cadre reste). Tailles proportionnelles à la fenêtre (unité = 1 % du petit côté). Claire ou sombre comme l'appli (`ZenithTheme`), sur les deux téléphones ; en clair, la pastille a un liseré.
-- **Taille** : Android la déduit de la forme seule. Par défaut un bandeau 16:9 ; réglage « Petite fenêtre carrée » pour la grande (clé `pip_large`).
+- **Taille** : toujours carrée, la plus grande qu'Android donne.
 - **Canvas** : il remplit la fenêtre **derrière** la carte, qui reste entière en haut et devient à peine transparente vers le bas (`MeltStops` ; plus à basse vitesse, `MeltStopsSlow`). Il n'apparaît qu'à sa première image, plus discret pendant une alerte, sans jamais couvrir une route.
 - **Un seul lecteur vidéo à la fois** : passer en petite fenêtre retire l'écran de conduite (lecteur libéré) avant de créer celui de la fenêtre.
 - Itinéraires de contrôle et routes des voitures radar y sont dessinés comme sur la carte.
@@ -227,4 +227,4 @@ Rien ne tourne dans le conteneur ; le Swift n'est compilé que par `ios.yml`. À
 - Position fluide entre deux points (fluidité, batterie), caméra selon la vitesse, épingles des radars.
 - Point bleu et faisceau : son sens, téléphone debout sur un support, surtout sur iPhone.
 - Météo à l'écran et goutte sur le panneau ; île sur Android (coins, trou de caméra), lumière rouge.
-- « Musique en avant », aussi en petite fenêtre ; petite fenêtre 16:9 avec le Canvas en fond, et en thème clair ; flou d'arrivée raccourci ; Démarrer, Arrêter et réglages sans saccade ; chiffres et icônes d'Android ; geste retour sur iPhone qui ne bascule plus un réglage.
+- « Musique en avant », aussi en petite fenêtre ; petite fenêtre carrée avec le Canvas en fond, et en thème clair ; flou d'arrivée raccourci ; Démarrer, Arrêter et réglages sans saccade ; chiffres et icônes d'Android ; geste retour sur iPhone qui ne bascule plus un réglage.

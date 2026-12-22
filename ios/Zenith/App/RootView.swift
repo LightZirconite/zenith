@@ -1,4 +1,5 @@
 import SwiftUI
+import ZenithCore
 
 /**
  * The app's screens and the way between them (MainActivity on Android): the welcome while an
@@ -100,7 +101,7 @@ struct RootView: View {
                         .zIndex(3)
                     }
                     if updateOpen, case .available(let version, let notes) = updater.state {
-                        UpdateWindow(version: version, notes: notes, onInstall: { updater.install() }, onLater: { updater.putOff() })
+                        UpdateWindow(version: version, summary: Bridge.shared.updateSummary(text: notes), onInstall: { updater.install() }, onLater: { updater.putOff() })
                             .transition(Moves.fade(Moves.fadeIn))
                             .zIndex(3)
                     }
@@ -164,6 +165,7 @@ struct RootView: View {
             DriveEngine.shared.resumeCut()
             MotionStarter.shared.sync()
             Updater.shared.checkIfDue()
+            Updater.shared.clearNotice()
             // The sky over the home screen, from where the phone last was.
             SkyWatch.shared.refreshAtHome()
         }

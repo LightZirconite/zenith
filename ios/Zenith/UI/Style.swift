@@ -18,9 +18,6 @@ let COLUMNS_MENU_WIDTH: CGFloat = 392
 let COLUMNS_LOW_HEIGHT: CGFloat = 560
 let COLUMNS_MENU_LOW_WIDTH: CGFloat = 340
 
-/** A screen at least this wide on its short side is a tablet's: windows open in its middle. */
-let TABLET_MIN: CGFloat = 600
-
 /** (fraction of the height or width, opacity) stops of a fade mask. */
 typealias FadeStop = (at: CGFloat, opacity: Double)
 

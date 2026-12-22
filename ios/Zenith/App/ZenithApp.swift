@@ -52,11 +52,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         [.banner, .sound]
     }
 
-    /** "Zenith s'est arrêté" touched: the drive iOS had cut goes on. The other notifications only open Zenith. */
+    /**
+     * "Zenith s'est arrêté" touched: the drive iOS had cut goes on. The update asked for at the arrival:
+     * handed to SideStore. The other notifications only open Zenith.
+     */
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
-        let cut = response.notification.request.identifier == DriveEngine.cutNotice
+        let touched = response.notification.request.identifier
         DispatchQueue.main.async {
-            if cut { DriveEngine.shared.resumeFromNotice() }
+            if touched == DriveEngine.cutNotice { DriveEngine.shared.resumeFromNotice() }
+            if touched == Updater.notice { Updater.shared.installFromNotice() }
             completionHandler()
         }
     }

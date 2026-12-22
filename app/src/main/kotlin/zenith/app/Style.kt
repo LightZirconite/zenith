@@ -222,9 +222,6 @@ val COLUMNS_MENU_WIDTH = 392.dp
 val COLUMNS_LOW_HEIGHT = 560.dp
 val COLUMNS_MENU_LOW_WIDTH = 340.dp
 
-/** The shorter side of a tablet: from there, a window opens in the middle of the screen. */
-val TABLET_MIN = 600.dp
-
 /** Folds the status bar (time, battery) away while [hidden]; a swipe from the top shows it a moment. */
 @Composable
 fun ImmersiveBars(hidden: Boolean) {

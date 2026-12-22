@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import UserNotifications
 import ZenithCore
 
 /** Where the update check stands. */
@@ -19,7 +20,9 @@ enum UpdateState: Equatable {
  * at each return to the front and every 2 minutes while in front, and its "Installer" button hands
  * the new IPA to SideStore (sidestore://install), which signs and installs it. iOS never lets an
  * app install itself: one tap in SideStore stays needed. On home, a window offers it (UpdateWindow);
- * put off, it comes back sooner each time (core UpdateReminder, as on Android). Main thread.
+ * put off, it comes back sooner each time (core UpdateReminder, as on Android). Whoever never opens
+ * Zenith, because it starts by itself in the car, hears of it on the road (DriveEngine) and finds a
+ * notification at the arrival, posted by Zenith itself. Main thread.
  */
 @Observable
 final class Updater {
@@ -45,6 +48,16 @@ final class Updater {
     private static let putOffsFromKey = "update_put_offs_from"
     private static let putOffBuildKey = "update_put_off_build"
     private static let putOffAtKey = "update_put_off_at"
+    /** Since when a newer version has been waiting, and for which installed build. */
+    private static let behindSinceKey = "update_behind_since"
+    private static let behindFromKey = "update_behind_from"
+    /** When the driver was last told of it on the road. */
+    private static let remindedKey = "update_reminded"
+    /** The notification left at the arrival. */
+    static let notice = "update"
+
+    /** The notification was touched: SideStore opens as soon as the check says what to install. */
+    @ObservationIgnored private var wanted = false
 
     /** This build: "0.1.N". */
     let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
@@ -67,6 +80,7 @@ final class Updater {
             let found = await Self.fetch(currentBuild: currentBuild)
             await MainActor.run {
                 self.checking = false
+                defer { self.wanted = false }
                 // Offline, the update found before stays offered.
                 if kept, case .failed = found.state { return }
                 if let ipa = found.ipa {
@@ -74,7 +88,9 @@ final class Updater {
                     self.latestBuild = found.build
                 }
                 self.state = found.state
+                if self.available { self.noteBehind() }
                 self.offered = self.available && self.due
+                if self.wanted && self.available { self.install() }
             }
         }
     }
@@ -89,7 +105,7 @@ final class Updater {
         if let handedOver, held(handedOver.build, since: handedOver.at, for: Bridge.shared.updateHandedOverMs()) { return false }
         guard putOffs > 0 else { return true }
         let at = Date(timeIntervalSince1970: defaults.double(forKey: Self.putOffAtKey))
-        return !held(defaults.integer(forKey: Self.putOffBuildKey), since: at, for: Bridge.shared.updateHoldMs(putOffs: Int32(putOffs)))
+        return !held(defaults.integer(forKey: Self.putOffBuildKey), since: at, for: Bridge.shared.updateHoldMs(putOffs: Int32(putOffs), late: late))
     }
 
     private func held(_ build: Int, since: Date, for holdMs: Int64) -> Bool {
@@ -97,6 +113,61 @@ final class Updater {
             latest: Int64(latestBuild), installed: Int64(currentBuild), refused: Int64(build),
             agoMs: Int64(Date().timeIntervalSince(since) * 1_000), holdMs: holdMs
         )
+    }
+
+    /** Since when a newer version than this one has been known; 0: none is. */
+    private var behindSinceMs: Int64 {
+        defaults.integer(forKey: Self.behindFromKey) == currentBuild ? Int64(defaults.integer(forKey: Self.behindSinceKey)) : 0
+    }
+
+    private static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1_000) }
+
+    private func noteBehind() {
+        guard behindSinceMs == 0 else { return }
+        defaults.set(currentBuild, forKey: Self.behindFromKey)
+        defaults.set(Int(Self.nowMs()), forKey: Self.behindSinceKey)
+    }
+
+    /** Behind for too long: at home, the update is no longer a choice (core UpdateReminder.late). */
+    var late: Bool { Bridge.shared.updateLate(behindSinceMs: behindSinceMs, nowMs: Self.nowMs()) }
+
+    /** For a drive that started by itself, Zenith never opened: is a newer version waiting? Known, or asked of the source. */
+    @MainActor
+    func waiting() async -> Bool {
+        if behindSinceMs == 0, case .available = await Self.fetch(currentBuild: currentBuild).state { noteBehind() }
+        return behindSinceMs > 0
+    }
+
+    /** The driver was not told a moment ago. */
+    var reminds: Bool {
+        Bridge.shared.updateReminds(late: late, lastMs: Int64(defaults.integer(forKey: Self.remindedKey)), nowMs: Self.nowMs())
+    }
+
+    /** Told now. */
+    func reminded() { defaults.set(Int(Self.nowMs()), forKey: Self.remindedKey) }
+
+    /** At the arrival; a tap on it hands the update to SideStore. */
+    func postNotice() {
+        let content = UNMutableNotificationContent()
+        content.title = Bridge.shared.updateNoticeTitle(late: late)
+        content.body = Bridge.shared.updateNoticeText()
+        content.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.notice, content: content, trigger: nil))
+    }
+
+    /** Zenith is open: its window takes over. */
+    func clearNotice() { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.notice]) }
+
+    /** The notification was touched: SideStore, once Zenith is in front (iOS opens another app only then). */
+    func installFromNotice() {
+        guard !DriveModel.shared.running else { return }
+        guard available else {
+            wanted = true
+            check()
+            return
+        }
+        offered = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.install() }
     }
 
     /** How many times the driver put an update off since this build was installed. */
@@ -183,93 +254,107 @@ final class Updater {
 }
 
 /**
- * A new version is on the source: what it brings, and one tap to hand it to SideStore (port of
+ * A new version is on the source: a popup in the middle of home that sums it up in a sentence (the
+ * detail comes once it is in, WhatsNewWindow), and one tap to hand it to SideStore (port of
  * UpdateWindow in Onboarding.kt, without its countdown: SideStore is another app, it only opens
- * from a tap). "Plus tard" says when the window comes back, and steps back to a plain line of text
- * once the update has been put off twice. Never a wall: the way out stays one tap away.
+ * from a tap). "Plus tard" says when the window comes back, steps back to a plain line of text once
+ * the update has been put off twice, and is gone when more than two weeks late. Never a dead end:
+ * SideStore not opening, or no network, gives home back.
  */
 struct UpdateWindow: View {
     let version: String
-    let notes: String
+    /** What it brings, in a sentence; empty: nothing known. */
+    let summary: String
     let onInstall: () -> Void
     let onLater: () -> Void
 
     @State private var updater = Updater.shared
-    /** As it was when the window opened: its words do not change while it leaves. */
+    /** As they were when the window opened: its words do not change while it leaves. */
     @State private var putOffs = Int32(Updater.shared.putOffs)
+    @State private var late = Updater.shared.late
+    /** A phone lying down: smaller at the top. */
+    @Environment(\.verticalSizeClass) private var height
 
     private static let green = Color(.sRGB, red: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, opacity: 1)
     private static let orange = Color(.sRGB, red: 0xFF / 255, green: 0x9F / 255, blue: 0x0A / 255, opacity: 1)
 
+    private var low: Bool { height == .compact }
+
     var body: some View {
         let button = RoundedRectangle(cornerRadius: 18, style: .continuous)
         GlassWindow {
-            HStack(spacing: 12) {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 34, height: 34)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Self.green))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Mise à jour prête")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(Zen.text)
-                    Text("Version \(version) · tu as la \(updater.currentVersion)")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Zen.dim)
-                }
-            }
-            // On a small or lying screen the notes scroll, the buttons stay in sight.
+            // Large letters on a small or lying screen: the words scroll, the buttons stay in sight.
             ViewThatFits(in: .vertical) {
-                changes
-                ScrollView { changes }
+                words
+                ScrollView { words }
             }
-            Text(updater.sideStoreMissing
-                ? "SideStore ne s'est pas ouvert. Ouvre-le toi-même : la mise à jour t'y attend."
-                : "SideStore s'ouvre et te demande de confirmer. Zenith se ferme un instant : rouvre-le ensuite.")
-                .font(.system(size: 13))
-                .foregroundStyle(updater.sideStoreMissing ? Self.orange : Zen.dim)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 14)
             Text("Installer maintenant")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(.black)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .glass(button, color: Self.green)
                 .tap(shape: button, sound: .open, glow: PressShade, action: onInstall)
-                .padding(.top, 12)
-            if Bridge.shared.updateFirm(putOffs: putOffs) {
-                Text(Bridge.shared.updateLaterLabel(putOffs: putOffs))
-                    .font(.system(size: 14))
-                    .foregroundStyle(Zen.dim)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
-                    .tap(shape: button, sound: .close, lift: 1.03, action: onLater)
-                    .padding(.top, 8)
-            } else {
-                Text(Bridge.shared.updateLaterLabel(putOffs: putOffs))
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Zen.text.opacity(0.85))
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .glass(button)
-                    .tap(shape: button, sound: .close, action: onLater)
-                    .padding(.top, 10)
-            }
+                .padding(.top, 18)
+            if !late || updater.sideStoreMissing { later(button) }
         }
     }
 
-    /** What it brings, and a word more once it has been put off twice. */
-    private var changes: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let nudge = Bridge.shared.updateNudge(putOffs: putOffs) {
-                Text(nudge)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Self.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 12)
-            }
-            NoteList(sections: NoteSection.short(notes))
+    @ViewBuilder
+    private func later(_ button: RoundedRectangle) -> some View {
+        if low || Bridge.shared.updateFirm(putOffs: putOffs) {
+            Text(Bridge.shared.updateLaterLabel(putOffs: putOffs))
+                .font(.system(size: 14))
+                .foregroundStyle(Zen.dim)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+                .tap(shape: button, sound: .close, lift: 1.03, action: onLater)
+                .padding(.top, low ? 2 : 8)
+        } else {
+            Text(Bridge.shared.updateLaterLabel(putOffs: putOffs))
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Zen.text.opacity(0.85))
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .glass(button)
+                .tap(shape: button, sound: .close, action: onLater)
+                .padding(.top, 10)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var words: some View {
+        VStack(spacing: 0) {
+            Image(systemName: "arrow.clockwise")
+                .font(.system(size: low ? 22 : 32, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: low ? 45 : 66, height: low ? 45 : 66)
+                .background(RoundedRectangle(cornerRadius: low ? 12 : 17, style: .continuous).fill(Self.green))
+            line(Bridge.shared.updateTitle(late: late), size: 22, weight: .bold, color: Zen.text)
+                .padding(.top, low ? 8 : 14)
+            line("Version \(version) · tu as la \(updater.currentVersion)", size: 13, color: Zen.dim)
+            if !summary.isEmpty {
+                line(summary, size: 17, weight: .semibold, color: Zen.text)
+                    .padding(.top, low ? 8 : 14)
+                line("Le détail s'affichera une fois la mise à jour faite.", size: 14, color: Zen.dim)
+            }
+            if let nudge = Bridge.shared.updateNudge(putOffs: putOffs, late: late) {
+                line(nudge, size: 14, weight: .semibold, color: Self.orange)
+                    .padding(.top, 10)
+            }
+            line(
+                updater.sideStoreMissing
+                    ? "SideStore ne s'est pas ouvert. Ouvre-le toi-même : la mise à jour t'y attend."
+                    : "SideStore s'ouvre et te demande de confirmer. Zenith se ferme un instant : rouvre-le ensuite.",
+                size: 14, color: updater.sideStoreMissing ? Self.orange : Zen.dim
+            )
+            .padding(.top, low ? 8 : 14)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func line(_ text: String, size: CGFloat, weight: Font.Weight = .regular, color: Color) -> some View {
+        Text(text)
+            .font(.system(size: size, weight: weight))
+            .foregroundStyle(color)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

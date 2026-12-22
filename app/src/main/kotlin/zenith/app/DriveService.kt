@@ -52,6 +52,7 @@ import zenith.core.ParkDetector
 import zenith.core.RadarIndex
 import zenith.core.RainDetector
 import zenith.core.SpeedStabilizer
+import zenith.core.UpdateReminder
 import zenith.core.VehicleExit
 import zenith.core.Weather
 import zenith.core.load
@@ -86,6 +87,9 @@ class DriveService : Service(), LocationListener {
     private var ending = false
     private var started = false
     private var origin = DriveOrigin.HAND
+
+    /** A newer version waits, and this drive tells it ([remindUpdate]). */
+    private var updateWaits = false
 
     /** The simulated drive ([DemoDrive]): the hidden demo, or the practice's. */
     private var demo = false
@@ -309,6 +313,7 @@ class DriveService : Service(), LocationListener {
         // Started by the car (or a drive picked up again): the small window opens at once over
         // whatever is in front. Started by the riding: once the GPS confirms it ([reveal]).
         if (!hidden && (origin == DriveOrigin.MOTION || origin == DriveOrigin.CAR)) MainActivity.openSmallWindow(this)
+        if (!hidden) remindUpdate()
         scope.launch { UserSettings.state.collect { session.profile = it.profile } }
         scope.launch {
             while (true) {
@@ -345,6 +350,33 @@ class DriveService : Service(), LocationListener {
         NowPlaying.start(this)
         repostNotification()
         if (origin != DriveOrigin.HAND) MainActivity.openSmallWindow(this)
+        remindUpdate()
+    }
+
+    /**
+     * A drive that started by itself, its driver may never open Zenith: an update that waits is said
+     * once, the car well under way and no radar near, and a notification stays at the arrival. The
+     * drive itself goes on whatever the version: the alerts are never held back.
+     */
+    private fun remindUpdate() {
+        if (demo || (origin != DriveOrigin.MOTION && origin != DriveOrigin.CAR)) return
+        scope.launch {
+            if (!UpdateNotice.due(this@DriveService)) return@launch
+            updateWaits = true
+            while (true) {
+                delay(2_000)
+                val s = DriveState.snapshot.value
+                val alerting = speaker.speaking || s == null || s.alerts.isNotEmpty() || s.section != null
+                if (UpdateReminder.calm(SystemClock.elapsedRealtime() - shownSinceMs, s?.speedKmh, alerting)) break
+            }
+            UpdateNotice.told(this@DriveService)
+            val settings = UserSettings.state.value
+            if (!settings.voice) return@launch
+            tones.play(Tone.CHIME, pauseMusic = settings.pauseMusic)
+            speaker.say(
+                UpdateReminder.spoken(Updater.late(this@DriveService)), delayMs = tones.durationMs(Tone.CHIME) + 80, pauseMusic = settings.pauseMusic,
+            )
+        }
     }
 
     private fun startLive() {
@@ -710,6 +742,11 @@ class DriveService : Service(), LocationListener {
             ducker.shutdown()
             NowPlaying.stop()
             if (practice && !demo) PracticeSilence.restore(this)
+            // In front, its window says it.
+            if (updateWaits && !MainActivity.inFront) {
+                UpdateNotice.told(this)
+                UpdateNotice.post(this)
+            }
         }
         driveExecutor.shutdown()
         // The next drive starts from the weather again, not from this drive's rain.

@@ -27,6 +27,27 @@ object ReleaseNotes {
         texts.filterKeys { it in since + 1..upTo }.entries.sortedByDescending { it.key }.joinToString("\n") { "## $DEFAULT_TITLE\n" + it.value.trim() }
 
     /**
+     * The same in one short sentence, for the window that offers the update: "4 nouveautés, 2 corrections
+     * et 1 amélioration."; the detail is told once it is in. Empty if [text] says nothing.
+     */
+    fun summary(text: String): String {
+        val sections = parse(text, Int.MAX_VALUE)
+        if (sections.sumOf { it.items.size } == 1 && sections.single().items.single() == NOTHING) return "$NOTHING."
+        val counts = sections.map { section ->
+            val name = if (section.title in ORDER) section.title.lowercase().removeSuffix("s") else "autre changement"
+            name to section.items.size
+        }.groupBy({ it.first }, { it.second }).map { (name, sizes) ->
+            val count = sizes.sum()
+            "$count " + if (count == 1) name else name.split(" ").joinToString(" ") { it + "s" }
+        }
+        return when (counts.size) {
+            0 -> ""
+            1 -> counts.single() + "."
+            else -> counts.dropLast(1).joinToString(", ") + " et " + counts.last() + "."
+        }
+    }
+
+    /**
      * One section of each title, empty ones dropped, no line said twice, [max] lines at most; markdown
      * marks taken off (bold, code, links).
      */

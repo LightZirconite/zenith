@@ -496,16 +496,14 @@ object Bridge {
         ReleaseNotes.parse(text).map { CoreNoteSection(it.title, it.items) }
     }.getOrDefault(emptyList())
 
-    /** The same, cut short for the window that offers the update. */
-    fun updateNotes(text: String): List<CoreNoteSection> = runCatching {
-        ReleaseNotes.parse(text, UpdateReminder.NOTES).map { CoreNoteSection(it.title, it.items) }
-    }.getOrDefault(emptyList())
+    /** The same in one short sentence, for the window that offers the update; empty if it says nothing. */
+    fun updateSummary(text: String): String = runCatching { ReleaseNotes.summary(text) }.getOrDefault("")
 
     /** The [latest] build is not to be offered now: put off or handed to SideStore [agoMs] ago, for [holdMs]. */
     fun updateHeld(latest: Long, installed: Long, refused: Long, agoMs: Long, holdMs: Long): Boolean =
         UpdateStep.of(latest, installed, refused, agoMs, kept = false, forced = false, holdMs = holdMs) == UpdateStep.REFUSED
 
-    fun updateHoldMs(putOffs: Int): Long = UpdateReminder.holdMs(putOffs)
+    fun updateHoldMs(putOffs: Int, late: Boolean): Long = UpdateReminder.holdMs(putOffs, late)
 
     fun updateHandedOverMs(): Long = UpdateReminder.HANDED_OVER_MS
 
@@ -513,7 +511,25 @@ object Bridge {
 
     fun updateLaterLabel(putOffs: Int): String = UpdateReminder.laterLabel(putOffs)
 
-    fun updateNudge(putOffs: Int): String? = UpdateReminder.nudge(putOffs)
+    fun updateNudge(putOffs: Int, late: Boolean): String? = UpdateReminder.nudge(putOffs, late)
+
+    fun updateTitle(late: Boolean): String = UpdateReminder.title(late)
+
+    fun updateLate(behindSinceMs: Long, nowMs: Long): Boolean = UpdateReminder.late(behindSinceMs, nowMs)
+
+    fun updateReminds(late: Boolean, lastMs: Long, nowMs: Long): Boolean = UpdateReminder.reminds(late, lastMs, nowMs)
+
+    /** [speedKmh]: -1 when unknown. */
+    fun updateCalm(shownMs: Long, speedKmh: Int, alerting: Boolean): Boolean =
+        UpdateReminder.calm(shownMs, speedKmh.takeIf { it >= 0 }, alerting)
+
+    fun updateSpoken(late: Boolean): String = UpdateReminder.spoken(late)
+
+    fun updateExplained(): String = UpdateReminder.EXPLAINED
+
+    fun updateNoticeTitle(late: Boolean): String = UpdateReminder.noticeTitle(late)
+
+    fun updateNoticeText(): String = UpdateReminder.NOTICE_TEXT
 
     fun autoStartAllowed(sinceMs: Long, nowMs: Long): Boolean = AutoStartPause.allows(sinceMs, nowMs)
 

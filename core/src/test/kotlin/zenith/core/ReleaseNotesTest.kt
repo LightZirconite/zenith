@@ -52,11 +52,25 @@ class ReleaseNotesTest {
     }
 
     @Test
-    fun aShorterListForTheUpdateWindow() {
+    fun theCutCountsAcrossSections() {
         val text = "## Nouveautés\n- un\n- deux\n## Corrections\n- trois\n- quatre"
         val notes = ReleaseNotes.parse(text, max = 3)
         assertEquals(listOf("Nouveautés", "Corrections"), notes.map { it.title })
         assertEquals(listOf("Trois", "Et 1 autre changement"), notes.last().items)
+    }
+
+    @Test
+    fun oneSentenceForTheUpdateWindow() {
+        assertEquals(
+            "4 nouveautés, 2 corrections et 1 amélioration.",
+            ReleaseNotes.summary("## Améliorations\n- a\n## Nouveautés\n- b\n- c\n- d\n- e\n## Corrections\n- f\n- g"),
+        )
+        assertEquals("1 correction.", ReleaseNotes.summary("## Corrections\n- demi-tour"))
+        assertEquals("1 nouveauté et 2 autres changements.", ReleaseNotes.summary("- a\n## Divers\n- b\n## Carte\n- c"))
+        // Every line counts, even past what the "what's new" window lists.
+        assertEquals("60 nouveautés.", ReleaseNotes.summary((1..60).joinToString("\n") { "- point $it" }))
+        assertEquals("Petites améliorations et corrections.", ReleaseNotes.summary("## Améliorations\n- Petites améliorations et corrections"))
+        assertEquals("", ReleaseNotes.summary(""))
     }
 
     @Test

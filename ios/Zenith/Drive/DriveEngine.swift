@@ -68,6 +68,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private var locationOff = false
     /** When the running drive was last marked alive in UserDefaults (resumed after a kill, see start). */
     private var aliveMarkedAt = Date.distantPast
+    /** A newer version waits, and this drive tells it ([remindUpdate]). */
+    private var updateWaits = false
     private var appliedProfile: (Bool, Bool, Bool, Bool)?
     /** The drive added up (distance, time, top speed, radars passed), for its summary back home. */
     private var trip: TripStats?
@@ -203,6 +205,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             guard let self, self.generation == gen else { return }
             self.present()
         }
+        remindUpdate()
         // Started by itself (car, riding, or picked up again), Zenith in the background: a notification says so and opens it.
         if (origin == .car || origin == .motion || self.resumed) && !practice && UIApplication.shared.applicationState != .active { notifyStarted() }
     }
@@ -231,6 +234,35 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         markAlive(force: true)
         present()
         if origin != .hand && UIApplication.shared.applicationState != .active { notifyStarted() }
+        remindUpdate()
+    }
+
+    /**
+     * A drive that started by itself, its driver may never open Zenith: an update that waits is said
+     * once, the car well under way and no radar near, and a notification stays at the arrival. The
+     * drive itself goes on whatever the version: the alerts are never held back.
+     */
+    private func remindUpdate() {
+        guard !demo, origin == .motion || origin == .car else { return }
+        let gen = generation
+        Task { @MainActor in
+            guard await Updater.shared.waiting(), generation == gen, running, Updater.shared.reminds else { return }
+            updateWaits = true
+            while true {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard generation == gen, running else { return }
+                let s = model.snapshot
+                let alerting = speaker?.speaking == true || s == nil || s?.alerts.isEmpty == false || s?.section != nil
+                let shownMs = Int64(Date().timeIntervalSince(shownSince) * 1_000)
+                if Bridge.shared.updateCalm(shownMs: shownMs, speedKmh: Int32(s?.speedKmh ?? -1), alerting: alerting) { break }
+            }
+            Updater.shared.reminded()
+            guard settings.voice, let tones else { return }
+            tones.play(.chime, pauseMusic: settings.pauseMusic)
+            speaker?.say(
+                Bridge.shared.updateSpoken(late: Updater.shared.late), delayMs: tones.durationMs(.chime) + 80, pauseMusic: settings.pauseMusic
+            )
+        }
     }
 
     private func notifyStarted() {
@@ -333,6 +365,12 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         let notices = UNUserNotificationCenter.current()
         notices.removeDeliveredNotifications(withIdentifiers: [Self.startedNotice, Self.cutNotice])
         notices.removePendingNotificationRequests(withIdentifiers: [Self.startedNotice, Self.cutNotice])
+        // In front, its window says it.
+        if updateWaits && UIApplication.shared.applicationState != .active {
+            Updater.shared.reminded()
+            Updater.shared.postNotice()
+        }
+        updateWaits = false
         MotionStarter.shared.sync()
         UIDevice.current.isBatteryMonitoringEnabled = false
         manager?.stopUpdatingLocation()

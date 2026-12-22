@@ -193,7 +193,7 @@ struct SettingsView: View {
             SettingsSeparator()
             MenuRow(page: .car, value: settings.autoStart ? "Automatique" : "À la main", icon: .moving, selected: selected, open: pick)
             SettingsSeparator()
-            MenuRow(page: .smallWindow, value: settings.pipLarge ? "Carrée" : "Bandeau", icon: .pip, selected: selected, open: pick)
+            MenuRow(page: .smallWindow, value: settings.autoPip ? "Automatique" : "À la main", icon: .pip, selected: selected, open: pick)
         }
         SettingsGroup(nil) {
             MenuRow(page: .application, value: applicationValue, icon: .updates, selected: selected, open: pick)
@@ -577,13 +577,6 @@ struct SettingsView: View {
                 on: settings.autoPip
             ) { settings.autoPip = $0 }
             SettingsSeparator()
-            SettingsToggleRow(
-                icon: .pipLarge,
-                title: "Petite fenêtre carrée",
-                text: "Plus grande. Désactivé : un bandeau fin qui laisse voir Waze",
-                on: settings.pipLarge
-            ) { settings.pipLarge = $0 }
-            SettingsSeparator()
             if !LiveActivityManager.installed {
                 // SideStore's "Remove extension" at the install takes the Live Activity away with it.
                 SettingsInfoRow(icon: .liveActivity, title: "Activité en direct", text: "Indisponible : l'extension a été retirée à l'installation")
@@ -831,9 +824,10 @@ struct SettingsView: View {
     private var applicationFooter: String {
         var parts = ["Zenith cherche une nouvelle version à chaque ouverture, puis toutes les 2 minutes ; SideStore l'installe."]
         if case .available(_, let notes) = updater.state {
-            let what = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            let what = Bridge.shared.updateSummary(text: notes)
             if !what.isEmpty { parts.append(what) }
         }
+        parts.append(Bridge.shared.updateExplained())
         return parts.joined(separator: "\n\n")
     }
 
@@ -1033,7 +1027,6 @@ private struct SettingsIcon {
     static let appleMusic = SettingsIcon(symbol: "music.note.list", rgb: 0xFF375F)
     static let canvas = SettingsIcon(symbol: "play.rectangle.fill", rgb: 0xBF5AF2)
     static let pip = SettingsIcon(symbol: "pip.fill", rgb: 0xFF9F0A)
-    static let pipLarge = SettingsIcon(symbol: "square.fill.on.square.fill", rgb: 0x5E5CE6)
     static let liveActivity = SettingsIcon(symbol: "lock.fill", rgb: 0x64D2FF)
     static let flight = SettingsIcon(symbol: "globe.europe.africa.fill", rgb: 0x5856D6)
     static let weather = SettingsIcon(symbol: "cloud.snow.fill", rgb: 0x5AC8FA)

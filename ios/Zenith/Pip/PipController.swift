@@ -59,10 +59,9 @@ final class PipController: NSObject {
     /** Frames a second of the Canvas in the window. */
     private static let canvasFps: Double = 24
 
-    /** Points × scale of a frame: Android's window sizes, 16:9 strip or square. */
+    /** Points × scale of a frame: square, the largest window (as on Android). */
     private static let scale: CGFloat = 2
-    private static let strip = CGSize(width: 640, height: 360)
-    private static let square = CGSize(width: 480, height: 480)
+    private static let size = CGSize(width: 480, height: 480)
 
     private override init() {
         super.init()
@@ -322,7 +321,7 @@ final class PipController: NSObject {
     /** One frame of the window into the layer. */
     @MainActor
     private func render() {
-        let size = SettingsStore.shared.pipLarge ? Self.square : Self.strip
+        let size = Self.size
         let now = Date()
         followLook(now: now)
         let content = screen(size: size, now: now, canvasFrame: isActive ? canvasPlayer.frame() : nil, canvasBehind: false)
@@ -344,7 +343,7 @@ final class PipController: NSObject {
             return
         }
         let settings = SettingsStore.shared
-        let size = settings.pipLarge ? Self.square : Self.strip
+        let size = Self.size
         let width = Int(size.width * Self.scale)
         let height = Int(size.height * Self.scale)
         let alert = DriveModel.shared.snapshot?.alerts.first
