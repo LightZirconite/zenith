@@ -482,6 +482,13 @@ object Bridge {
     fun spotifyShouldDuck(deviceType: String?, supportsVolume: Boolean, playing: Boolean, premium: Int): Boolean =
         SpotifyDuck.shouldDuck(deviceType, supportsVolume, playing, premium.toChoice())
 
+    /** Same, to pause it once lowered; [phoneToo]: iOS refused to stop the phone's own music. */
+    fun spotifyShouldPause(deviceType: String?, playing: Boolean, premium: Int, phoneToo: Boolean): Boolean =
+        SpotifyDuck.shouldPause(deviceType, playing, premium.toChoice(), phoneToo)
+
+    /** Whether to play again on the device Zenith paused. */
+    fun spotifyShouldResume(pausedOn: String, activeOn: String?): Boolean = SpotifyDuck.shouldResume(pausedOn, activeOn)
+
     fun spotifyDuckedVolume(current: Int): Int = SpotifyDuck.duckedVolume(current)
 
     /** Volume to put back, -1 for none; [now] -1 unknown. */

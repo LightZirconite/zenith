@@ -81,4 +81,17 @@ class MusicTest {
         gate.reset()
         assertEquals(false, gate.shows(playing = false))
     }
+
+    @Test
+    fun `a player that does not come back after an alert is started again`() {
+        fun relaunch(paused: Set<String>, playing: Boolean = false, call: Boolean = false) =
+            AlertPause.toRelaunch(listOf("youtube", "spotify"), paused, playing, call)
+        assertEquals("youtube", relaunch(setOf("youtube", "spotify")))
+        // Closed meanwhile: the next one.
+        assertEquals("spotify", relaunch(setOf("spotify")))
+        assertNull(relaunch(emptySet()))
+        assertNull(relaunch(setOf("youtube"), playing = true))
+        assertNull(relaunch(setOf("youtube"), call = true))
+        assertNull(AlertPause.toRelaunch(emptyList(), setOf("youtube"), anyPlaying = false, inCall = false))
+    }
 }

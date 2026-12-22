@@ -30,9 +30,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * Zenith in front, 5 s behind Waze or Maps, 10 s when nothing plays; a 429 waits as long as Spotify
  * asks. Not read while Spotify's own media session is there: [NowPlaying] shows that one. Commands
  * and the heart go through the same API (the commands need Premium); after one, the player is read
- * again at once. Spotify playing on another device (Connect: the car, a speaker) is lowered under
- * Zenith's sounds through the same account ([duckRemote], [SpotifyDuck]). Main thread; the network
- * on the IO dispatcher.
+ * again at once. Spotify playing on another device (Connect: the car, a speaker) is lowered, then
+ * paused, under Zenith's sounds through the same account ([duckRemote], [pauseRemote],
+ * [SpotifyDuck]). Main thread; the network on the IO dispatcher.
  */
 object SpotifyPlayer {
     /** The item Spotify reported, and where it was when read ([readAtMs]: elapsedRealtime). */
@@ -81,6 +81,12 @@ object SpotifyPlayer {
     private data class Ducked(val deviceId: String, val before: Int, val duckedTo: Int)
 
     private var ducked: Ducked? = null
+    /** The device as read when the last alert began. */
+    private var seen: Device? = null
+    /** The device Zenith paused, until it plays again. */
+    private var pausedOn: String? = null
+    /** An alert wants the music stopped: a pause that waited for the network until its end is dropped. */
+    private var pauseWanted = false
     /** Lowering and putting back run in the order asked, never crossing. */
     private val duckOrder = Mutex()
 
@@ -172,7 +178,8 @@ object SpotifyPlayer {
                     if (d.duckedTo != to && setVolume(d.deviceId, to)) ducked = d.copy(duckedTo = to)
                     return@withLock
                 }
-                val device = activeDevice() ?: return@withLock
+                seen = activeDevice()
+                val device = seen ?: return@withLock
                 if (!SpotifyDuck.shouldDuck(device.type, device.supportsVolume, device.playing, SpotifyAuth.state.value.premium)) return@withLock
                 val before = device.volume ?: return@withLock
                 val to = SpotifyDuck.duckedVolume(before)
@@ -182,16 +189,42 @@ object SpotifyPlayer {
         }
     }
 
+    /** The music is low by now: the device stops, for an alert that pauses the music (setting). */
+    fun pauseRemote() {
+        pauseWanted = true
+        scope.launch {
+            duckOrder.withLock {
+                val device = seen ?: return@withLock
+                if (!pauseWanted || pausedOn != null) return@withLock
+                if (!SpotifyDuck.shouldPause(device.type, device.playing, SpotifyAuth.state.value.premium)) return@withLock
+                if (playback("pause", device.id)?.status in 200..299) {
+                    pausedOn = device.id
+                    poke(600)
+                }
+            }
+        }
+    }
+
+    /** The driver touched play or pause meanwhile: the music is not started again for them. */
+    fun forgetPause() {
+        pausedOn = null
+    }
+
     /**
-     * Zenith's sounds are over (the focus is given back): the lowered device goes back up in a short
+     * Zenith's sounds are over: a paused device plays again, still low, then goes back up in a short
      * fade ([SpotifyDuck.rampUp]), unless the driver changed its volume meanwhile.
      */
     fun restoreRemote() {
+        pauseWanted = false
         val turn = duckTurn.get()
         scope.launch {
             duckOrder.withLock {
+                if (ducked == null && pausedOn == null) return@withLock
+                val active = activeDevice()
+                // Zenith speaks again already: the end of that alert puts everything back.
+                if (!playAgain(active, turn)) return@withLock
                 val d = ducked ?: return@withLock
-                val now = activeDevice()?.takeIf { it.id == d.deviceId }?.volume
+                val now = active?.takeIf { it.id == d.deviceId }?.volume
                 val back = SpotifyDuck.restoreVolume(d.before, d.duckedTo, now)
                 if (back == null) {
                     ducked = null
@@ -212,6 +245,33 @@ object SpotifyPlayer {
             }
         }
     }
+
+    /** Plays again on the device Zenith paused, trying a few times; false when a new alert came first. */
+    private suspend fun playAgain(active: Device?, turn: Int): Boolean {
+        repeat(PLAY_TRIES) {
+            val id = pausedOn ?: return true
+            if (duckTurn.get() != turn) return false
+            // 403: Spotify says it plays already.
+            val done = !SpotifyDuck.shouldResume(id, active?.id) ||
+                playback("play", id)?.status.let { it in 200..299 || it == 403 }
+            if (done) {
+                pausedOn = null
+                poke(600)
+                return true
+            }
+            delay(1_000)
+        }
+        pausedOn = null
+        return true
+    }
+
+    private suspend fun playback(verb: String, deviceId: String): SpotifyAnswer? {
+        val answer = SpotifyAuth.request("PUT", "/v1/me/player/$verb", listOf("device_id" to deviceId))
+        if (answer?.status == 403 && answer.reason == "PREMIUM_REQUIRED") SpotifyAuth.notePremium(false)
+        return answer
+    }
+
+    private const val PLAY_TRIES = 4
 
     /** The device Spotify plays on (`GET /v1/me/player`). */
     private data class Device(val id: String, val type: String?, val volume: Int?, val supportsVolume: Boolean, val playing: Boolean)

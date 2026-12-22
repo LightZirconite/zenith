@@ -5,9 +5,10 @@ import Foundation
  * Makes room for Zenith's sounds, like a navigation app (Android's AudioDucker). The music ducks
  * under the beeps and the voice: iOS slides it down when Zenith's session activates with
  * duckOthers, and back up when it deactivates, a little after the last sound so close alerts do not
- * make it pump. The voice and the danger beeps pause it instead (setting, on by default): ducked
- * first, then interrupted (Spotify, Apple Music pause), and given back on deactivation (they
- * resume); a single chime never pauses it. One owner for tones, voice and
+ * make it pump. An alert, beep or voice, pauses it instead (setting, on by default): ducked first,
+ * then interrupted (Spotify, Apple Music pause), given back still low (they resume), then up again.
+ * When iOS refuses to interrupt (Zenith in the background), the players it can reach are paused
+ * directly ([MusicCenter], [SpotifyRemoteDuck]). One owner for tones, voice and
  * take-off, so one never releases the other's. Main thread only.
  */
 final class AudioFocus {
@@ -39,6 +40,8 @@ final class AudioFocus {
     static let holdMs = 900
     /** iOS's own duck ramp: the pause waits for the bottom of it. */
     static let fadeMs = 650
+    /** Time for a paused player to start again, ducked, before the volume goes back up. */
+    static let riseMs = 700
     /** Silence played before a sound on Bluetooth or CarPlay, which swallow the first samples. */
     static let bluetoothLeadMs = 300
 
@@ -66,6 +69,8 @@ final class AudioFocus {
         pausers += 1
         cancel(&toDuck)
         if held == .pause {
+            // The session may still be waiting to be handed back when Spotify was already put back.
+            SpotifyRemoteDuck.pause()
             whenReady?()
             return
         }
@@ -98,9 +103,8 @@ final class AudioFocus {
     }
 
     /**
-     * Ducks for a sound of [durationMs] starting now, the music back [holdMs] after it. [pause]: a
-     * sound that repeats (danger beeps): the music stops and stays stopped until [holdMs] after the
-     * last of them.
+     * Ducks for a sound of [durationMs] starting now, the music back [holdMs] after it. [pause]: the
+     * music stops, and stays stopped until [holdMs] after the last of these sounds (danger beeps).
      */
     func duckFor(durationMs: Int, holdMs: Int = AudioFocus.holdMs, pause: Bool = false) {
         acquire(pause: pause)
@@ -172,7 +176,7 @@ final class AudioFocus {
         holders = 0
         pausers = 0
         ready = []
-        releaseNow(tries: 0)
+        releaseNow(tries: 0, atOnce: true)
     }
 
     // MARK: -
@@ -211,6 +215,8 @@ final class AudioFocus {
     private func pauseNow(tries: Int = 0) {
         toPause = nil
         guard pausers > 0 else { return }
+        // Spotify on the car or a speaker needs no gap between our sounds.
+        if tries == 0 { SpotifyRemoteDuck.pause() }
         if held != .pause {
             if (sounding || speaking()) && tries < 40 {
                 toPause = schedule(after: 0.1) { [weak self] in self?.pauseNow(tries: tries + 1) }
@@ -223,6 +229,11 @@ final class AudioFocus {
                 held = .none
                 activate(.pause)
             }
+        }
+        if held != .pause {
+            // Refused (Waze or Maps in front), or no gap found: the players themselves are asked.
+            SpotifyRemoteDuck.pause(phoneToo: true)
+            MusicCenter.shared.pauseForAlert()
         }
         let waiting = ready
         ready = []
@@ -242,7 +253,8 @@ final class AudioFocus {
         activate(.duck)
     }
 
-    private func releaseNow(tries: Int) {
+    /** The music back: paused, it first plays again ducked, then goes up ([atOnce]: end of the drive). */
+    private func releaseNow(tries: Int, atOnce: Bool = false) {
         guard holders == 0 else { return }
         // Spotify on the car or a speaker goes back up now, never kept waiting for the hand-over below
         // (which can take seconds while a sound or a video still plays), and whatever became of the
@@ -253,16 +265,21 @@ final class AudioFocus {
         if held == .duck { try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers]) }
         // …and hand the session back once none of them sounds: on iOS that would cut them dead.
         if sounding && tries < 120 {
-            abandon = schedule(after: 0.2) { [weak self] in self?.releaseNow(tries: tries + 1) }
+            abandon = schedule(after: 0.2) { [weak self] in self?.releaseNow(tries: tries + 1, atOnce: atOnce) }
             return
         }
         do {
+            let paused = held == .pause
             try session.setActive(false, options: .notifyOthersOnDeactivation)
             held = .none
+            if paused && !atOnce {
+                activate(.duck)
+                abandon = schedule(after: Double(Self.riseMs) / 1000) { [weak self] in self?.releaseNow(tries: 0) }
+            }
         } catch {
             // Something else still holds the output (a video): tried again in a moment.
             if tries < 130 {
-                abandon = schedule(after: 0.4) { [weak self] in self?.releaseNow(tries: tries + 1) }
+                abandon = schedule(after: 0.4) { [weak self] in self?.releaseNow(tries: tries + 1, atOnce: atOnce) }
             } else {
                 held = .none
             }
@@ -273,6 +290,7 @@ final class AudioFocus {
         guard remoteDucked else { return }
         remoteDucked = false
         SpotifyRemoteDuck.restore()
+        MusicCenter.shared.resumeAfterAlert()
     }
 
     private func schedule(after seconds: Double, _ block: @escaping () -> Void) -> DispatchWorkItem {

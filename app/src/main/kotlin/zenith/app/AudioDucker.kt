@@ -12,12 +12,12 @@ import android.os.SystemClock
 /**
  * Makes room for Zenith's sounds, like a navigation app. The music ducks under the beeps and the
  * voice: Android slides it down and back up smoothly, a little after the last sound so close alerts
- * do not make it pump. The voice and the danger beeps pause it instead (setting, on by default:
- * ducked music under the beeps is neither heard nor quiet): it slides down first, then stops, and
- * plays on ducked if other beeps go on after them; a single chime never pauses it.
+ * do not make it pump. An alert, beep or voice, pauses it instead (setting, on by default: ducked
+ * music is not heard anyway): it slides down first, then stops, plays again still low, and slides
+ * back up. A player that does not stop or come back by itself is told to ([NowPlaying]).
  * One focus owner for the tones and the voice, so one never releases the other's. Spotify playing
- * on another device (car, speaker), out of the focus's reach, is lowered and put back at the same
- * moments through the driver's account ([SpotifyPlayer.duckRemote]).
+ * on another device (car, speaker), out of the focus's reach, is lowered, paused and put back at the
+ * same moments through the driver's account ([SpotifyPlayer.duckRemote]).
  */
 class AudioDucker(context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -37,8 +37,10 @@ class AudioDucker(context: Context) {
     private var duckedAtMs = 0L
     /** Spotify on another device was asked to go down: it comes back with the focus. */
     private var remoteDucked = false
+    /** The players were asked to stop: checked once the music is given back. */
+    private var musicStopped = false
 
-    /** [pause]: the music must stop rather than duck (spoken alerts, when the driver asked for it). */
+    /** [pause]: the music must stop rather than duck (alerts, unless the driver turned it off). */
     @Synchronized
     fun acquire(pause: Boolean = false) {
         holders++
@@ -77,9 +79,8 @@ class AudioDucker(context: Context) {
     }
 
     /**
-     * Ducks for a sound of [durationMs] starting now, the music back [holdMs] after it. [pause]: a
-     * sound that repeats (danger beeps): the music stops and stays stopped until [holdMs] after the
-     * last of them.
+     * Ducks for a sound of [durationMs] starting now, the music back [holdMs] after it. [pause]: the
+     * music stops, and stays stopped until [holdMs] after the last of these sounds (danger beeps).
      */
     fun duckFor(durationMs: Long, holdMs: Long = HOLD_MS, pause: Boolean = false) {
         acquire(pause)
@@ -108,24 +109,38 @@ class AudioDucker(context: Context) {
         handler.removeCallbacksAndMessages(null)
         holders = 0
         pausers = 0
-        releaseNow()
+        releaseNow(atOnce = true)
     }
 
+    /** The music back: paused, it first plays again ducked, then slides up ([RISE_MS]; [atOnce]: end of the drive). */
     @Synchronized
-    private fun releaseNow() {
-        if (holders == 0) {
-            held?.let(audio::abandonAudioFocusRequest)
-            held = null
-            if (remoteDucked) {
-                remoteDucked = false
-                SpotifyPlayer.restoreRemote()
-            }
+    private fun releaseNow(atOnce: Boolean = false) {
+        if (holders > 0) return
+        if (remoteDucked) {
+            remoteDucked = false
+            SpotifyPlayer.restoreRemote()
+        }
+        if (held === pauseFocus && !atOnce) {
+            playDucked()
+            handler.postDelayed(abandon, RISE_MS)
+            return
+        }
+        held?.let(audio::abandonAudioFocusRequest)
+        held = null
+        if (musicStopped) {
+            musicStopped = false
+            NowPlaying.resumeAfterAlert { audio.mode != AudioManager.MODE_NORMAL }
         }
     }
 
     @Synchronized
     private fun pauseNow() {
-        if (pausers > 0 && held !== pauseFocus) request(pauseFocus)
+        if (pausers == 0 || held === pauseFocus) return
+        musicStopped = true
+        // Before the request: it notes what plays.
+        NowPlaying.pauseForAlert()
+        request(pauseFocus)
+        SpotifyPlayer.pauseRemote()
     }
 
     /**
@@ -135,6 +150,10 @@ class AudioDucker(context: Context) {
     @Synchronized
     private fun duckNow() {
         if (pausers > 0 || holders == 0 || held !== pauseFocus) return
+        playDucked()
+    }
+
+    private fun playDucked() {
         audio.abandonAudioFocusRequest(pauseFocus)
         held = null
         request(duckFocus)
@@ -149,10 +168,13 @@ class AudioDucker(context: Context) {
     private fun focus(gain: Int) = AudioFocusRequest.Builder(gain).setAudioAttributes(attributes).build()
 
     companion object {
-        private const val HOLD_MS = 900L
+        const val HOLD_MS = 900L
 
         /** Android's own duck ramp takes about half a second: the pause waits for the bottom of it. */
         private const val FADE_MS = 650L
+
+        /** Time for a paused player to start again, ducked, before the volume slides back up. */
+        private const val RISE_MS = 700L
 
         /** Silence played before a sound on Bluetooth. */
         const val BLUETOOTH_LEAD_MS = 300

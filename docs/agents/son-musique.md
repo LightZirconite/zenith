@@ -6,8 +6,8 @@ Voisins : la mise en page du Canvas et de la carte, le mode musique selon la vit
 
 ## À ne pas casser
 
-- **Musique en pause pendant les alertes**, activé par défaut (clé `alerts_pause`) : la voix et les bips de danger mettent la musique en pause ; désactivé, ils la baissent seulement. Les anciennes clés `voice_pause` et `pause_music` sont supprimées au chargement : ne pas les relire.
-- **Jamais de coupure nette** : la musique est baissée d'abord, mise en pause 0,65 s plus tard, et rendue en fondu.
+- **Musique en pause pendant les alertes**, activé par défaut (clé `alerts_pause`) : toute alerte, bip ou voix, met la musique ou la vidéo en pause (« autant la mettre en pause, baissée on ne l'entend pas ») ; désactivé, elle baisse seulement. Les anciennes clés `voice_pause` et `pause_music` sont supprimées au chargement : ne pas les relire.
+- **Jamais de coupure nette** : la musique est baissée d'abord, mise en pause 0,65 s plus tard, relancée encore basse, puis remontée en fondu.
 - **Au décollage, la musique est seulement baissée, jamais en pause.** Ne pas revenir à la pause : un lecteur mis en pause ne repart que s'il le veut bien (YouTube surtout ne repartait pas).
 - **Un seul propriétaire du focus audio** pour les bips et la voix (`AudioDucker` sur Android, `AudioFocus` sur iPhone) : deux propriétaires se rendent le focus l'un à l'autre.
 - **Sons originaux synthétisés** (`Tones.kt`), jamais ceux de Coyote (protégés). Doux : fondus d'entrée et de sortie, pas de fin nette, pas de clochette aiguë ni d'impact agressif.
@@ -26,10 +26,11 @@ Android : `AudioDucker.kt`. iPhone : `AudioFocus` (détail dans `docs/agents/ios
 - Baisse : `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` (Android descend la musique à environ 20 % et la remonte, en fondu). Pause : `AUDIOFOCUS_GAIN_TRANSIENT`, prise 0,65 s après la baisse (`FADE_MS`).
 - `AudioDucker.acquire(pause)`, `release(pause, holdMs)`, `duckFor(durationMs, holdMs, pause)`. La musique est rendue 0,9 s après le dernier son (`HOLD_MS` = 900 ; 1,5 s était jugé trop long : « il a fini de parler et ça ne remonte pas »).
 - Bips de danger : `Tones.play(DANGER, pauseMusic)`. Entre deux bips (jusqu'à 2 s d'écart) la musique reste baissée ou en pause au lieu de pomper : maintien de 2,6 s (`DANGER_HOLD_MS`), donc reprise 2,6 s après le dernier bip.
-- Un carillon seul (itinéraire de contrôle, danger, voiture radar sans la voix) ne fait que baisser la musique, même avec le réglage activé.
+- **Un bip seul met aussi en pause** (voix coupée, ou autoradio sans voix française) : ne pas revenir à la baisse seule, l'auteur trouvait que le réglage « ne marchait pas ».
+- **Retour progressif** : le focus de pause est rendu et repris aussitôt en baisse, le lecteur repart à 20 %, puis Android le remonte 0,7 s plus tard (`RISE_MS`, `riseMs` sur iPhone). Fin de conduite : rendu d'un coup.
+- **Lecteur qui n'obéit pas** (`NowPlaying.pauseForAlert` / `resumeAfterAlert`, règles dans `core/AlertPause`, accès aux notifications nécessaire) : ce qui jouait est noté avant la pause ; encore en lecture 0,6 s après, il est mis en pause par sa session ; encore en pause 0,8 s après le retour, il est relancé. Jamais relancé : ce qui ne jouait pas avant, si autre chose joue, pendant un appel, ou si le conducteur a touché lecture / pause sur la carte. Une vidéo envoyée sur une télé (lecture à distance hors Spotify) n'est pas touchée.
 - La voix finie, si des bips continuent avec le réglage désactivé, la musique rejoue baissée : il faut rendre le focus puis le reprendre en baisse (un lecteur en pause ne reprend qu'au retour du focus).
 - Bips de danger muets pendant que la voix parle.
-- À surveiller : certains lecteurs (YouTube surtout) ne repartent pas seuls après une pause. Si la musique ne repart pas après une alerte, le réglage désactivé ne fait que la baisser. Piste pas faite (demander à l'auteur avant) : relancer nous-mêmes le lecteur par sa session média.
 
 ## Voix (`Speaker.kt`)
 
@@ -136,22 +137,24 @@ Portage de l'iPhone, pour ceux qui n'arrivent pas à débloquer l'accès aux not
 - Sans Premium (403 `PREMIUM_REQUIRED`) : précédent / pause / suivant grisés, glissement coupé. Appris à la première commande, réappris à chaque conduite.
 - Réglages : ligne « Compte Spotify », « Se connecter à Spotify » / « Se déconnecter ». Le compte compte comme l'étape « Musique » des autorisations (voir `docs/agents/conduite.md`).
 
-## Spotify baissé sur un autre appareil (`core/SpotifyDuck.kt`, testé)
+## Spotify baissé et mis en pause sur un autre appareil (`core/SpotifyDuck.kt`, testé)
 
-Quand Spotify joue en Connect (autoradio, enceinte), la baisse du téléphone ne l'atteint pas. Avec le compte connecté, Zenith baisse cet appareil par la Web API aux mêmes moments que la musique du téléphone.
+Quand Spotify joue en Connect (autoradio, enceinte), la baisse du téléphone ne l'atteint pas. Avec le compte connecté, Zenith baisse cet appareil, le met en pause et le relance par la Web API aux mêmes moments que la musique du téléphone.
 
 - `GET /v1/me/player` puis `PUT /v1/me/player/volume?volume_percent=&device_id=`.
 - Seulement si l'appareil actif n'est pas un téléphone (type autre que `Smartphone`), accepte le volume, joue, et si le compte n'est pas connu comme non Premium. Un téléphone n'est jamais baissé à distance : iOS 16+ ne donne aux apps que « iPhone » comme nom, Spotify dit « iPhone de … », l'iPhone était pris pour un autre appareil et baissé deux fois.
 - Volume baissé au quart (`SHARE` 0,25), 10 % au moins (`FLOOR`) ; remis seulement s'il est encore à la valeur baissée (le conducteur ne l'a pas changé).
 - **Remontée en fondu** : paliers à 45 %, 75 %, 92 %, 100 % de l'écart (`SpotifyDuck.rampUp`), 120 ms entre deux requêtes (`RAMP_STEP_MS`). Si Zenith reparle pendant la remontée, elle s'arrête et l'appareil redescend au même niveau (le volume d'origine est gardé).
+- **Pause** (réglage `alerts_pause`) : `PUT /v1/me/player/pause?device_id=` une fois le volume bas (`pauseRemote`), même si l'appareil n'accepte pas le volume ; oubliée si l'alerte finit avant que le réseau réponde. Au retour, `PUT /v1/me/player/play` encore bas (4 essais, 1 s d'écart), puis la remontée ; pas si la musique est passée sur un autre appareil (`SpotifyDuck.shouldResume`). Ne pas se fier à « ça joue déjà » : juste après la pause, Spotify peut encore le répondre et la musique resterait coupée.
+- Sans compte connecté mais avec l'accès aux notifications (Android), la session de Spotify le met quand même en pause, sans la baisse avant.
 - Jamais bloquant : le son part tout de suite, les requêtes suivent en fond.
 - Android : branché sur `AudioDucker` (à la prise du focus, rendu 0,9 s après le dernier son). iPhone : mêmes règles par `Bridge`, `SpotifyRemoteDuck` branché sur `AudioFocus` (voir `docs/agents/ios.md`).
 
 ## Non vérifié sur un téléphone
 
-- Pause de la musique pendant les alertes, et sa reprise selon le lecteur (YouTube surtout).
+- Pause de la musique et des vidéos à chaque alerte, reprise en douceur, relance d'un lecteur qui ne repart pas (YouTube surtout).
 - Sons épinglés sur le Bluetooth : le double son (téléphone puis Bluetooth) a-t-il disparu ?
-- Spotify baissé sur l'autoradio ou une enceinte, et sa remontée en fondu (non vérifié en voiture).
+- Spotify baissé puis mis en pause sur l'autoradio ou une enceinte, sa reprise et sa remontée en fondu (non vérifié en voiture).
 - Musique baissée pendant le décollage puis remontée au boum.
 - Niveau des sons de boutons et du décollage par rapport aux alertes, selon le volume.
 - Canvas sur Deezer, YouTube Music et Apple Music ; glissement et boutons ±10 s sur une vidéo YouTube.

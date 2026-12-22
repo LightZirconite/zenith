@@ -2,8 +2,8 @@ import Foundation
 import ZenithCore
 
 /**
- * Spotify lowered on another device (Spotify Connect: the car's head unit, a speaker) while Zenith
- * speaks, then put back: iOS's ducking only reaches what this phone plays. Same rules as Android
+ * Spotify lowered, then paused (setting), on another device (Spotify Connect: the car's head unit, a
+ * speaker) while Zenith speaks, then put back: iOS's ducking only reaches what this phone plays. Same rules as Android
  * (core SpotifyDuck): only another device that takes volume commands, music playing, Premium
  * (Spotify refuses otherwise); never put back if the driver changed the volume meanwhile. Calls run
  * one after the other, off the alert's way (fire and forget). Main thread.
@@ -11,6 +11,13 @@ import ZenithCore
 enum SpotifyRemoteDuck {
     private static var ducked: (deviceId: String, before: Int32, to: Int32)?
     private static var last: Task<Void, Never>?
+    /** The player as read when the last alert began. */
+    private static var seen: (PlayerState, PlayerState.Device)?
+    /** The device Zenith paused, until it plays again. */
+    private static var pausedOn: String?
+    /** An alert wants the music stopped: a pause that waited for the network until its end is dropped. */
+    private static var pauseWanted = false
+    private static let playTries = 4
 
     /** Counts the ducks asked: a way back up stops as soon as a newer one comes. */
     private static var turn = 0
@@ -27,7 +34,8 @@ enum SpotifyRemoteDuck {
                 }
                 return
             }
-            guard let found = await activeDevice(), let id = found.1.id, let volume = found.1.volumePercent else { return }
+            seen = await activeDevice()
+            guard let found = seen, let id = found.1.id, let volume = found.1.volumePercent else { return }
             let (player, device) = found
             let premium: Int32 = SpotifyAuth.shared.premium.map { $0 ? 1 : 0 } ?? -1
             guard Bridge.shared.spotifyShouldDuck(
@@ -42,14 +50,41 @@ enum SpotifyRemoteDuck {
     }
 
     /**
-     * Zenith is done (the music no longer ducked): the device back to its volume in a short fade
-     * (core SpotifyDuck.rampUp), unless the driver changed it meanwhile.
+     * The music is low by now: the device stops, for an alert that pauses the music (setting).
+     * [phoneToo]: iOS refused to interrupt this phone's own music, Spotify is asked instead.
+     */
+    static func pause(phoneToo: Bool = false) {
+        pauseWanted = true
+        chain {
+            guard pauseWanted, pausedOn == nil, let (player, device) = seen, let id = device.id else { return }
+            let premium: Int32 = SpotifyAuth.shared.premium.map { $0 ? 1 : 0 } ?? -1
+            guard Bridge.shared.spotifyShouldPause(
+                deviceType: device.type, playing: player.isPlaying ?? false, premium: premium, phoneToo: phoneToo
+            ), let answer = await playback("pause", id), (200..<300).contains(answer.status) else { return }
+            pausedOn = id
+            MusicCenter.shared.spotifyMoved()
+        }
+    }
+
+    /** The driver touched play or pause meanwhile: the music is not started again for them. */
+    static func forgetPause() {
+        pausedOn = nil
+    }
+
+    /**
+     * Zenith is done: a paused device plays again, still low, then goes back to its volume in a short
+     * fade (core SpotifyDuck.rampUp), unless the driver changed it meanwhile.
      */
     static func restore() {
+        pauseWanted = false
         let mine = turn
         chain {
+            guard ducked != nil || pausedOn != nil else { return }
+            let active = await activeDevice()
+            // Zenith speaks again already: the end of that alert puts everything back.
+            guard await playAgain(active, turn: mine) else { return }
             guard let d = ducked else { return }
-            let now = await activeDevice().flatMap { $0.1.id == d.deviceId ? $0.1.volumePercent : nil } ?? -1
+            let now = active.flatMap { $0.1.id == d.deviceId ? $0.1.volumePercent : nil } ?? -1
             let back = Bridge.shared.spotifyRestoreVolume(before: d.before, duckedTo: d.to, now: Int32(now))
             guard back >= 0 else {
                 ducked = nil
@@ -69,6 +104,33 @@ enum SpotifyRemoteDuck {
             }
             ducked = nil
         }
+    }
+
+    /** Plays again on the device Zenith paused, trying a few times; false when a new alert came first. */
+    @MainActor
+    private static func playAgain(_ active: (PlayerState, PlayerState.Device)?, turn mine: Int) async -> Bool {
+        for _ in 0..<playTries {
+            guard let id = pausedOn else { return true }
+            if turn != mine { return false }
+            var done = !Bridge.shared.spotifyShouldResume(pausedOn: id, activeOn: active?.1.id)
+            // 403: Spotify says it plays already.
+            if !done, let answer = await playback("play", id) { done = (200..<300).contains(answer.status) || answer.status == 403 }
+            if done {
+                pausedOn = nil
+                MusicCenter.shared.spotifyMoved()
+                return true
+            }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        pausedOn = nil
+        return true
+    }
+
+    @MainActor
+    private static func playback(_ verb: String, _ deviceId: String) async -> SpotifyAnswer? {
+        let answer = await SpotifyAuth.shared.request("PUT", "/v1/me/player/\(verb)", query: [("device_id", deviceId)])
+        if let answer, answer.status == 403, answer.reason == "PREMIUM_REQUIRED" { SpotifyAuth.shared.notePremium(false) }
+        return answer
     }
 
     private static func chain(_ work: @escaping @MainActor () async -> Void) {
