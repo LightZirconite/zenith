@@ -54,7 +54,8 @@ final class LiveActivityManager {
         request(Self.state(nil))
     }
 
-    func update(_ s: Snapshot) {
+    /** [s] nil: the GPS still searching, or not found. */
+    func update(_ s: Snapshot?) {
         let state = Self.state(s)
         guard let activity else {
             if wanted, Date().timeIntervalSince(lastAsk) >= Self.askEvery { request(state) }

@@ -24,8 +24,16 @@ enum GpsOutage {
     case lost
     /** Location turned off on the iPhone, or Zenith's permission taken back. */
     case off
+    /** Not one fix since the drive started. */
+    case never
 
-    var label: String { self == .off ? "Localisation désactivée" : "GPS perdu" }
+    var label: String {
+        switch self {
+        case .lost: return "GPS perdu"
+        case .off: return "Localisation désactivée"
+        case .never: return "GPS introuvable"
+        }
+    }
 }
 
 /** A road around the car, for the small window's map. */

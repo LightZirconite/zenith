@@ -254,9 +254,18 @@ object Bridge {
     fun vehicleExitOnFix(v: VehicleExit, nowMs: Long, speedKmh: Int, roadClass: String?): Boolean =
         v.onFix(nowMs, speedKmh.takeIf { it >= 0 }, roadClass)
 
-    /** No fix for [silenceMs] and no estimated position: the screen says "GPS perdu" (see GpsLoss). */
-    fun gpsLost(silenceMs: Long, coasting: Boolean, lastSpeedKmh: Int): Boolean =
-        GpsLoss.lost(silenceMs, coasting, lastSpeedKmh.takeIf { it >= 0 })
+    /**
+     * No fix for [silenceMs] and no estimated position: the screen says "GPS perdu" (see GpsLoss).
+     * [roughAgeMs]: age of the last position from Wi-Fi or the cell towers; -1 none.
+     */
+    fun gpsLost(silenceMs: Long, coasting: Boolean, lastSpeedKmh: Int, roughAgeMs: Long): Boolean =
+        GpsLoss.lost(silenceMs, coasting, lastSpeedKmh.takeIf { it >= 0 }, roughAgeMs.takeIf { it >= 0 })
+
+    /** Not one fix since the drive started: "GPS introuvable". */
+    fun gpsNever(sinceStartMs: Long): Boolean = GpsLoss.never(sinceStartMs)
+
+    /** This position comes from Wi-Fi or the cell towers: no fix for the drive (see GpsLoss.rough). */
+    fun roughPosition(accuracyM: Double, speedKnown: Boolean): Boolean = GpsLoss.rough(accuracyM, speedKnown)
 
     private var gpsVoice = GpsLossVoice()
 
@@ -266,8 +275,8 @@ object Bridge {
     }
 
     /** Asked every second: what to say about a signal that stays lost, or its return; empty for nothing (GpsLossVoice). */
-    fun gpsVoice(lost: Boolean, off: Boolean, nowMs: Long): String =
-        runCatching { gpsVoice.step(lost, off, nowMs)?.text }.getOrNull() ?: ""
+    fun gpsVoice(lost: Boolean, off: Boolean, never: Boolean, nowMs: Long): String =
+        runCatching { gpsVoice.step(lost, off, nowMs, never)?.text }.getOrNull() ?: ""
 
     fun dangerBeeps() = DangerBeeps()
 

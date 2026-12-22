@@ -19,7 +19,8 @@ struct ZenithApp: App {
 
 /**
  * Launch, including a background relaunch by a significant location change (the motion start
- * watches again at once), and notifications shown even while Zenith is in front.
+ * watches again at once, and picks up a drive iOS had cut), and notifications shown even while
+ * Zenith is in front.
  */
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -47,5 +48,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .sound]
+    }
+
+    /** "Zenith s'est arrêté" touched: the drive iOS had cut goes on. The other notifications only open Zenith. */
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        let cut = response.notification.request.identifier == DriveEngine.cutNotice
+        DispatchQueue.main.async {
+            if cut { DriveEngine.shared.resumeFromNotice() }
+            completionHandler()
+        }
     }
 }

@@ -11,8 +11,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     /** No French voice on this phone (seen at the last drive): the settings say how to get one. */
     static var frenchMissing: Bool { VoiceStatus.shared.frenchMissing }
 
-    private let synth = AVSpeechSynthesizer()
-    private let voice: AVSpeechSynthesisVoice?
+    private var synth = AVSpeechSynthesizer()
+    private var voice = Speaker.frenchVoice
     /** Utterances queued or speaking → whether each one paused the music. */
     private var queued: [ObjectIdentifier: Bool] = [:]
     /** Utterances not handed to the synthesizer yet: they wait for the music to be paused. */
@@ -21,24 +21,33 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     /** A spoken alert is queued or under way (danger beeps wait for it). */
     var speaking: Bool { !queued.isEmpty }
 
-    /** Looked up once (listing the voices is slow): warmed up off the main thread at launch. */
-    static let frenchVoice: AVSpeechSynthesisVoice? = bestFrenchVoice()
+    /** Kept once found (listing the voices is slow); looked for again at each drive while there is none. */
+    private static var frenchVoice: AVSpeechSynthesisVoice?
 
-    /** Finds the voice in the background, so "Démarrer" never waits for it. */
-    static func prewarm() {
-        DispatchQueue.global(qos: .utility).async {
-            let missing = frenchVoice == nil
-            DispatchQueue.main.async { VoiceStatus.shared.frenchMissing = missing }
+    /** Finds the voice in the background at launch, so "Démarrer" never waits for it. */
+    static func prewarm() { look { _ in } }
+
+    private static func look(_ found: @escaping (AVSpeechSynthesisVoice?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let voice = bestFrenchVoice()
+            DispatchQueue.main.async {
+                frenchVoice = voice
+                VoiceStatus.shared.frenchMissing = voice == nil
+                found(voice)
+            }
         }
     }
 
     override init() {
-        voice = Self.frenchVoice
         super.init()
-        VoiceStatus.shared.frenchMissing = voice == nil
+        prepare()
+        AudioFocus.shared.speaking = { [weak self] in self?.synth.isSpeaking ?? false }
+        if voice == nil { Self.look { [weak self] in self?.voice = $0 } }
+    }
+
+    private func prepare() {
         synth.usesApplicationAudioSession = true
         synth.delegate = self
-        AudioFocus.shared.speaking = { [weak self] in self?.synth.isSpeaking ?? false }
     }
 
     /**
@@ -77,9 +86,19 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         }
         // A synthesizer that never reports back (audio services restarted mid-sentence) would keep the
         // danger beeps silent and the music low for the rest of the drive: past a generous deadline
-        // (the silence before it, slow speech, whatever is queued ahead) the utterance counts as over.
+        // (the silence before it, slow speech, whatever is queued ahead) another one takes its place.
         let deadline = Double(wait) / 1000 + 8 + Double(text.count) * 0.15 + Double(queued.count) * 6
-        DispatchQueue.main.asyncAfter(deadline: .now() + deadline) { [weak self] in self?.finished(u) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + deadline) { [weak self] in self?.expire(u) }
+    }
+
+    /** [u] never reported back: a new synthesizer, or the next alerts would go the same way. */
+    private func expire(_ u: AVSpeechUtterance) {
+        guard queued[ObjectIdentifier(u)] != nil else { return }
+        NSLog("Zenith voice: no answer, started again")
+        synth.delegate = nil
+        shutdown()
+        synth = AVSpeechSynthesizer()
+        prepare()
     }
 
     func shutdown() {

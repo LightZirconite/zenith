@@ -39,4 +39,13 @@ class GpsLossVoiceTest {
         val heard = (0L..15_000L step 1_000L).mapNotNull { voice.step(lost = false, off = true, nowMs = it) }
         assertEquals(listOf(GpsLossVoice.Say.OFF), heard)
     }
+
+    @Test
+    fun `a signal never found is said, then found`() {
+        val voice = GpsLossVoice()
+        val heard = (0L..60_000L step 1_000L).mapNotNull { voice.step(lost = false, off = false, nowMs = it, never = true) }
+        assertEquals(listOf(GpsLossVoice.Say.NEVER), heard)
+        assertEquals(GpsLossVoice.Say.FOUND, voice.step(lost = false, off = false, nowMs = 61_000L))
+        assertNull(voice.step(lost = false, off = false, nowMs = 62_000L))
+    }
 }
