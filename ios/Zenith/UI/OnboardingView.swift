@@ -77,7 +77,7 @@ struct OnboardingView: View {
                 }
                 .cascade(2 + index)
             }
-            .animation(.spring(response: 0.4, dampingFraction: 0.85), value: steps)
+            .animation(Moves.glide, value: steps)
 
             Spacer(minLength: 12)
         }
@@ -223,8 +223,8 @@ private struct OnboardingProgress: View {
                 }
                 .clipShape(Capsule())
         }
-        .animation(.easeInOut(duration: 0.6), value: full)
-        .animation(.spring(response: 0.44, dampingFraction: 0.75), value: done)
+        .animation(Moves.drift, value: full)
+        .animation(Moves.arrive, value: done)
     }
 
     private func fill(_ color: Color) -> LinearGradient {
@@ -246,15 +246,12 @@ private struct OnboardingGoButton: View {
                 .foregroundStyle(Zen.onProminent)
                 .multilineTextAlignment(.center)
                 .id(missing)
-                .transition(.asymmetric(
-                    insertion: .move(edge: .bottom).combined(with: .opacity),
-                    removal: .move(edge: .top).combined(with: .opacity)
-                ))
+                .transition(Moves.roll)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 18)
         .glass(shape, color: Zen.prominent)
-        .animation(.spring(response: 0.31, dampingFraction: 0.75), value: missing)
+        .animation(Moves.touch, value: missing)
         .background {
             if ready {
                 // A ring of green light breathing out of the button, over and over.
@@ -336,10 +333,7 @@ private struct OnboardingStepCard: View {
                             .foregroundStyle(.black)
                     }
                     .frame(width: 30, height: 30)
-                    .transition(.asymmetric(
-                        insertion: .scale(scale: 0.3).combined(with: .opacity),
-                        removal: .scale(scale: 0.6).combined(with: .opacity)
-                    ))
+                    .transition(Moves.mark)
                 } else {
                     Text(action)
                         .font(.system(size: 14, weight: .semibold))
@@ -349,13 +343,10 @@ private struct OnboardingStepCard: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
                         .glass(Capsule(), color: OnboardingPalette.accent)
-                        .transition(.asymmetric(
-                            insertion: .scale(scale: 0.3).combined(with: .opacity),
-                            removal: .scale(scale: 0.6).combined(with: .opacity)
-                        ))
+                        .transition(Moves.mark)
                 }
             }
-            .animation(.spring(response: 0.31, dampingFraction: 0.45), value: granted)
+            .animation(Moves.pop, value: granted)
         }
         .padding(18)
         .background {
@@ -365,7 +356,7 @@ private struct OnboardingStepCard: View {
                 endPoint: .trailing
             )
             .opacity(granted ? 1 : 0)
-            .animation(.easeInOut(duration: 0.6), value: granted)
+            .animation(Moves.drift, value: granted)
         }
         .glass(shape, color: OnboardingPalette.surface)
         .tap(enabled: !granted, shape: shape, sound: .open, lift: 0.98, action: onTap)

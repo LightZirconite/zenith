@@ -1,14 +1,6 @@
 package zenith.app
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -27,8 +19,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -73,6 +69,9 @@ fun PracticeScreen(
 ) {
     val lastKnown by DriveState.lastKnown.collectAsState()
     val outage by DriveState.gpsOutage.collectAsState()
+    // The last one kept, so the chip leaves with its own words.
+    var outageShown by remember { mutableStateOf(GpsOutage.LOST) }
+    LaunchedEffect(outage) { outage?.let { outageShown = it } }
     val bg = zen.bg
     val practice = snapshot?.practice
     Box(Modifier.fillMaxSize().background(bg)) {
@@ -97,20 +96,17 @@ fun PracticeScreen(
         ) {
             Column(Modifier.widthIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PracticeChip(if (demo) "Entraînement au permis · trajet simulé" else "Entraînement au permis · son coupé", listOf(PracticeTeal))
-                AnimatedVisibility(visible = !demo && outage != null, enter = fadeIn(), exit = fadeOut()) {
-                    PracticeChip(outage?.label ?: "", listOf(PracticeOrange))
+                Appear(!demo && outage != null, room = true) {
+                    PracticeChip(outageShown.label, listOf(PracticeOrange))
                 }
-                AnimatedVisibility(visible = !demo && (data.loading || data.error != null), enter = fadeIn(), exit = fadeOut()) {
+                Appear(!demo && (data.loading || data.error != null), room = true) {
                     PracticeChip(data.error ?: "Chargement des routes…", listOf(Color(0xFF8E8E93)))
                 }
                 // What comes next, with as many dots as the vibration has pulses.
                 val next = practice?.next
                 AnimatedContent(
                     next?.label to next?.buzz,
-                    transitionSpec = {
-                        (fadeIn(tween(250)) + scaleIn(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), initialScale = 0.85f))
-                            .togetherWith(fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.9f))
-                    },
+                    transitionSpec = { arriving() togetherWith leaving() },
                     label = "practiceNext",
                 ) { (label, buzz) ->
                     if (label != null && buzz != null) {

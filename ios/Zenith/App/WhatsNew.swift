@@ -124,50 +124,38 @@ struct WhatsNewWindow: View {
     let onClose: () -> Void
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            Color.black.opacity(0.55).ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture {}
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 12) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(Circle().fill(Color(.sRGB, red: 0x0A / 255, green: 0x84 / 255, blue: 0xFF / 255, opacity: 1)))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Nouveautés")
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(Zen.text)
-                        if case .shown(let version, _) = state {
-                            Text("Version \(version)")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Zen.dim)
-                        }
+        GlassWindow {
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(Color(.sRGB, red: 0x0A / 255, green: 0x84 / 255, blue: 0xFF / 255, opacity: 1)))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Nouveautés")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(Zen.text)
+                    if case .shown(let version, _) = state {
+                        Text("Version \(version)")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Zen.dim)
                     }
                 }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) { content }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(maxHeight: 420)
-                Text("Super")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Zen.onProminent)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .glass(RoundedRectangle(cornerRadius: 18, style: .continuous), color: Zen.prominent)
-                    .tap(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), sound: .close, glow: PressShade, action: onClose)
-                    .padding(.top, 18)
             }
-            .padding(20)
-            .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .frame(maxWidth: 520)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
-            .transition(.move(edge: .bottom).combined(with: .scale(scale: 0.9)).combined(with: .opacity))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) { content }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: 420)
+            Text("Super")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Zen.onProminent)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .glass(RoundedRectangle(cornerRadius: 18, style: .continuous), color: Zen.prominent)
+                .tap(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), sound: .close, glow: PressShade, action: onClose)
+                .padding(.top, 18)
         }
-        .onAppear { UiSound.play(.open) }
     }
 
     @ViewBuilder

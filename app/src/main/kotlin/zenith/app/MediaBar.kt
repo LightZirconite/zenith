@@ -3,18 +3,15 @@ package zenith.app
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,7 +22,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,7 +48,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -63,10 +58,11 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -81,6 +77,7 @@ import zenith.core.Cockpit
 import zenith.core.DriveSnapshot
 import zenith.core.PlaybackProgress
 import kotlin.math.abs
+import zenith.core.Moves
 
 
 /** How far the strip must travel for a swipe to change track (about 120 dp of finger). */
@@ -113,7 +110,7 @@ fun MusicBackdrop(
     var videoShown by remember(video) { mutableStateOf(false) }
     var videoFailed by remember(video) { mutableStateOf(false) }
     val videoAlpha by animateFloatAsState(if (!videoShown) 0f else if (calm) 0.45f else 1f, tween(900), label = "canvas")
-    val artAlpha by animateFloatAsState(if (calm) 0.3f else 0.62f, tween(600), label = "backdrop")
+    val artAlpha by animateFloatAsState(if (calm) 0.3f else 0.62f, Moves.DRIFT.spec(), label = "backdrop")
     val backdrop = remember(media.art) { media.art?.let(::tiny) }
     // The top fades to transparent (a mask, not a black band): faint high up, whole where the map has gone.
     // In landscape it comes in from the right instead, under the speed, beside the map.
@@ -216,7 +213,7 @@ fun MediaBar(
     val canSwipe by rememberUpdatedState(media.canControl)
     val swipe = remember { Animatable(0f) }
     val threshold = with(LocalDensity.current) { SWIPE_THRESHOLD.toPx() }
-    val settle = spring<Dp>(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow)
+    val settle = Moves.GLIDE.spec<Dp>()
     val height by animateDpAsState(
         when (form) {
             Cockpit.Player.BIG -> BIG_PLAYER_HEIGHT
@@ -246,7 +243,7 @@ fun MediaBar(
                 var drift = 0f
                 var armed = false
                 var lastChangeMs = 0L
-                fun settle() = scope.launch { swipe.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow)) }
+                fun settle() = scope.launch { swipe.animateTo(0f, Moves.ARRIVE.spec()) }
                 detectDragGestures(
                     onDragStart = { _ ->
                         drift = 0f
@@ -304,7 +301,13 @@ fun MediaBar(
         val forward: @Composable () -> Unit = {
             if (media.video) SeekButton("+10", "Avancer de 10 secondes") { onSeek(10_000) } else GlyphButton(Glyph.NEXT, "Suivant", control, onNext)
         }
-        Crossfade(form, slide, animationSpec = tween(260), label = "playerForm") { shown ->
+        AnimatedContent(
+            form,
+            slide,
+            transitionSpec = { fadeIn(tween(Moves.FADE_IN_MS)) togetherWith fadeOut(tween(Moves.FADE_OUT_MS)) },
+            label = "playerForm",
+        ) { shown ->
+            Box(mist()) {
             when (shown) {
                 Cockpit.Player.BIG -> Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -346,6 +349,7 @@ fun MediaBar(
                     GlyphButton(if (media.playing) Glyph.PAUSE else Glyph.PLAY, if (media.playing) "Pause" else "Lecture", control, onPlayPause, sound = if (media.playing) UiSound.Kind.PAUSE else UiSound.Kind.PLAY)
                     forward()
                 }
+            }
             }
         }
         // The thin line along the bottom edge; the big player has its own bar.
@@ -565,8 +569,8 @@ private fun PlayButton(playing: Boolean, enabled: Boolean, onClick: () -> Unit, 
         AnimatedContent(
             playing,
             transitionSpec = {
-                (scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium), initialScale = 0.4f) + fadeIn(tween(120)))
-                    .togetherWith(scaleOut(tween(120), targetScale = 0.4f) + fadeOut(tween(100)))
+                (scaleIn(Moves.POP.spec(), initialScale = 0.5f) + fadeIn(tween(Moves.FADE_OUT_MS)))
+                    .togetherWith(scaleOut(Moves.TOUCH.spec(), targetScale = 0.5f) + fadeOut(tween(Moves.FADE_OUT_MS)))
             },
             contentAlignment = Alignment.Center,
             label = "playGlyph",
@@ -585,8 +589,8 @@ private fun HeartButton(liked: Boolean, onClick: () -> Unit) {
     LaunchedEffect(liked) {
         if (liked == seen) return@LaunchedEffect
         seen = liked
-        pop.snapTo(if (liked) 1.45f else 0.7f)
-        pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMediumLow))
+        pop.snapTo(if (liked) 1.35f else 0.75f)
+        pop.animateTo(1f, Moves.POP.spec())
     }
     Box(
         Modifier.size(44.dp)

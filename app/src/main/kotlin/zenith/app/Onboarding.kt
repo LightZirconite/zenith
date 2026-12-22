@@ -19,24 +19,23 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -83,6 +82,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import zenith.core.Moves
 import zenith.core.ReleaseNotes
 import zenith.core.UpdateReminder
 
@@ -396,8 +396,8 @@ fun Onboarding(
 /** How many of the permissions are granted: a bar of light filling with a spring, green when full. */
 @Composable
 private fun Progress(done: Int, total: Int, modifier: Modifier = Modifier) {
-    val k by animateFloatAsState(done / total.toFloat(), spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessLow), label = "progress")
-    val color by animateColorAsState(if (done == total) Green else Accent, tween(600), label = "progressColor")
+    val k by animateFloatAsState(done / total.toFloat(), Moves.GLIDE.spec(), label = "progress")
+    val color by animateColorAsState(if (done == total) Green else Accent, tween(Moves.FADE_IN_MS), label = "progressColor")
     Column(modifier) {
         Text("$done sur $total", color = zen.text.copy(alpha = 0.6f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
@@ -441,10 +441,7 @@ private fun GoButton(missing: Int, onClick: () -> Unit) {
     ) {
         AnimatedContent(
             missing,
-            transitionSpec = {
-                (slideInVertically(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(tween(250)))
-                    .togetherWith(slideOutVertically(tween(250)) { -it } + fadeOut(tween(200)))
-            },
+            transitionSpec = { rolling() },
             label = "goText",
         ) { left ->
             Text(
@@ -485,7 +482,7 @@ private fun Step(
         }
         seen = granted
     }
-    val edge by animateColorAsState(if (granted) Green.copy(alpha = 0.35f) else Color.Transparent, tween(600), label = "stepEdge")
+    val edge by animateColorAsState(if (granted) Green.copy(alpha = 0.35f) else Color.Transparent, tween(Moves.FADE_IN_MS), label = "stepEdge")
     Row(
         modifier.fillMaxWidth().padding(bottom = 12.dp)
             .tap(enabled = !granted, shape = RoundedCornerShape(22.dp), sound = UiSound.Kind.OPEN, lift = 0.98f, onClick = onClick)
@@ -514,8 +511,8 @@ private fun Step(
         AnimatedContent(
             granted,
             transitionSpec = {
-                (scaleIn(spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.3f) + fadeIn(tween(200)))
-                    .togetherWith(scaleOut(tween(200), targetScale = 0.6f) + fadeOut(tween(150)))
+                (scaleIn(Moves.POP.spec(), initialScale = 0.4f) + fadeIn(tween(Moves.FADE_IN_MS)))
+                    .togetherWith(leaving(to = 0.8f))
             },
             contentAlignment = Alignment.Center,
             label = "stepState",
@@ -580,6 +577,39 @@ private fun InviteButton(label: String, fill: Color?, textColor: Color, sound: U
 }
 
 /**
+ * A glass window over home: the screen behind dims, the window sharpens out of the mist as it rises
+ * a little into place, with the band of light of [sheen]; it leaves the same way, quicker. At the
+ * bottom on a phone, under the thumb; in the middle of a tablet. The phone's back gesture is
+ * [onBack]. Not [scroll]: the content scrolls by itself (its buttons stay in sight).
+ */
+@Composable
+private fun GlassWindow(visible: Boolean, onBack: () -> Unit, scroll: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    val view = LocalView.current
+    LaunchedEffect(visible) { if (visible) UiSound.play(UiSound.Kind.OPEN, view) }
+    BackHandler(enabled = visible) {
+        UiSound.play(UiSound.Kind.CLOSE, view)
+        onBack()
+    }
+    AnimatedVisibility(visible, enter = fadeIn(tween(Moves.FADE_IN_MS)), exit = fadeOut(tween(Moves.FADE_IN_MS))) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) { detectTapGestures { } })
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp)) {
+        AnimatedVisibility(
+            visible,
+            Modifier.align(if (minOf(maxWidth, maxHeight) >= TABLET_MIN) Alignment.Center else Alignment.BottomCenter),
+            enter = arriving() + slideInVertically(Moves.ARRIVE.spec()) { it / 6 },
+            exit = leaving() + slideOutVertically(Moves.GLIDE.spec()) { it / 10 },
+        ) {
+            Column(
+                mist().widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), zen.group).sheen()
+                    .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(20.dp),
+                content = content,
+            )
+        }
+    }
+}
+
+/**
  * A new version is on the phone: what it brings, and one tap to install it. Without an answer it
  * installs by itself after [UpdateReminder.COUNTDOWN_S] (only while Zenith is in front); "Plus tard"
  * says when the window comes back, and steps back to a plain line of text once the update has been
@@ -599,11 +629,9 @@ fun UpdateWindow(
     onInstall: () -> Unit,
     onLater: () -> Unit,
 ) {
-    val view = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val install by rememberUpdatedState(onInstall)
     var left by remember { mutableIntStateOf(UpdateReminder.COUNTDOWN_S) }
-    LaunchedEffect(visible) { if (visible) UiSound.play(UiSound.Kind.OPEN, view) }
     LaunchedEffect(visible) {
         if (!visible) return@LaunchedEffect
         // From the start again at each return to Zenith: nothing installs while the driver is elsewhere.
@@ -615,10 +643,6 @@ fun UpdateWindow(
             }
             install()
         }
-    }
-    BackHandler(enabled = visible) {
-        UiSound.play(UiSound.Kind.CLOSE, view)
-        onLater()
     }
     // Kept while the window leaves, so it does not empty before it is gone.
     var shown by remember { mutableStateOf(offer) }
@@ -632,69 +656,57 @@ fun UpdateWindow(
         tween(1_000, easing = LinearEasing),
         label = "updateCountdown",
     )
-    AnimatedVisibility(visible, enter = fadeIn(tween(350)), exit = fadeOut(tween(300))) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) { detectTapGestures { } })
-    }
-    Box(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
-        AnimatedVisibility(
-            visible,
-            enter = slideInVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) { it / 2 } +
-                scaleIn(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.9f) + fadeIn(tween(250)),
-            exit = slideOutVertically(tween(300)) { it / 3 } + scaleOut(tween(300), targetScale = 0.95f) + fadeOut(tween(250)),
-        ) {
-            val update = shown ?: return@AnimatedVisibility
-            Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), zen.group).sheen().padding(20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlyphTile(Glyphs.update, Color(0xFF30D158), size = 34.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text("Mise à jour prête", color = zen.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Text("Version ${update.version} · tu as la $installed", color = zen.dim, fontSize = 13.sp)
-                    }
-                }
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                    UpdateReminder.nudge(asked)?.let {
-                        Spacer(Modifier.height(12.dp))
-                        Text(it, color = Color(0xFFFF9F0A), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    NoteSections(update.notes)
-                    onPlayProtect?.let { open ->
-                        Text(
-                            "Play Protect te redemande à chaque mise à jour ? Touche ici pour l'ouvrir, puis désactive « Analyser les " +
-                                "applications avec Play Protect ». Il ne vérifiera alors plus aucune appli du téléphone.",
-                            color = zen.accent,
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
-                            modifier = Modifier.padding(top = 10.dp)
-                                .tap(shape = RoundedCornerShape(10.dp), sound = UiSound.Kind.OPEN, lift = 1.02f, onClick = open)
-                                .padding(vertical = 6.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
+    GlassWindow(visible, onBack = onLater, scroll = false) {
+        val update = shown ?: return@GlassWindow
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GlyphTile(Glyphs.update, Color(0xFF30D158), size = 34.dp)
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("Mise à jour prête", color = zen.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Version ${update.version} · tu as la $installed", color = zen.dim, fontSize = 13.sp)
+            }
+        }
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            UpdateReminder.nudge(asked)?.let {
+                Spacer(Modifier.height(12.dp))
+                Text(it, color = Color(0xFFFF9F0A), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+            }
+            NoteSections(update.notes)
+            onPlayProtect?.let { open ->
                 Text(
-                    "Sans réponse, elle s'installe dans $left s. " +
-                        (if (Build.VERSION.SDK_INT < 31) "Android te demandera de confirmer. " else "") +
-                        (if (reopens) "Zenith se ferme un instant, puis se rouvre tout seul." else "Zenith se ferme un instant : rouvre-le ensuite."),
-                    color = zen.dim,
+                    "Play Protect te redemande à chaque mise à jour ? Touche ici pour l'ouvrir, puis désactive « Analyser les " +
+                        "applications avec Play Protect ». Il ne vérifiera alors plus aucune appli du téléphone.",
+                    color = zen.accent,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
+                    modifier = Modifier.padding(top = 10.dp)
+                        .tap(shape = RoundedCornerShape(10.dp), sound = UiSound.Kind.OPEN, lift = 1.02f, onClick = open)
+                        .padding(vertical = 6.dp),
                 )
-                InviteButton("Installer maintenant", Color(0xFF30D158), Color.Black, UiSound.Kind.SUCCESS, progress = { progress }, onClick = onInstall)
-                if (UpdateReminder.firm(asked)) {
-                    Text(
-                        UpdateReminder.laterLabel(asked),
-                        color = zen.dim,
-                        fontSize = 14.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp)
-                            .tap(shape = RoundedCornerShape(12.dp), sound = UiSound.Kind.CLOSE, lift = 1.03f, onClick = onLater)
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                    )
-                } else {
-                    InviteButton(UpdateReminder.laterLabel(asked), null, zen.text.copy(alpha = 0.85f), UiSound.Kind.CLOSE, onClick = onLater)
-                }
             }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "Sans réponse, elle s'installe dans $left s. " +
+                (if (Build.VERSION.SDK_INT < 31) "Android te demandera de confirmer. " else "") +
+                (if (reopens) "Zenith se ferme un instant, puis se rouvre tout seul." else "Zenith se ferme un instant : rouvre-le ensuite."),
+            color = zen.dim,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
+        InviteButton("Installer maintenant", Color(0xFF30D158), Color.Black, UiSound.Kind.SUCCESS, progress = { progress }, onClick = onInstall)
+        if (UpdateReminder.firm(asked)) {
+            Text(
+                UpdateReminder.laterLabel(asked),
+                color = zen.dim,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp)
+                    .tap(shape = RoundedCornerShape(12.dp), sound = UiSound.Kind.CLOSE, lift = 1.03f, onClick = onLater)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            )
+        } else {
+            InviteButton(UpdateReminder.laterLabel(asked), null, zen.text.copy(alpha = 0.85f), UiSound.Kind.CLOSE, onClick = onLater)
         }
     }
 }
@@ -705,79 +717,58 @@ fun UpdateWindow(
  */
 @Composable
 fun UpdateBlockedWindow(visible: Boolean, version: String, playProtect: Boolean, onSettings: () -> Unit, onRetry: () -> Unit, onLater: () -> Unit) {
-    val view = LocalView.current
-    LaunchedEffect(visible) { if (visible) UiSound.play(UiSound.Kind.OPEN, view) }
-    BackHandler(enabled = visible) {
-        UiSound.play(UiSound.Kind.CLOSE, view)
-        onLater()
-    }
-    AnimatedVisibility(visible, enter = fadeIn(tween(350)), exit = fadeOut(tween(300))) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) { detectTapGestures { } })
-    }
-    Box(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
-        AnimatedVisibility(
-            visible,
-            enter = slideInVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) { it / 2 } +
-                scaleIn(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.9f) + fadeIn(tween(250)),
-            exit = slideOutVertically(tween(300)) { it / 3 } + scaleOut(tween(300), targetScale = 0.95f) + fadeOut(tween(250)),
-        ) {
-            Column(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), zen.group).sheen()
-                    .verticalScroll(rememberScrollState()).padding(20.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(34.dp).background(Color(0xFFFF9F0A), CircleShape), contentAlignment = Alignment.Center) {
-                        Text("!", color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Text("Mise à jour bloquée", color = zen.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    if (playProtect) {
-                        "La version $version est prête, mais Play Protect, la protection de Google, ne l'a pas laissée " +
-                            "s'installer : Zenith ne vient pas du Play Store."
-                    } else {
-                        "La version $version est prête, mais le téléphone a refusé de l'installer. Sur Samsung, c'est le " +
-                            "« Blocage automatique » : il bloque les applis venues d'ailleurs que les stores."
-                    },
-                    color = zen.text.copy(alpha = 0.8f),
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    if (playProtect) {
-                        "Touche « Ouvrir Play Protect » (sinon : Play Store › ta photo de profil › Play Protect › roue dentée), " +
-                            "désactive « Analyser les applications avec Play Protect », reviens ici et touche Réessayer."
-                    } else {
-                        "Touche « Ouvrir le Blocage automatique » (sinon : Paramètres › Sécurité et confidentialité › " +
-                            "Blocage automatique), désactive-le avec ton code, reviens ici et touche Réessayer."
-                    },
-                    color = zen.text.copy(alpha = 0.8f),
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    if (playProtect) {
-                        "Désactivé, il ne vérifie plus aucune appli du téléphone. Laisse-le ainsi pour ne plus être dérangé, " +
-                            "ou réactive-le après chaque mise à jour."
-                    } else {
-                        "Pour ne plus jamais avoir à le refaire : sur le même écran, coupe aussi l'option qui le réactive " +
-                            "tout seul au bout de 30 minutes. Les mises à jour de Zenith s'installeront ensuite toutes seules."
-                    },
-                    color = zen.text,
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(8.dp))
-                InviteButton(if (playProtect) "Ouvrir Play Protect" else "Ouvrir le Blocage automatique", zen.prominent, zen.onProminent, UiSound.Kind.OPEN, onClick = onSettings)
-                InviteButton("Réessayer", Color(0xFF30D158), Color.Black, UiSound.Kind.SUCCESS, onClick = onRetry)
-                InviteButton("Plus tard", null, zen.text.copy(alpha = 0.85f), UiSound.Kind.CLOSE, onClick = onLater)
+    GlassWindow(visible, onBack = onLater) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(34.dp).background(Color(0xFFFF9F0A), CircleShape), contentAlignment = Alignment.Center) {
+                Text("!", color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.Bold)
             }
+            Spacer(Modifier.width(12.dp))
+            Text("Mise à jour bloquée", color = zen.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            if (playProtect) {
+                "La version $version est prête, mais Play Protect, la protection de Google, ne l'a pas laissée " +
+                    "s'installer : Zenith ne vient pas du Play Store."
+            } else {
+                "La version $version est prête, mais le téléphone a refusé de l'installer. Sur Samsung, c'est le " +
+                    "« Blocage automatique » : il bloque les applis venues d'ailleurs que les stores."
+            },
+            color = zen.text.copy(alpha = 0.8f),
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            if (playProtect) {
+                "Touche « Ouvrir Play Protect » (sinon : Play Store › ta photo de profil › Play Protect › roue dentée), " +
+                    "désactive « Analyser les applications avec Play Protect », reviens ici et touche Réessayer."
+            } else {
+                "Touche « Ouvrir le Blocage automatique » (sinon : Paramètres › Sécurité et confidentialité › " +
+                    "Blocage automatique), désactive-le avec ton code, reviens ici et touche Réessayer."
+            },
+            color = zen.text.copy(alpha = 0.8f),
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            if (playProtect) {
+                "Désactivé, il ne vérifie plus aucune appli du téléphone. Laisse-le ainsi pour ne plus être dérangé, " +
+                    "ou réactive-le après chaque mise à jour."
+            } else {
+                "Pour ne plus jamais avoir à le refaire : sur le même écran, coupe aussi l'option qui le réactive " +
+                    "tout seul au bout de 30 minutes. Les mises à jour de Zenith s'installeront ensuite toutes seules."
+            },
+            color = zen.text,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(8.dp))
+        InviteButton(if (playProtect) "Ouvrir Play Protect" else "Ouvrir le Blocage automatique", zen.prominent, zen.onProminent, UiSound.Kind.OPEN, onClick = onSettings)
+        InviteButton("Réessayer", Color(0xFF30D158), Color.Black, UiSound.Kind.SUCCESS, onClick = onRetry)
+        InviteButton("Plus tard", null, zen.text.copy(alpha = 0.85f), UiSound.Kind.CLOSE, onClick = onLater)
     }
 }
 
@@ -787,52 +778,31 @@ fun UpdateBlockedWindow(visible: Boolean, version: String, playProtect: Boolean,
  */
 @Composable
 fun AutoStartInviteWindow(visible: Boolean, onAnswer: (Boolean) -> Unit) {
-    val view = LocalView.current
-    LaunchedEffect(visible) { if (visible) UiSound.play(UiSound.Kind.OPEN, view) }
-    BackHandler(enabled = visible) {
-        UiSound.play(UiSound.Kind.CLOSE, view)
-        onAnswer(false)
-    }
-    AnimatedVisibility(visible, enter = fadeIn(tween(350)), exit = fadeOut(tween(300))) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) { detectTapGestures { } })
-    }
-    Box(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
-        AnimatedVisibility(
-            visible,
-            enter = slideInVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) { it / 2 } +
-                scaleIn(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.9f) + fadeIn(tween(250)),
-            exit = slideOutVertically(tween(300)) { it / 3 } + scaleOut(tween(300), targetScale = 0.95f) + fadeOut(tween(250)),
-        ) {
-            Column(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), zen.group).sheen()
-                    .verticalScroll(rememberScrollState()).padding(20.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlyphTile(Glyphs.car, Color(0xFF34C759), size = 34.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text("Démarrage automatique", color = zen.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "Zenith ne s'ouvre plus tout seul à la maison : quand le téléphone croit être en voiture, il attend " +
-                        "maintenant que la voiture roule vraiment avant de se montrer.",
-                    color = zen.text.copy(alpha = 0.8f),
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Tu l'avais désactivé. Le réactiver ? Zenith se lancera seul dès que tu roules, sans que tu aies à y penser.",
-                    color = zen.text,
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(8.dp))
-                InviteButton("Réactiver", Color(0xFF30D158), Color.Black, UiSound.Kind.SUCCESS) { onAnswer(true) }
-                InviteButton("Laisser désactivé", null, zen.text.copy(alpha = 0.85f), UiSound.Kind.CLOSE) { onAnswer(false) }
-            }
+    GlassWindow(visible, onBack = { onAnswer(false) }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GlyphTile(Glyphs.car, Color(0xFF34C759), size = 34.dp)
+            Spacer(Modifier.width(12.dp))
+            Text("Démarrage automatique", color = zen.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Zenith ne s'ouvre plus tout seul à la maison : quand le téléphone croit être en voiture, il attend " +
+                "maintenant que la voiture roule vraiment avant de se montrer.",
+            color = zen.text.copy(alpha = 0.8f),
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Tu l'avais désactivé. Le réactiver ? Zenith se lancera seul dès que tu roules, sans que tu aies à y penser.",
+            color = zen.text,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(8.dp))
+        InviteButton("Réactiver", Color(0xFF30D158), Color.Black, UiSound.Kind.SUCCESS) { onAnswer(true) }
+        InviteButton("Laisser désactivé", null, zen.text.copy(alpha = 0.85f), UiSound.Kind.CLOSE) { onAnswer(false) }
     }
 }
 
@@ -843,55 +813,34 @@ fun AutoStartInviteWindow(visible: Boolean, onAnswer: (Boolean) -> Unit) {
  */
 @Composable
 fun WhatsNewWindow(state: WhatsNewState, visible: Boolean, onClose: () -> Unit) {
-    val view = LocalView.current
-    LaunchedEffect(visible) { if (visible) UiSound.play(UiSound.Kind.OPEN, view) }
-    BackHandler(enabled = visible) {
-        UiSound.play(UiSound.Kind.CLOSE, view)
-        onClose()
-    }
     // Kept while the window leaves, so it does not empty before it is gone.
     var shown by remember { mutableStateOf<WhatsNewState>(WhatsNewState.Loading) }
     if (state != WhatsNewState.Closed) shown = state
-    AnimatedVisibility(visible, enter = fadeIn(tween(350)), exit = fadeOut(tween(300))) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) { detectTapGestures { } })
-    }
-    Box(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
-        AnimatedVisibility(
-            visible,
-            enter = slideInVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) { it / 2 } +
-                scaleIn(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.9f) + fadeIn(tween(250)),
-            exit = slideOutVertically(tween(300)) { it / 3 } + scaleOut(tween(300), targetScale = 0.95f) + fadeOut(tween(250)),
-        ) {
-            Column(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), zen.group).sheen()
-                    .verticalScroll(rememberScrollState()).padding(20.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(34.dp).background(Color(0xFF0A84FF), CircleShape), contentAlignment = Alignment.Center) {
-                        Text("✦", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text("Nouveautés", color = zen.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        (shown as? WhatsNewState.Shown)?.let {
-                            Text("Version ${it.version}", color = zen.dim, fontSize = 13.sp)
-                        }
-                    }
+    GlassWindow(visible, onBack = onClose) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(34.dp).background(Color(0xFF0A84FF), CircleShape), contentAlignment = Alignment.Center) {
+                Text("✦", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("Nouveautés", color = zen.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                (shown as? WhatsNewState.Shown)?.let {
+                    Text("Version ${it.version}", color = zen.dim, fontSize = 13.sp)
                 }
-                when (val s = shown) {
-                    is WhatsNewState.Shown -> NoteSections(s.sections)
-                    is WhatsNewState.Failed -> {
-                        Spacer(Modifier.height(12.dp))
-                        Text(s.message, color = zen.text.copy(alpha = 0.8f), fontSize = 15.sp, lineHeight = 20.sp)
-                    }
-                    else -> {
-                        Spacer(Modifier.height(12.dp))
-                        Text("Lecture des nouveautés…", color = zen.dim, fontSize = 15.sp)
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                InviteButton("Super", zen.prominent, zen.onProminent, UiSound.Kind.CLOSE, onClick = onClose)
             }
         }
+        when (val s = shown) {
+            is WhatsNewState.Shown -> NoteSections(s.sections)
+            is WhatsNewState.Failed -> {
+                Spacer(Modifier.height(12.dp))
+                Text(s.message, color = zen.text.copy(alpha = 0.8f), fontSize = 15.sp, lineHeight = 20.sp)
+            }
+            else -> {
+                Spacer(Modifier.height(12.dp))
+                Text("Lecture des nouveautés…", color = zen.dim, fontSize = 15.sp)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        InviteButton("Super", zen.prominent, zen.onProminent, UiSound.Kind.CLOSE, onClick = onClose)
     }
 }

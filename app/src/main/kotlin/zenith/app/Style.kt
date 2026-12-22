@@ -6,9 +6,7 @@ import android.content.ContextWrapper
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -24,18 +22,18 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -43,9 +41,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,8 +68,8 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -79,8 +77,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import zenith.core.Moves
 
 /** Light under the finger on a white (or black) prominent surface: it darkens a little ([Palette.press] on glass). */
 val PressShade = Color.Black.copy(alpha = 0.1f)
@@ -119,32 +117,20 @@ fun Modifier.sheen(): Modifier {
     }
 }
 
-/**
- * Arrives in turn with the rest of its screen: rises a little and fades in, [index] × 50 ms after
- * the first. Not [enabled] (a page come back to): simply there.
- */
+/** Arrives in its turn with the rest of its screen ([Moves.turnMs]): rises a little and fades in. */
 @Composable
-fun Modifier.cascade(index: Int, enabled: Boolean = true): Modifier {
-    val k = remember { Animatable(if (enabled) 0f else 1f) }
-    LaunchedEffect(Unit) {
-        if (!enabled) return@LaunchedEffect
-        delay(80L + 50L * index)
-        k.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow))
-    }
+fun Modifier.cascade(index: Int): Modifier {
+    val k = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { k.animateTo(1f, Moves.GLIDE.spec(Moves.turnMs(index))) }
     return graphicsLayer {
-        val v = k.value
-        alpha = v.coerceIn(0f, 1f)
-        translationY = (1f - v) * 36.dp.toPx()
-        val s = 0.97f + 0.03f * v
-        scaleX = s
-        scaleY = s
+        alpha = k.value
+        translationY = (1f - k.value) * 20.dp.toPx()
     }
 }
 
 /**
  * A full page the iOS way over the sky of home: a large [title] that shrinks into the bar as the
  * page scrolls, [leading] in the bar (a back button), [bottom] pinned under the scrolling [content].
- * Not [backdrop]: a column of a wider screen, which draws the sky once behind all of them.
  */
 @Composable
 fun LargeTitlePage(
@@ -152,12 +138,11 @@ fun LargeTitlePage(
     leading: @Composable () -> Unit = {},
     bottom: @Composable () -> Unit = {},
     scroll: ScrollState = rememberScrollState(),
-    backdrop: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val collapseAtPx = with(LocalDensity.current) { 56.dp.toPx() }
     Box(Modifier.fillMaxSize()) {
-        if (backdrop) SpaceBackdrop(Modifier.fillMaxSize())
+        SpaceBackdrop(Modifier.fillMaxSize())
         // Tablet or car screen: a readable column in the middle rather than rows across the whole width.
         Column(
             Modifier.align(Alignment.TopCenter).fillMaxHeight().widthIn(max = PAGE_MAX_WIDTH).fillMaxWidth()
@@ -170,8 +155,8 @@ fun LargeTitlePage(
                 androidx.compose.animation.AnimatedVisibility(
                     collapsed,
                     Modifier.align(Alignment.CenterStart),
-                    enter = androidx.compose.animation.fadeIn(),
-                    exit = androidx.compose.animation.fadeOut(),
+                    enter = arriving(),
+                    exit = leaving(),
                 ) { leading() }
                 Text(
                     title,
@@ -185,21 +170,8 @@ fun LargeTitlePage(
                     },
                 )
             }
-            // The rows soften as they pass under the bar, as iOS's scroll edge does; at the top, nothing to soften.
             Column(
-                Modifier.weight(1f)
-                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                    .drawWithContent {
-                        drawContent()
-                        val k = collapse(scroll)
-                        if (k > 0f) {
-                            drawRect(
-                                Brush.verticalGradient(0f to Color.Black.copy(alpha = 1f - k), 1f to Color.Black, endY = 28.dp.toPx()),
-                                blendMode = BlendMode.DstIn,
-                            )
-                        }
-                    }
-                    .verticalScroll(scroll),
+                Modifier.weight(1f).scrollEdge(scroll).verticalScroll(scroll),
             ) {
                 Spacer(Modifier.height(4.dp))
                 // The back button beside the large title ("‹ Réglages"), as the author asked.
@@ -225,12 +197,33 @@ fun LargeTitlePage(
     }
 }
 
+/** The rows soften as they pass under the title, as iOS's scroll edge does; at the top, nothing to soften. */
+fun Modifier.scrollEdge(scroll: ScrollState): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val k = collapse(scroll)
+            if (k > 0f) {
+                drawRect(
+                    Brush.verticalGradient(0f to Color.Black.copy(alpha = 1f - k), 1f to Color.Black, endY = 28.dp.toPx()),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        }
+
 /** Widest a page or the drive screen's column grows on a tablet or a car screen. */
 val PAGE_MAX_WIDTH = 640.dp
 
 /** From this width a menu and its page stand side by side (the settings), the menu [COLUMNS_MENU_WIDTH] wide. */
 val COLUMNS_MIN_WIDTH = 840.dp
 val COLUMNS_MENU_WIDTH = 392.dp
+
+/** Lower than this (a phone lying down), the menu is only [COLUMNS_MENU_LOW_WIDTH] wide and the margins are thin. */
+val COLUMNS_LOW_HEIGHT = 560.dp
+val COLUMNS_MENU_LOW_WIDTH = 340.dp
+
+/** The shorter side of a tablet: from there, a window opens in the middle of the screen. */
+val TABLET_MIN = 600.dp
 
 /** Folds the status bar (time, battery) away while [hidden]; a swipe from the top shows it a moment. */
 @Composable
@@ -342,18 +335,18 @@ private class LiquidPressNode(
                 when (it) {
                     is PressInteraction.Press -> {
                         at = it.pressPosition
-                        launch { swell.animateTo(lift, spring(dampingRatio = 0.7f, stiffness = 520f)) }
-                        launch { light.animateTo(1f, tween(120)) }
+                        launch { swell.animateTo(lift, Moves.TOUCH.spec()) }
+                        launch { light.animateTo(1f, tween(Moves.FADE_OUT_MS)) }
                     }
                     is PressInteraction.Release, is PressInteraction.Cancel -> {
                         // A quick tap still shows: the release carries on toward the press, then bounces back.
                         val quick = light.value < 0.6f
                         launch {
-                            swell.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 380f), initialVelocity = if (quick) (lift - 1f) * 16f else 0f)
+                            swell.animateTo(1f, Moves.POP.spec(), initialVelocity = if (quick) (lift - 1f) * 16f else 0f)
                         }
                         launch {
                             if (quick) light.animateTo(0.8f, tween(70))
-                            light.animateTo(0f, tween(480))
+                            light.animateTo(0f, tween(Moves.FADE_IN_MS * 2))
                         }
                     }
                 }
@@ -401,10 +394,10 @@ fun Chevron(color: Color, modifier: Modifier = Modifier) {
 @Composable
 fun GlassSwitch(on: Boolean, interaction: MutableInteractionSource? = null) {
     val pressed = interaction?.collectIsPressedAsState()?.value == true
-    val track by animateColorAsState(if (on) SwitchOn else zen.switchOff, tween(250), label = "track")
+    val track by animateColorAsState(if (on) SwitchOn else zen.switchOff, tween(Moves.FADE_IN_MS), label = "track")
     // Held down, the knob swells past the track into a lens of glass; let go, it settles white again.
-    val lens by animateFloatAsState(if (pressed) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "lens")
-    val across by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow), label = "across")
+    val lens by animateFloatAsState(if (pressed) 1f else 0f, Moves.TOUCH.spec(), label = "lens")
+    val across by animateFloatAsState(if (on) 1f else 0f, Moves.ARRIVE.spec(), label = "across")
     val knobW = 37.dp + 12.dp * lens
     val knobH = 24.dp + 10.dp * lens
     // The knob's middle: 2 dp from the start of the 64 dp track, 23 dp of travel.

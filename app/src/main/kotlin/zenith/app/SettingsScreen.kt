@@ -1,81 +1,72 @@
 package zenith.app
 
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import zenith.core.Buzz
 import zenith.core.BuzzStrength
+import zenith.core.Moves
 
 /** Grouped lists the iOS way: the system's red and green, the rest from the palette ([zen]). */
 private val Destructive = Color(0xFFFF453A)
@@ -100,10 +91,6 @@ private enum class SettingsPage(val title: String, val parent: SettingsPage? = n
     /** How deep the page lies: 1 under the menu, 2 under another page. */
     val depth: Int get() = if (parent == null) 1 else 2
 }
-
-/** The iOS push: the page comes in from the right over the menu, which slides a third to the left. */
-private val PageSpring = spring(dampingRatio = 1f, stiffness = 420f, visibilityThreshold = IntOffset.VisibilityThreshold)
-private val PageSpringFloat = spring<Float>(dampingRatio = 1f, stiffness = 420f)
 
 /**
  * The few choices Zenith offers, the way iOS Settings shows them: a menu of categories, each one
@@ -151,14 +138,11 @@ fun SettingsScreen(
     val view = LocalView.current
     val headUnit = remember { HeadUnit.isHeadUnit(context) }
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
-    // The menu keeps its place and does not arrive again when a page is left.
+    // The menu keeps its place when a page is left.
     val menuScroll = rememberScrollState()
-    var menuSeen by remember { mutableStateOf(false) }
     // [selected]: the row lit in the menu when its page stands beside it, none when pages are pushed.
-    val menu: @Composable (SettingsPage?) -> Unit = { selected ->
-        val fresh = remember { !menuSeen }
-        LaunchedEffect(Unit) { menuSeen = true }
-        SettingsMenu(settings, version, update, mediaAllowed, spotify, menuScroll, fresh, selected, onBack) { page = it }
+    val menu: @Composable (SettingsPage?, Boolean) -> Unit = { selected, low ->
+        SettingsMenu(settings, version, update, mediaAllowed, spotify, menuScroll, selected, low, onBack) { page = it }
     }
     // A page's groups, the same pushed over the menu or beside it.
     val rows: @Composable (SettingsPage) -> Unit = { shown ->
@@ -167,7 +151,6 @@ fun SettingsScreen(
             SettingsPage.SOUND -> {
                 Section(
                     null,
-                    0,
                     footer = "Musique en pause désactivée : pendant une annonce, la musique baisse seulement, puis remonte toute seule.",
                 ) {
                     val noFrench by Speaker.frenchMissing.collectAsState()
@@ -204,7 +187,6 @@ fun SettingsScreen(
             SettingsPage.ANNOUNCED -> {
                 Section(
                     null,
-                    0,
                     footer = "Les radars sont toujours annoncés. Pour n'entendre qu'eux, désactive tout ce qui est ici. " +
                         "« Trop vite » veut dire : à la vitesse où un radar flasherait (56 dans un 50, 96 dans un 90, 138 dans un 130).\n\n" +
                         "Voitures radar : personne ne sait où elles roulent aujourd'hui. Zenith connaît les routes et les heures où " +
@@ -246,7 +228,6 @@ fun SettingsScreen(
             SettingsPage.LIMITS -> {
                 Section(
                     null,
-                    0,
                     footer = "Pour la pluie, Zenith demande la météo pendant le trajet (Open-Meteo, gratuit) en n'envoyant qu'une " +
                         "position approximative, à 10 km près.",
                 ) {
@@ -266,7 +247,6 @@ fun SettingsScreen(
             SettingsPage.SCREEN -> {
                 Section(
                     null,
-                    0,
                     footer = "Musique en avant : dès qu'un radar, un tronçon ou un danger arrive, la carte reprend tout l'écran, puis la musique " +
                         "revient. La vitesse reste toujours à sa place.\n\n" +
                         "Canvas : environ 3 Mo par titre, gardés sur le téléphone ; tous les titres n'en ont pas, sinon la pochette floutée. " +
@@ -317,7 +297,6 @@ fun SettingsScreen(
             SettingsPage.MUSIC -> {
                 Section(
                     null,
-                    0,
                     footer = "Musique : Android appelle cela « accès aux notifications » ; Zenith n'y lit que la musique en cours. " +
                         "Option grisée : Infos de l'appli Zenith → ⋮ → « Autoriser les paramètres restreints ».\n\n" +
                         "Il faut l'un des deux : cet accès (tous les lecteurs) ou ton compte Spotify. Spotify n'accepte que 5 comptes, " +
@@ -349,7 +328,6 @@ fun SettingsScreen(
             SettingsPage.CAR -> {
                 Section(
                     null,
-                    0,
                     footer = "Tu n'es pas au volant ? Touche « Arrêter » : Zenith ne se relance plus seul avant la fin du trajet. " +
                         "Mieux vaut laisser le démarrage automatique activé.\n\n" +
                         "Démarrage en roulant : Android demande « Activité physique », puis la position « Toujours autoriser » ; " +
@@ -385,7 +363,6 @@ fun SettingsScreen(
             SettingsPage.PIP -> {
                 Section(
                     null,
-                    0,
                     footer = "Elle s'ouvre quand tu passes sur Waze ou Maps pendant la conduite. Un double appui l'agrandit un moment.",
                 ) {
                     ToggleRow("Petite fenêtre carrée", "Plus grande. Désactivé : un bandeau fin qui laisse voir Waze", settings.pipLarge, icon = Glyphs.pip, tint = Color(0xFFFF9F0A)) { on ->
@@ -394,7 +371,7 @@ fun SettingsScreen(
                 }
             }
             SettingsPage.APP -> {
-                Section(null, 0) {
+                Section(null) {
                     InfoRow(
                         "Mises à jour",
                         when (update) {
@@ -442,7 +419,7 @@ fun SettingsScreen(
                         ActionRow("Partager le trajet", sound = UiSound.Kind.OPEN, onClick = onShareTrip)
                     }
                 }
-                Section(null, 1, footer = "Pour les leçons de conduite : la carte seule, aucun son, et le téléphone vibre doucement dans ta poche avant chaque carrefour.") {
+                Section(null, footer = "Pour les leçons de conduite : la carte seule, aucun son, et le téléphone vibre doucement dans ta poche avant chaque carrefour.") {
                     MenuRow(SettingsPage.PRACTICE, null, Glyphs.learner, Color(0xFF30B0C7), null) { page = it }
                 }
             }
@@ -454,37 +431,27 @@ fun SettingsScreen(
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (maxWidth >= COLUMNS_MIN_WIDTH) {
-            // Wide screen: the menu and the chosen page side by side; the back gesture leaves the settings.
-            SettingsColumns(page ?: SettingsPage.entries.first(), menu, rows)
+            // Wide screen: the menu and the chosen page side by side; the back gesture leaves the
+            // settings, from a page opened by another it goes back to that one first.
+            BackHandler(enabled = page?.parent != null) {
+                UiSound.play(UiSound.Kind.CLOSE, view)
+                page = page?.parent
+            }
+            SettingsColumns(page ?: SettingsPage.entries.first(), low = maxHeight < COLUMNS_LOW_HEIGHT, menu, rows) { page = it }
             return@BoxWithConstraints
         }
-        // The phone's back gesture leaves a page for the one it opened from first.
-        BackHandler(enabled = page != null) {
-            UiSound.play(UiSound.Kind.CLOSE, view)
-            page = page?.parent
-        }
-        AnimatedContent(
+        PushedScreens(
             page,
-            transitionSpec = {
-                if ((targetState?.depth ?: 0) > (initialState?.depth ?: 0)) {
-                    ContentTransform(
-                        slideInHorizontally(PageSpring) { it },
-                        slideOutHorizontally(PageSpring) { -it / 3 } + scaleOut(PageSpringFloat, targetScale = 0.94f) +
-                            fadeOut(tween(380), targetAlpha = 0.25f),
-                    )
-                } else {
-                    ContentTransform(
-                        slideInHorizontally(PageSpring) { -it / 3 } + scaleIn(PageSpringFloat, initialScale = 0.94f) + fadeIn(tween(380), initialAlpha = 0.25f),
-                        slideOutHorizontally(PageSpring) { it },
-                        // The page leaving stays on top while it slides away.
-                        targetContentZIndex = -1f,
-                    )
-                }
+            depth = { it?.depth ?: 0 },
+            backTo = page?.parent,
+            canGoBack = page != null,
+            onBack = {
+                UiSound.play(UiSound.Kind.CLOSE, view)
+                page = page?.parent
             },
-            label = "settingsPage",
         ) { shown ->
             if (shown == null) {
-                menu(null)
+                menu(null, false)
             } else {
                 LargeTitlePage(title = shown.title, leading = { BackButton { page = shown.parent } }) { rows(shown) }
             }
@@ -492,41 +459,72 @@ fun SettingsScreen(
     }
 }
 
+/** Sizes of the words beside the menu, where the screen is read from further away. */
+private class RowText(val title: TextUnit, val text: TextUnit, val line: TextUnit)
+
+private val PageText = RowText(17.sp, 14.sp, 19.sp)
+private val ColumnText = RowText(17.sp, 15.sp, 20.sp)
+private val LocalRowText = staticCompositionLocalOf { PageText }
+
 /**
- * The settings on a wide screen (tablet): the menu on the left with the [selected] row lit, a
- * hairline, then that row's page, which changes in a short crossfade instead of being pushed.
+ * The settings on a wide screen (tablet, phone lying down): the menu on the left with the
+ * [selected] row lit, and that row's page beside it, its title level with the menu's. Plain
+ * background, no stars behind the words, and larger descriptions: it is read at a glance. [low] (a
+ * phone lying down): narrower menu and margins, the height goes to the settings themselves.
  */
 @Composable
-private fun SettingsColumns(selected: SettingsPage, menu: @Composable (SettingsPage?) -> Unit, rows: @Composable (SettingsPage) -> Unit) {
-    Box(Modifier.fillMaxSize()) {
-        SpaceBackdrop(Modifier.fillMaxSize())
-        Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-            // A page opened from another lights that one.
-            Box(Modifier.width(COLUMNS_MENU_WIDTH).fillMaxHeight()) { menu(selected.parent ?: selected) }
-            Box(Modifier.fillMaxHeight().width(0.5.dp).background(zen.hairline))
-            AnimatedContent(
-                selected,
-                Modifier.weight(1f).fillMaxHeight(),
-                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
-                label = "settingsColumn",
-            ) { shown ->
-                Box(
-                    Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
-                        .padding(start = 40.dp, end = 40.dp, top = 30.dp),
-                ) {
-                    Column(Modifier.widthIn(max = PAGE_MAX_WIDTH).fillMaxWidth()) {
-                        Text(shown.title, color = zen.text, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-                        // Beside the menu a page is simply there: the crossfade is its arrival.
-                        CompositionLocalProvider(LocalCascade provides false) { rows(shown) }
-                    }
-                }
+private fun SettingsColumns(
+    selected: SettingsPage,
+    low: Boolean,
+    menu: @Composable (SettingsPage?, Boolean) -> Unit,
+    rows: @Composable (SettingsPage) -> Unit,
+    onOpen: (SettingsPage) -> Unit,
+) {
+    Row(Modifier.fillMaxSize().background(zen.bg).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+        // A page opened from another lights that one.
+        Box(Modifier.width(if (low) COLUMNS_MENU_LOW_WIDTH else COLUMNS_MENU_WIDTH).fillMaxHeight()) { menu(selected.parent ?: selected, low) }
+        AnimatedContent(
+            selected,
+            Modifier.weight(1f).fillMaxHeight(),
+            transitionSpec = { arriving(from = 0.985f) togetherWith leaving(to = 1f) },
+            label = "settingsColumn",
+        ) { shown ->
+            ColumnPage(
+                shown.title,
+                low,
+                back = shown.parent?.let { parent -> { onOpen(parent) } },
+                modifier = mist().padding(start = if (low) 12.dp else 24.dp, end = if (low) 20.dp else 40.dp),
+            ) {
+                CompositionLocalProvider(LocalRowText provides ColumnText) { rows(shown) }
             }
         }
     }
 }
 
-/** Whether a page's groups arrive in turn ([Modifier.cascade]): not beside the menu, where pages crossfade. */
-private val LocalCascade = compositionLocalOf { true }
+/** One column of the wide settings: its title and its way [back] stay, the rest scrolls under them. */
+@Composable
+private fun ColumnPage(
+    title: String,
+    low: Boolean,
+    back: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    scroll: ScrollState = rememberScrollState(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))) {
+        Row(Modifier.padding(top = if (low) 8.dp else 20.dp).height(COLUMNS_HEADER), verticalAlignment = Alignment.CenterVertically) {
+            if (back != null) {
+                BackButton(back)
+                Spacer(Modifier.width(12.dp))
+            }
+            Text(title, color = zen.text, fontSize = 28.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
+        }
+        Column(Modifier.weight(1f).scrollEdge(scroll).verticalScroll(scroll).widthIn(max = PAGE_MAX_WIDTH).fillMaxWidth(), content = content)
+    }
+}
+
+/** The titles of the two columns, on one line. */
+private val COLUMNS_HEADER = 48.dp
 
 /**
  * The menu: Zenith and its radars at the top, then the categories in three groups, each with its
@@ -540,19 +538,14 @@ private fun SettingsMenu(
     mediaAllowed: Boolean,
     spotify: SpotifyAccount,
     scroll: ScrollState,
-    fresh: Boolean,
-    /** The row whose page stands beside the menu (wide screen), which then draws the sky for both. */
+    /** The row whose page stands beside the menu (wide screen). */
     selected: SettingsPage?,
+    low: Boolean,
     onBack: () -> Unit,
     onOpen: (SettingsPage) -> Unit,
 ) {
-    LargeTitlePage(title = "Réglages", leading = { BackButton(onBack) }, scroll = scroll, backdrop = selected == null) {
-        // Each group arrives in turn, top to bottom, the first time only.
-        var order = 0
-        Spacer(Modifier.height(4.dp))
-        val data by DriveState.data.collectAsState()
-        StatusCard(data, update, Modifier.cascade(order++, fresh))
-        Section(null, order++, animate = fresh) {
+    val groups: @Composable ColumnScope.() -> Unit = {
+        Section(null) {
             MenuRow(SettingsPage.APPEARANCE, settings.appearance.label, Glyphs.appearance, Color(0xFF636366), selected, onOpen)
             Divider()
             MenuRow(SettingsPage.SOUND, if (settings.voice) "Voix" else "Bips seuls", Glyphs.voice, Color(0xFF5E5CE6), selected, onOpen)
@@ -565,7 +558,7 @@ private fun SettingsMenu(
             Divider()
             MenuRow(SettingsPage.LIMITS, if (settings.probationary) "Jeune permis" else null, Glyphs.gauge, Color(0xFFFF9F0A), selected, onOpen)
         }
-        Section(null, order++, animate = fresh) {
+        Section(null) {
             MenuRow(SettingsPage.SCREEN, null, Glyphs.screen, Color(0xFF0A84FF), selected, onOpen)
             Divider()
             MenuRow(
@@ -585,7 +578,7 @@ private fun SettingsMenu(
             Divider()
             MenuRow(SettingsPage.PIP, if (settings.pipLarge) "Carrée" else "Bandeau", Glyphs.pip, Color(0xFFFF9F0A), selected, onOpen)
         }
-        Section(null, order++, animate = fresh) {
+        Section(null) {
             MenuRow(
                 SettingsPage.APP,
                 when (update) {
@@ -607,10 +600,18 @@ private fun SettingsMenu(
             color = zen.dim,
             fontSize = 12.sp,
             lineHeight = 16.sp,
-            modifier = Modifier.padding(horizontal = 18.dp).cascade(order++, fresh),
+            modifier = Modifier.padding(horizontal = 18.dp),
         )
         Spacer(Modifier.height(12.dp))
-
+    }
+    if (selected == null) {
+        LargeTitlePage(title = "Réglages", leading = { BackButton(onBack) }, scroll = scroll) {
+            val data by DriveState.data.collectAsState()
+            StatusCard(data, update)
+            groups()
+        }
+    } else {
+        ColumnPage("Réglages", low, onBack, Modifier.padding(start = 16.dp, end = 8.dp), scroll, groups)
     }
 }
 
@@ -621,10 +622,9 @@ private fun SettingsMenu(
 @Composable
 private fun MenuRow(page: SettingsPage, value: String?, icon: ImageVector, tint: Color, selected: SettingsPage?, onOpen: (SettingsPage) -> Unit) {
     val lit = page == selected
-    val fill by animateColorAsState(zen.accent.copy(alpha = if (lit) 0.9f else 0f), tween(200), label = "menuRowFill")
-    val text by animateColorAsState(if (lit) Color.White else zen.text, tween(200), label = "menuRowText")
-    val dim by animateColorAsState(if (lit) Color.White else zen.dim, tween(200), label = "menuRowDim")
-    val chevron by animateColorAsState(if (lit) Color.White else zen.dim.copy(alpha = 0.7f), tween(200), label = "menuRowChevron")
+    val fill by animateColorAsState(zen.accent.copy(alpha = if (lit) 0.9f else 0f), tween(Moves.FADE_OUT_MS), label = "menuRowFill")
+    val text by animateColorAsState(if (lit) Color.White else zen.text, tween(Moves.FADE_OUT_MS), label = "menuRowText")
+    val dim by animateColorAsState(if (lit) Color.White else zen.dim, tween(Moves.FADE_OUT_MS), label = "menuRowDim")
     Row(
         Modifier.fillMaxWidth().tap(sound = UiSound.Kind.OPEN, lift = 1f) { onOpen(page) }
             .padding(horizontal = 6.dp, vertical = 3.dp).background(fill, RoundedCornerShape(14.dp))
@@ -637,9 +637,11 @@ private fun MenuRow(page: SettingsPage, value: String?, icon: ImageVector, tint:
             Spacer(Modifier.width(8.dp))
             Text(it, color = dim, fontSize = 17.sp, maxLines = 1, softWrap = false)
         }
-        Spacer(Modifier.width(10.dp))
-        // The forward chevron: the back one turned round.
-        Chevron(chevron, Modifier.size(width = 7.dp, height = 12.dp).scale(scaleX = -1f, scaleY = 1f))
+        // The forward chevron: the back one turned round. Beside its page, the lit row says enough.
+        if (selected == null) {
+            Spacer(Modifier.width(10.dp))
+            Chevron(zen.dim.copy(alpha = 0.7f), Modifier.size(width = 7.dp, height = 12.dp).scale(scaleX = -1f, scaleY = 1f))
+        }
     }
 }
 
@@ -648,7 +650,6 @@ private fun MenuRow(page: SettingsPage, value: String?, icon: ImageVector, tint:
 private fun AppearanceRows(current: Appearance, onPick: (Appearance) -> Unit) {
     Section(
         null,
-        0,
         footer = "Automatique : Zenith suit le réglage clair ou sombre du téléphone, et change avec lui (le soir par exemple). " +
             "Le décollage dans les étoiles et la petite fenêtre restent sombres.",
     ) {
@@ -680,14 +681,14 @@ private fun AppearanceRows(current: Appearance, onPick: (Appearance) -> Unit) {
                             Appearance.DARK -> "Fond noir, carte sombre, de jour comme de nuit"
                         },
                         color = zen.secondary,
-                        fontSize = 13.sp,
-                        lineHeight = 17.sp,
+                        fontSize = LocalRowText.current.text,
+                        lineHeight = LocalRowText.current.line,
                     )
                 }
                 androidx.compose.animation.AnimatedVisibility(
                     visible = appearance == current,
-                    enter = fadeIn() + scaleIn(spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium), initialScale = 0.4f),
-                    exit = fadeOut(tween(150)),
+                    enter = fadeIn(tween(Moves.FADE_IN_MS)) + scaleIn(Moves.POP.spec(), initialScale = 0.4f),
+                    exit = leaving(),
                 ) {
                     Text("✓", color = zen.accent, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp))
                 }
@@ -702,7 +703,7 @@ private val Months = listOf(
 
 /** At the top: Zenith, how many radars and from when, and whether the app is up to date. */
 @Composable
-private fun StatusCard(data: DataStatus, update: UpdateState, modifier: Modifier) {
+private fun StatusCard(data: DataStatus, update: UpdateState) {
     val base = data.radarsUpdatedMs?.let { ms ->
         val c = java.util.Calendar.getInstance().apply { timeInMillis = ms }
         "base du ${c.get(java.util.Calendar.DAY_OF_MONTH)} ${Months[c.get(java.util.Calendar.MONTH)]}, " +
@@ -720,14 +721,14 @@ private fun StatusCard(data: DataStatus, update: UpdateState, modifier: Modifier
         else -> null
     }
     Row(
-        modifier.padding(top = 14.dp).fillMaxWidth().glass(RoundedCornerShape(24.dp), zen.group).padding(horizontal = 14.dp, vertical = 12.dp),
+        Modifier.padding(top = 18.dp).fillMaxWidth().glass(RoundedCornerShape(24.dp), zen.group).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(painterResource(if (zen.dark) R.drawable.ic_logo_foreground else R.drawable.ic_logo_ink), contentDescription = null, modifier = Modifier.size(54.dp))
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text("Zenith", color = zen.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text(line, color = zen.secondary, fontSize = 13.sp, maxLines = 2)
+            Text(line, color = zen.secondary, fontSize = 14.sp, maxLines = 2)
         }
         pill?.let { (text, color) ->
             Spacer(Modifier.width(8.dp))
@@ -757,11 +758,11 @@ private fun BackButton(onBack: () -> Unit) {
 
 /**
  * A gray heading over its group (none: just the gap, as on an iOS page), then the group, then its
- * [footer] in gray, arriving in turn ([index]) unless not [animate]d.
+ * [footer] in gray. The page arrives in one piece: its groups do not move on their own.
  */
 @Composable
-private fun Section(title: String?, index: Int, footer: String? = null, animate: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.cascade(index, animate && LocalCascade.current)) {
+private fun Section(title: String?, footer: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Column {
         if (title != null) {
             Text(
                 title.uppercase(),
@@ -772,15 +773,15 @@ private fun Section(title: String?, index: Int, footer: String? = null, animate:
                 modifier = Modifier.padding(start = 18.dp, top = 22.dp, bottom = 7.dp),
             )
         } else {
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(18.dp))
         }
         Column(
             Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp), zen.group)
-                .animateContentSize(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)),
+                .animateContentSize(Moves.GLIDE.spec()),
             content = content,
         )
         footer?.let {
-            Text(it, color = zen.dim, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp))
+            Text(it, color = zen.secondary, fontSize = LocalRowText.current.text, lineHeight = LocalRowText.current.line, modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp))
         }
     }
 }
@@ -823,7 +824,7 @@ private fun ToggleRow(
         Column(Modifier.weight(1f)) {
             Text(title, color = zen.text, fontSize = 17.sp)
             Spacer(Modifier.height(2.dp))
-            Text(text, color = zen.secondary, fontSize = 13.sp, lineHeight = 17.sp)
+            Text(text, color = zen.secondary, fontSize = LocalRowText.current.text, lineHeight = LocalRowText.current.line)
         }
         Spacer(Modifier.width(14.dp))
         GlassSwitch(on && enabled, press)
@@ -844,7 +845,7 @@ private fun InfoRow(title: String, text: String, done: Boolean = false, icon: Im
                 }
             }
             Spacer(Modifier.height(2.dp))
-            Text(text, color = zen.secondary, fontSize = 13.sp, lineHeight = 17.sp)
+            Text(text, color = zen.secondary, fontSize = LocalRowText.current.text, lineHeight = LocalRowText.current.line)
         }
     }
 }
@@ -891,8 +892,7 @@ private fun CarRow(car: Car, onRemove: (Car) -> Unit) {
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     AnimatedVisibility(
         visibleState = shown,
-        enter = fadeIn() + expandVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) +
-            scaleIn(spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.9f),
+        enter = arriving() + expandVertically(Moves.GLIDE.spec()),
     ) {
         Column {
             Divider()
@@ -996,7 +996,6 @@ private fun PracticeRows(
 ) {
     Section(
         null,
-        0,
         footer = "Fait pour les leçons et la conduite accompagnée. Zenith ne dit jamais qui a la priorité : il prévient seulement " +
             "de ce qui arrive, à toi de regarder. Vitesse : les limites d'un élève conducteur (110 sur autoroute, 100 sur voie " +
             "rapide, 80 sur route), et trois vibrations dès 3 km/h de trop.\n\n" +
@@ -1021,7 +1020,7 @@ private fun PracticeRows(
     if (canVibrate) {
         // The strength and the tries play the vibration itself and no sound: a tap's sound would
         // hide whether the vibration can be heard, which is what the driver checks here.
-        Section("Force des vibrations", 1, footer = "Touche une force pour la sentir, puis essaie chaque vibration, le téléphone dans ta poche.") {
+        Section("Force des vibrations", footer = "Touche une force pour la sentir, puis essaie chaque vibration, le téléphone dans ta poche.") {
             BuzzStrength.entries.forEachIndexed { i, strength ->
                 if (i > 0) Divider()
                 Row(
@@ -1042,21 +1041,21 @@ private fun PracticeRows(
                                 BuzzStrength.STRONG -> "Pour une poche épaisse ou un manteau, un peu audible"
                             },
                             color = zen.secondary,
-                            fontSize = 13.sp,
-                            lineHeight = 17.sp,
+                            fontSize = LocalRowText.current.text,
+                            lineHeight = LocalRowText.current.line,
                         )
                     }
                     androidx.compose.animation.AnimatedVisibility(
                         visible = strength == settings.buzzStrength,
-                        enter = fadeIn() + scaleIn(spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium), initialScale = 0.4f),
-                        exit = fadeOut(tween(150)),
+                        enter = fadeIn(tween(Moves.FADE_IN_MS)) + scaleIn(Moves.POP.spec(), initialScale = 0.4f),
+                    exit = leaving(),
                     ) {
                         Text("✓", color = zen.accent, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp))
                     }
                 }
             }
         }
-        Section("Essayer les vibrations", 2) {
+        Section("Essayer les vibrations") {
             Buzz.entries.forEachIndexed { i, buzz ->
                 if (i > 0) Divider()
                 Row(
@@ -1068,7 +1067,7 @@ private fun PracticeRows(
                     Column(Modifier.weight(1f)) {
                         Text(buzz.title, color = zen.text, fontSize = 17.sp)
                         Spacer(Modifier.height(2.dp))
-                        Text(buzz.meaning, color = zen.secondary, fontSize = 13.sp, lineHeight = 17.sp)
+                        Text(buzz.meaning, color = zen.secondary, fontSize = LocalRowText.current.text, lineHeight = LocalRowText.current.line)
                     }
                     Spacer(Modifier.width(10.dp))
                     Text(
@@ -1086,7 +1085,6 @@ private fun PracticeRows(
     }
     Section(
         "Son du téléphone",
-        3,
         footer = "Tout revient comme avant à l'arrêt de l'entraînement. Le réveil n'est jamais touché.",
     ) {
         InfoRow("Musique, vidéos et Zenith", "Volume à zéro pendant l'entraînement", done = true, icon = Glyphs.volume, tint = Color(0xFFFF9F0A))

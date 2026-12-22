@@ -92,9 +92,9 @@ Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tourn
 - Musique à l'écran (Android : Spotify, YouTube, Deezer… ; iPhone : Spotify et Apple Music), avec le Canvas Spotify en grand derrière la carte (« Musique en avant » : la carte reprend tout dès qu'un radar arrive) ; glisse pour changer de titre, touche pour ouvrir le lecteur, « Lance ta musique » quand rien ne joue
 - Démarre seul quand tu roules (et sur Android quand l'une de tes voitures se connecte, ou dès que l'autoradio s'allume), s'arrête seul une fois garé
 - Mode pluie automatique, et la météo à l'écran (pluie, neige, orage, brouillard) dès l'ouverture, avec une goutte sur le panneau quand la pluie baisse la limite
-- Thème clair ou sombre, ou automatique comme le téléphone ; à l'écran en toute taille (téléphone debout ou couché, tablette, autoradio), en paysage façon CarPlay : un dock à gauche (heure, Waze, Maps, musique, Arrêter), la carte fondue dans la musique à côté, et une page Musique qui s'ouvre depuis la pochette
+- Thème clair ou sombre, ou automatique comme le téléphone ; à l'écran en toute taille (téléphone debout ou couché, tablette, autoradio), en paysage façon CarPlay : un dock à gauche (heure, Waze, Maps, musique, Arrêter), la vitesse qui grandit avec l'allure comme en portrait, la carte fondue dans la musique à côté, et une page Musique qui s'ouvre depuis la pochette
 - Un écran qui suit le moment : à l'arrêt la musique a la place, sur la route la vitesse grandit, près d'un radar la carte et l'alerte prennent tout
-- Réglages rangés comme ceux de l'iPhone : un menu, une page par sujet (côte à côte sur tablette)
+- Réglages rangés comme ceux de l'iPhone : un menu, une page par sujet (côte à côte sur tablette ou téléphone couché)
 - Entraînement au permis (Réglages, Application) : pour les leçons de conduite, la carte seule, tout le son coupé, et le téléphone vibre doucement dans ta poche avant chaque carrefour, stop, feu, rond-point, danger ou radar (deux vibrations pour une priorité à droite, trois si tu roules trop vite, aux limites d'un élève conducteur) ; Zenith ne dit jamais qui a la priorité. Un bouton fait essayer chaque vibration et sa force
 - Mises à jour automatiques
 

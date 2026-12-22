@@ -1,15 +1,8 @@
 package zenith.app
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -30,6 +23,7 @@ import androidx.compose.ui.unit.Dp
 import zenith.core.Gauge
 import kotlin.math.cos
 import kotlin.math.sin
+import zenith.core.Moves
 
 private val RingRed = Color(0xFFFF453A)
 
@@ -47,12 +41,12 @@ fun SpeedRing(
     sign: @Composable () -> Unit,
     digits: @Composable BoxScope.() -> Unit,
 ) {
-    val fill by animateFloatAsState(Gauge.fill(speedKmh, limitKmh), spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow), label = "ringFill")
+    val fill by animateFloatAsState(Gauge.fill(speedKmh, limitKmh), Moves.GLIDE.spec(), label = "ringFill")
     val tickAt = Gauge.tick(limitKmh)
-    val tick by animateFloatAsState(tickAt ?: 0f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessVeryLow), label = "ringTick")
-    val tickAlpha by animateFloatAsState(if (tickAt == null) 0f else 1f, tween(400), label = "ringTickAlpha")
+    val tick by animateFloatAsState(tickAt ?: 0f, Moves.ARRIVE.spec(), label = "ringTick")
+    val tickAlpha by animateFloatAsState(if (tickAt == null) 0f else 1f, tween(Moves.FADE_IN_MS), label = "ringTickAlpha")
     val over = speedKmh != null && limitKmh != null && speedKmh > limitKmh
-    val tickColor by animateColorAsState(if (over) zen.text else RingRed, label = "ringTickColor")
+    val tickColor by animateColorAsState(if (over) zen.text else RingRed, tween(Moves.FADE_IN_MS), label = "ringTickColor")
     val track = zen.text.copy(alpha = 0.10f)
     Box(Modifier.width(size).height(size * (268f / 260f))) {
         Canvas(Modifier.width(size).height(size)) {
@@ -78,11 +72,10 @@ fun SpeedRing(
             }
         }
         Box(Modifier.fillMaxWidth().padding(top = size * (40f / 260f)), contentAlignment = Alignment.TopCenter, content = digits)
-        AnimatedVisibility(
+        Appear(
             visible = limitKmh != null,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = size * (198f / 260f)),
-            enter = fadeIn() + scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessLow), initialScale = 0.6f),
-            exit = fadeOut() + scaleOut(targetScale = 0.6f),
+            from = 0.6f,
         ) { sign() }
     }
 }

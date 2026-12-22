@@ -43,9 +43,12 @@ private enum SettingsPage: String, CaseIterable {
 /**
  * The few choices Zenith offers, the iOS Settings way (port of SettingsScreen.kt): a menu of
  * categories, each opening its own page pushed from the right (back by the button or a swipe from
- * the left edge). Everything else is automatic. A change applies at once ([SettingsStore]).
+ * the left edge, the page under the finger); on a wide screen, the menu and the page side by side.
+ * Everything else is automatic. A change applies at once ([SettingsStore]).
  */
 struct SettingsView: View {
+    /** How far the finger holds the settings away from home, 0 to 1 ([edgeBack]). */
+    @Binding var pull: CGFloat
     let onBack: () -> Void
 
     @State private var settings = SettingsStore.shared
@@ -55,59 +58,48 @@ struct SettingsView: View {
     @State private var model = DriveModel.shared
     @State private var trip: URL?
     @State private var page: SettingsPage?
+    /** The same for the open page over the one beneath. */
+    @State private var pagePull: CGFloat = 0
     @AppStorage(Appearance.key) private var appearance = Appearance.system.rawValue
 
-    init(onBack: @escaping () -> Void) {
+    init(pull: Binding<CGFloat>, onBack: @escaping () -> Void) {
+        _pull = pull
         self.onBack = onBack
     }
-
-    /** The iOS push: no bounce, about a third of a second. */
-    private static let push = Animation.spring(response: 0.36, dampingFraction: 1)
 
     var body: some View {
         GeometryReader { geo in
             if geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing >= COLUMNS_MIN_WIDTH {
                 // Wide screen: the menu and the chosen page side by side.
-                columns(page ?? SettingsPage.allCases[0])
+                columns(page ?? SettingsPage.allCases[0], low: geo.size.height < COLUMNS_LOW_HEIGHT)
+                    .edgeBack(width: geo.size.width, pull: $pull, onBack: onBack)
             } else {
                 stack(width: geo.size.width)
             }
         }
         // Rows coming and going (a permission granted, an account connected): the groups resize on a spring.
-        .animation(.spring(response: 0.31, dampingFraction: 0.85), value: layout)
+        .animation(Moves.glide, value: layout)
         .onAppear { trip = TripRecorder.latestTrip() }
     }
 
     /** The menu, and the page pushed over it. */
     private func stack(width: CGFloat) -> some View {
         ZStack {
-            menu(selected: nil)
-                // Under a page: slid a third to the left, back a little and darker, as in iOS.
-                .offset(x: page == nil ? 0 : -width / 3)
-                .overlay(Color.black.opacity(page == nil ? 0 : 0.35).allowsHitTesting(false).ignoresSafeArea())
-                .allowsHitTesting(page == nil)
+            menu
+                .edgeBack(enabled: page == nil, width: width, pull: $pull, onBack: onBack)
+                .underneath(page == nil ? 0 : page?.parent == nil ? 1 - pagePull : 1, width: width)
             // The page, over the one it opened from (itself pushed back like the menu).
             ForEach(chain, id: \.self) { shown in
                 let top = shown == page
                 LargeTitlePage(title: shown.title, leading: { SettingsBackButton(action: closePage) }) {
                     pageBody(shown)
                 }
-                .offset(x: top ? 0 : -width / 3)
-                .overlay(Color.black.opacity(top ? 0 : 0.35).allowsHitTesting(false).ignoresSafeArea())
-                .allowsHitTesting(top)
+                .edgeBack(enabled: top, width: width, pull: $pagePull, onBack: closePage)
+                .underneath(top ? 0 : 1 - pagePull, width: width)
                 .shadow(color: .black.opacity(0.25), radius: 16)
+                .offset(x: top ? width * pagePull : 0)
                 .transition(.move(edge: .trailing))
                 .zIndex(shown.parent == nil ? 1 : 2)
-                // Back by a swipe from the left edge, as everywhere in iOS.
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 24)
-                        .onEnded { drag in
-                            if top && drag.startLocation.x < 32 && drag.translation.width > 90 {
-                                UiSound.play(.close)
-                                closePage()
-                            }
-                        }
-                )
             }
         }
     }
@@ -119,37 +111,31 @@ struct SettingsView: View {
     }
 
     /**
-     * The settings on a wide screen (iPad): the menu on the left with the [selected] row lit, a
-     * hairline, then that row's page, which changes in a short crossfade instead of being pushed.
+     * The settings on a wide screen (iPad, iPhone lying down): the menu on the left with the
+     * [selected] row lit, then that row's page. A plain background, bigger words, and both titles on
+     * one line, which stay while the rest scrolls. [low]: a phone lying down.
      */
-    private func columns(_ selected: SettingsPage) -> some View {
+    private func columns(_ selected: SettingsPage, low: Bool) -> some View {
         ZStack {
-            SpaceBackdrop()
+            Zen.background.ignoresSafeArea()
             HStack(spacing: 0) {
-                // A page opened from another lights that one.
-                menu(selected: selected.parent ?? selected)
-                    .frame(width: COLUMNS_MENU_WIDTH)
-                Rectangle()
-                    .fill(SettingsPalette.hairline)
-                    .frame(width: 0.5)
-                    .ignoresSafeArea(edges: .vertical)
-                // Both pages share the place while one fades into the other.
+                SettingsColumn(title: "Réglages", low: low, onBack: onBack) {
+                    // A page opened from another lights that one.
+                    menuGroups(selected: selected.parent ?? selected)
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 8)
+                .frame(width: low ? COLUMNS_MENU_LOW_WIDTH : COLUMNS_MENU_WIDTH)
+                // Both pages share the place while one gives way to the other.
                 ZStack {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(selected.title)
-                                .font(.system(size: 40, weight: .bold))
-                                .foregroundStyle(Zen.text)
-                            pageBody(selected)
-                        }
-                        .frame(maxWidth: PAGE_MAX_WIDTH, alignment: .leading)
-                        .padding(.horizontal, 40)
-                        .padding(.top, 30)
-                        .padding(.bottom, 24)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    SettingsColumn(title: selected.title, low: low, onBack: selected.parent.map { parent in { select(parent) } }) {
+                        pageBody(selected)
+                            .padding(.bottom, 24)
                     }
-                    .scrollIndicators(.hidden)
-                    .transition(.opacity)
+                    .environment(\.settingsRowText, 15)
+                    .padding(.leading, low ? 12 : 24)
+                    .padding(.trailing, low ? 20 : 40)
+                    .transition(Moves.mist(from: 0.985))
                     .id(selected)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -158,53 +144,59 @@ struct SettingsView: View {
     }
 
     private func open(_ target: SettingsPage) {
-        withAnimation(Self.push) { page = target }
+        withAnimation(Moves.glide) { page = target }
     }
 
     /** Beside the menu, the page changes in place. */
     private func select(_ target: SettingsPage) {
-        withAnimation(.easeInOut(duration: 0.2)) { page = target }
+        withAnimation(Moves.fadeOut) { page = target }
     }
 
     /** Back to the page it opened from, or the menu (the back button has its own sound). */
     private func closePage() {
-        withAnimation(Self.push) { page = page?.parent }
+        withAnimation(Moves.glide) {
+            page = page?.parent
+            pagePull = 0
+        }
+    }
+
+    /** The menu as a page of its own: Zenith at a glance, then the categories. */
+    private var menu: some View {
+        LargeTitlePage(title: "Réglages", leading: { SettingsBackButton(action: onBack) }) {
+            status
+            menuGroups(selected: nil)
+        }
     }
 
     /**
      * The categories, in three groups as iOS's Settings, each saying where it stands in gray.
-     * [selected]: the row whose page stands beside the menu (wide screen), which then draws the sky for both.
+     * [selected]: the row whose page stands beside the menu (wide screen).
      */
-    private func menu(selected: SettingsPage?) -> some View {
+    @ViewBuilder
+    private func menuGroups(selected: SettingsPage?) -> some View {
         let pick: (SettingsPage) -> Void = selected == nil ? open : select
-        return LargeTitlePage(title: "Réglages", backdrop: selected == nil, leading: { SettingsBackButton(action: onBack) }) {
-            status.cascade(0)
-            SettingsGroup(nil) {
-                MenuRow(page: .appearance, value: (Appearance(rawValue: appearance) ?? .system).label, icon: .appearance, selected: selected, open: pick)
-                SettingsSeparator()
-                MenuRow(page: .sound, value: settings.voice ? "Voix" : "Bips seuls", icon: .voice, selected: selected, open: pick)
-                SettingsSeparator()
-                MenuRow(page: .announced, value: told == 8 ? "Tout" : "Radars + \(told)", icon: .announced, selected: selected, open: pick)
-                SettingsSeparator()
-                MenuRow(page: .limits, value: settings.probationary ? "Jeune permis" : nil, icon: .limits, selected: selected, open: pick)
-            }
-            .cascade(1)
-            SettingsGroup(nil) {
-                MenuRow(page: .screen, value: nil, icon: .screen, selected: selected, open: pick)
-                SettingsSeparator()
-                MenuRow(page: .music, value: musicValue, icon: .music, selected: selected, open: pick)
-                SettingsSeparator()
-                MenuRow(page: .car, value: settings.autoStart ? "Automatique" : "À la main", icon: .moving, selected: selected, open: pick)
-                SettingsSeparator()
-                MenuRow(page: .smallWindow, value: settings.pipLarge ? "Carrée" : "Bandeau", icon: .pip, selected: selected, open: pick)
-            }
-            .cascade(2)
-            SettingsGroup(nil) {
-                MenuRow(page: .application, value: applicationValue, icon: .updates, selected: selected, open: pick)
-            }
-            .cascade(3)
-            footer.cascade(4)
+        SettingsGroup(nil) {
+            MenuRow(page: .appearance, value: (Appearance(rawValue: appearance) ?? .system).label, icon: .appearance, selected: selected, open: pick)
+            SettingsSeparator()
+            MenuRow(page: .sound, value: settings.voice ? "Voix" : "Bips seuls", icon: .voice, selected: selected, open: pick)
+            SettingsSeparator()
+            MenuRow(page: .announced, value: told == 8 ? "Tout" : "Radars + \(told)", icon: .announced, selected: selected, open: pick)
+            SettingsSeparator()
+            MenuRow(page: .limits, value: settings.probationary ? "Jeune permis" : nil, icon: .limits, selected: selected, open: pick)
         }
+        SettingsGroup(nil) {
+            MenuRow(page: .screen, value: nil, icon: .screen, selected: selected, open: pick)
+            SettingsSeparator()
+            MenuRow(page: .music, value: musicValue, icon: .music, selected: selected, open: pick)
+            SettingsSeparator()
+            MenuRow(page: .car, value: settings.autoStart ? "Automatique" : "À la main", icon: .moving, selected: selected, open: pick)
+            SettingsSeparator()
+            MenuRow(page: .smallWindow, value: settings.pipLarge ? "Carrée" : "Bandeau", icon: .pip, selected: selected, open: pick)
+        }
+        SettingsGroup(nil) {
+            MenuRow(page: .application, value: applicationValue, icon: .updates, selected: selected, open: pick)
+        }
+        footer
     }
 
     @ViewBuilder
@@ -256,15 +248,12 @@ struct SettingsView: View {
                 if i > 0 { SettingsSeparator() }
                 HStack(spacing: 12) {
                     SettingsIconView(icon: choice == .system ? .appearance : choice == .light ? .sun : .moon)
-                    Text(choice.label)
-                        .font(.system(size: 17))
-                        .foregroundStyle(Zen.text)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    RowWords(title: choice.label, text: Self.appearanceText(choice))
                     if appearance == choice.rawValue {
                         Image(systemName: "checkmark")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(SettingsPalette.accent)
-                            .transition(.scale(scale: 0.3).combined(with: .opacity))
+                            .transition(Moves.mark)
                     }
                 }
                 .padding(.leading, 14)
@@ -272,12 +261,20 @@ struct SettingsView: View {
                 .padding(.vertical, 11)
                 .frame(minHeight: 52)
                 .tap(sound: .tap, lift: 1) {
-                    withAnimation(.easeInOut(duration: 0.35)) { appearance = choice.rawValue }
+                    withAnimation(Moves.glide) { appearance = choice.rawValue }
                 }
                 .accessibilityAddTraits(appearance == choice.rawValue ? .isSelected : [])
             }
         }
         .padding(.top, 8)
+    }
+
+    private static func appearanceText(_ choice: Appearance) -> String {
+        switch choice {
+        case .system: "Comme l'iPhone"
+        case .light: "Fond clair, carte claire, de jour comme de nuit"
+        case .dark: "Fond noir, carte sombre, de jour comme de nuit"
+        }
     }
 
     // MARK: - Groups
@@ -309,14 +306,14 @@ struct SettingsView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(Capsule().fill(pill.color.opacity(0.14)))
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    .transition(Moves.mark)
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
         .glass(RoundedRectangle(cornerRadius: 22, style: .continuous), color: Zen.group)
         .padding(.top, 18)
-        .animation(.spring(response: 0.31, dampingFraction: 0.7), value: updatePill?.text)
+        .animation(Moves.arrive, value: updatePill?.text)
     }
 
     /** What is said besides the radars: each can be turned off, for those who want the radars only. */
@@ -636,7 +633,7 @@ struct SettingsView: View {
                         text: Self.strengthTexts[min(i, Self.strengthTexts.count - 1)],
                         chosen: settings.buzzStrength == i
                     ) {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { settings.buzzStrength = i }
+                        withAnimation(Moves.pop) { settings.buzzStrength = i }
                         buzzer.play(pulses: 1, strength: i)
                     }
                 }
@@ -899,6 +896,63 @@ struct SettingsView: View {
 
 // MARK: - Rows
 
+extension EnvironmentValues {
+    /** The size of the words under a row's name and under a group: bigger in the columns of a wide screen, read from further. */
+    @Entry fileprivate var settingsRowText: CGFloat = 14
+}
+
+/** What a row says: its name, then whole sentences on as many lines as they need, never cut. */
+private struct RowWords: View {
+    let title: String
+    let text: String
+    @Environment(\.settingsRowText) private var rowText
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 17))
+                .foregroundStyle(Zen.text)
+            Text(text)
+                .font(.system(size: rowText))
+                .foregroundStyle(SettingsPalette.label)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/** One column of the wide settings: its title and its way back ([onBack]) stay, the rest scrolls under them. */
+private struct SettingsColumn<Rows: View>: View {
+    let title: String
+    let low: Bool
+    let onBack: (() -> Void)?
+    @ViewBuilder let rows: () -> Rows
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) { rows() }
+                .frame(maxWidth: PAGE_MAX_WIDTH, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollIndicators(.hidden)
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .safeAreaBar(edge: .top) {
+            HStack(spacing: 12) {
+                if let onBack { SettingsBackButton(action: onBack) }
+                Text(title)
+                    .font(.system(size: 28, weight: .bold))
+                    .foregroundStyle(Zen.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .padding(.leading, 4)
+                Spacer(minLength: 0)
+            }
+            .frame(height: 48)
+            .padding(.top, low ? 8 : 20)
+        }
+    }
+}
+
 /** The way back the iOS way: a round glass button with a chevron. */
 private struct SettingsBackButton: View {
     let action: () -> Void
@@ -966,7 +1020,7 @@ private struct SettingsIcon {
 
 /**
  * A category of the menu: its tile, its name, where it stands in gray, a chevron; opens its page.
- * [selected] is this row (its page stands beside the menu): lit in the accent colour, its words in white.
+ * [selected] (its page stands beside the menu): lit in the accent colour, its words in white, no chevron.
  */
 private struct MenuRow: View {
     let page: SettingsPage
@@ -990,9 +1044,12 @@ private struct MenuRow: View {
                     .lineLimit(1)
                     .fixedSize()
             }
-            Image(systemName: "chevron.right")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(lit ? Color.white : SettingsPalette.dim.opacity(0.7))
+            // Beside its page, the lit row says enough.
+            if selected == nil {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(SettingsPalette.dim.opacity(0.7))
+            }
         }
         .padding(.leading, 14)
         .padding(.trailing, 16)
@@ -1034,6 +1091,7 @@ private struct SettingsGroup<Rows: View>: View {
     /** The longer explanations, in grey under the group. */
     let footer: String
     let rows: Rows
+    @Environment(\.settingsRowText) private var rowText
 
     init(_ title: String?, footer: String = "", @ViewBuilder rows: () -> Rows) {
         self.title = title
@@ -1052,19 +1110,19 @@ private struct SettingsGroup<Rows: View>: View {
                     .padding(.top, 22)
                     .padding(.bottom, 7)
             } else {
-                Color.clear.frame(height: 22)
+                Color.clear.frame(height: 18)
             }
             VStack(alignment: .leading, spacing: 0) { rows }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .glass(RoundedRectangle(cornerRadius: 24, style: .continuous), color: SettingsPalette.group)
             if !footer.isEmpty {
                 Text(verbatim: footer)
-                    .font(.system(size: 13))
+                    .font(.system(size: rowText))
                     .lineSpacing(2)
                     .foregroundStyle(SettingsPalette.label)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 18)
-                    .padding(.top, 8)
+                    .padding(.top, 10)
             }
         }
     }
@@ -1093,18 +1151,7 @@ private struct SettingsToggleRow: View {
         HStack(spacing: 12) {
             SettingsIconView(icon: icon)
                 .opacity(enabled ? 1 : 0.5)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Zen.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                // Whole sentences, on as many lines as they need (17/12/2026: "on ne comprend pas tout").
-                Text(text)
-                    .font(.system(size: 13))
-                    .foregroundStyle(SettingsPalette.label)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            RowWords(title: title, text: text)
             PressedSwitch(on: on && enabled)
         }
         .padding(.leading, 14)
@@ -1112,7 +1159,7 @@ private struct SettingsToggleRow: View {
         .padding(.vertical, 10)
         .frame(minHeight: 56)
         .tap(enabled: enabled, sound: on ? .off : .on, lift: 1) {
-            withAnimation(.spring(response: 0.31, dampingFraction: 0.85)) { onToggle(!on) }
+            withAnimation(Moves.touch) { onToggle(!on) }
         }
         .accessibilityValue(on ? "Activé" : "Désactivé")
     }
@@ -1140,23 +1187,12 @@ private struct SettingsInfoRow: View {
     var body: some View {
         HStack(spacing: 12) {
             SettingsIconView(icon: icon)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Zen.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                // Whole sentences, on as many lines as they need (17/12/2026: "on ne comprend pas tout").
-                Text(text)
-                    .font(.system(size: 13))
-                    .foregroundStyle(SettingsPalette.label)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            RowWords(title: title, text: text)
             if done {
                 Image(systemName: "checkmark")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(SettingsPalette.green)
-                    .transition(.scale(scale: 0.3).combined(with: .opacity))
+                    .transition(Moves.mark)
             }
         }
         .padding(.leading, 14)
@@ -1179,21 +1215,12 @@ private struct BuzzStrengthRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label)
-                    .font(.system(size: 17))
-                    .foregroundStyle(Zen.text)
-                Text(text)
-                    .font(.system(size: 13))
-                    .foregroundStyle(SettingsPalette.label)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            RowWords(title: label, text: text)
             if chosen {
                 Image(systemName: "checkmark")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(SettingsPalette.accent)
-                    .transition(.scale(scale: 0.3).combined(with: .opacity))
+                    .transition(Moves.mark)
             }
         }
         .padding(.leading, SettingsTextInset)
@@ -1215,17 +1242,7 @@ private struct BuzzTryRow: View {
     var body: some View {
         HStack(spacing: 12) {
             SettingsIconView(icon: icon)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Zen.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(text)
-                    .font(.system(size: 13))
-                    .foregroundStyle(SettingsPalette.label)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            RowWords(title: title, text: text)
             Text("Essayer")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(SettingsPalette.accent)
@@ -1254,7 +1271,7 @@ private struct SettingsActionRow: View {
 
     var body: some View {
         Text(label)
-            .font(.system(size: 16))
+            .font(.system(size: 17))
             .foregroundStyle(color)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, SettingsTextInset)

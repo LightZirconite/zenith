@@ -23,9 +23,11 @@ import zenith.core.GpsLoss
 import zenith.core.GpsLossVoice
 import zenith.core.Glide
 import zenith.core.Gpx
+import zenith.core.HomeLayout
 import zenith.core.HttpAnswer
 import zenith.core.LatLon
 import zenith.core.Loudness
+import zenith.core.Moves
 import zenith.core.ParkDetector
 import zenith.core.PlayerChoice
 import zenith.core.PlayerSession
@@ -327,14 +329,20 @@ object Bridge {
     fun music(speedKmh: Int, canvasFirst: Boolean, alerting: Boolean): Float =
         Cockpit.music(speedKmh.takeIf { it >= 0 }, canvasFirst, alerting)
 
-    fun cruising(speedKmh: Int, was: Boolean): Boolean = Cockpit.cruising(speedKmh.takeIf { it >= 0 }, was)
-
     /** The moment the drive screen is laid out for (Cockpit.Scene, by its ordinal); [was] the one so far. */
     fun scene(speedKmh: Int, alerting: Boolean, was: Int): Int =
         Cockpit.scene(speedKmh.takeIf { it >= 0 }, alerting, Cockpit.Scene.entries[was]).ordinal
 
     /** The speed ring's width in that moment, on a phone 390 wide. */
     fun sceneRing(scene: Int): Int = Cockpit.Scene.entries[scene].ring
+
+    /** Lying down: the ring's width in a panel [width] by [height], and its room as a share of the panel. */
+    fun sceneRingAcross(scene: Int, width: Float, height: Float): Float = Cockpit.Scene.entries[scene].ringAcross(width, height)
+
+    fun sceneRoomAcross(scene: Int): Float = Cockpit.Scene.entries[scene].roomAcross
+
+    /** Lying down: the width free for the alert island, on the left of the panel. */
+    fun mapRoomAcross(width: Float, height: Float): Float = Cockpit.mapRoomAcross(width, height)
 
     /** How much of the music player shows in that moment (Cockpit.Player, by its ordinal). */
     fun scenePlayer(scene: Int): Int = Cockpit.Scene.entries[scene].player.ordinal
@@ -362,6 +370,29 @@ object Bridge {
     fun uiGain(volume: Int, max: Int): Float = Loudness.uiGain(volume, max)
 
     /** May a drive start by itself, [sinceMs] after a stop by hand (0: none)? */
+    // ---- Movements (Moves) and home's sizes (HomeLayout) ----
+
+    /** A spring of the app by its number in [Moves.ALL]: how long it takes, in seconds, and its give. */
+    fun moveResponse(spring: Int): Float = Moves.ALL[spring].response
+
+    fun moveDamping(spring: Int): Float = Moves.ALL[spring].damping
+
+    fun moveFadeInMs(): Int = Moves.FADE_IN_MS
+
+    fun moveFadeOutMs(): Int = Moves.FADE_OUT_MS
+
+    fun moveAppearScale(): Float = Moves.APPEAR_SCALE
+
+    fun moveLeaveScale(): Float = Moves.LEAVE_SCALE
+
+    fun moveMist(): Float = Moves.MIST
+
+    fun moveTurnMs(index: Int): Int = Moves.turnMs(index)
+
+    fun homeUpright(width: Float, height: Float): HomeLayout = HomeLayout.upright(width, height)
+
+    fun homeAcross(width: Float, height: Float): HomeLayout = HomeLayout.across(width, height)
+
     // ---- Alert island, speed ring, night, trip summary ----
 
     /** [passedAgoMs]: -1 when no radar was passed. 0 none, 1 approach, 2 slow down, 3 section, 4 passed. */

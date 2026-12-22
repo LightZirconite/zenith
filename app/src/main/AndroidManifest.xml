@@ -69,6 +69,7 @@
          driven and the Spotify account. Some makers copy the app to a new phone all the same (Android
          12+): the rules leave everything out. -->
     <application
+        android:enableOnBackInvokedCallback="true"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
