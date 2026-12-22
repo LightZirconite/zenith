@@ -2,19 +2,21 @@ import Foundation
 import Observation
 import SwiftUI
 
-/** The "what's new" window: closed, asking for the notes, the notes of a version, or why they are not there. */
+/** The "what's new" window: closed, asking, what changed since the driver's last version, or why it is not there. */
 enum WhatsNewState: Equatable {
     case closed
     case loading
-    case shown(version: String, sections: [NoteSection])
+    /** [since]: the version the driver had before, when it was not the one just before this one. */
+    case shown(version: String, since: String?, sections: [NoteSection])
     case failed(String)
 }
 
 /**
- * Port of WhatsNew.kt. What the installed build brings, from its entry in the SideStore source
- * (the CI writes it from the commit titles, `scripts/release_notes.py`; the core reads it). Once
- * after each update, on home, a window says it; the settings open it again. A first install says
- * nothing (everything is new). The text is kept, so the settings show it offline. Main thread.
+ * Port of WhatsNew.kt. What changed since the build the driver had, every one skipped in between
+ * included, from the texts kept in the SideStore source (written by the CI from the commit titles,
+ * `scripts/release_notes.py`; the core reads them as one). Once after each update, on home, a window
+ * says it; the settings open it again. A first install says nothing (everything is new). The text is
+ * kept, so the settings show it offline. Main thread.
  */
 @MainActor
 @Observable
@@ -25,15 +27,17 @@ final class WhatsNew {
 
     private let defaults = UserDefaults.standard
     private static let seenKey = "whats_new_seen"
-    private static let notesKey = "whats_new_notes"
-    private static let notesForKey = "whats_new_notes_for"
+    // New keys: the earlier ones kept the text of a single build.
+    private static let notesKey = "whats_new_text"
+    private static let notesForKey = "whats_new_text_for"
+    private static let notesSinceKey = "whats_new_text_since"
 
     private var build: Int { Updater.shared.currentBuild }
     private var version: String { Updater.shared.currentVersion }
 
     /**
-     * After an update, once: opens the window with this build's notes. Offline, it waits for the
-     * next time home shows; a build without notes (gone from the source) is let go.
+     * After an update, once: opens the window with all that changed since the build seen last.
+     * Offline, it waits for the next time home shows; nothing written is let go.
      */
     func afterUpdate() async {
         guard defaults.object(forKey: Self.seenKey) != nil else {
@@ -44,17 +48,17 @@ final class WhatsNew {
         guard defaults.integer(forKey: Self.seenKey) < build, state == .closed else { return }
         guard let notes = await notes() else { return }
         defaults.set(build, forKey: Self.seenKey)
-        if !notes.isEmpty && state == .closed { state = .shown(version: version, sections: notes) }
+        if !notes.sections.isEmpty && state == .closed { state = .shown(version: version, since: notes.since, sections: notes.sections) }
     }
 
-    /** From the settings: this build's notes, kept or asked now. */
+    /** From the settings: the same again, kept or asked now. */
     func open() {
         state = .loading
         Task { @MainActor in
             let notes = await notes()
             guard state == .loading else { return }
-            if let notes, !notes.isEmpty {
-                state = .shown(version: version, sections: notes)
+            if let notes, !notes.sections.isEmpty {
+                state = .shown(version: version, since: notes.since, sections: notes.sections)
             } else if notes == nil {
                 state = .failed("Impossible de lire les nouveautés : vérifie la connexion et réessaie.")
             } else {
@@ -67,24 +71,29 @@ final class WhatsNew {
         state = .closed
     }
 
-    /** This build's sections, kept or from the SideStore source; empty: it has none; nil: not reachable now. */
-    private func notes() async -> [NoteSection]? {
+    /** What changed since the build seen last, kept or from the SideStore source (no line: nothing was written); nil: not reachable now. */
+    private func notes() async -> (since: String?, sections: [NoteSection])? {
         if defaults.object(forKey: Self.notesForKey) != nil && defaults.integer(forKey: Self.notesForKey) == build {
-            return NoteSection.parse(defaults.string(forKey: Self.notesKey) ?? "")
+            return shown(defaults.string(forKey: Self.notesKey) ?? "", since: defaults.integer(forKey: Self.notesSinceKey))
         }
-        var request = URLRequest(url: Updater.sourceURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-        request.setValue("Zenith", forHTTPHeaderField: "User-Agent")
-        guard let answer = try? await URLSession.shared.data(for: request),
-              (answer.1 as? HTTPURLResponse)?.statusCode == 200,
-              let json = try? JSONSerialization.jsonObject(with: answer.0) as? [String: Any],
-              let app = (json["apps"] as? [[String: Any]])?.first,
-              let versions = app["versions"] as? [[String: Any]] else { return nil }
-        // Only the latest builds are listed: an older one finds nothing, and says nothing.
-        let mine = versions.first { Int($0["buildVersion"] as? String ?? "") == build }
-        let text = mine?["localizedDescription"] as? String ?? ""
+        guard let app = await Updater.source() else { return nil }
+        // Nothing skipped, or nothing known of before: this build alone.
+        let seen = defaults.object(forKey: Self.seenKey) == nil ? build : defaults.integer(forKey: Self.seenKey)
+        let since = max(0, min(seen, build - 1))
+        let text = Updater.notes(app, since: since, upTo: build)
         defaults.set(build, forKey: Self.notesForKey)
+        defaults.set(since, forKey: Self.notesSinceKey)
         defaults.set(text, forKey: Self.notesKey)
-        return NoteSection.parse(text)
+        // The single build of earlier versions.
+        defaults.removeObject(forKey: "whats_new_notes")
+        defaults.removeObject(forKey: "whats_new_notes_for")
+        return shown(text, since: since)
+    }
+
+    private func shown(_ text: String, since: Int) -> (since: String?, sections: [NoteSection]) {
+        // Versions are numbered 0.1.N, N the build.
+        let line = version.split(separator: ".").dropLast().joined(separator: ".")
+        return (since > 0 && since < build - 1 ? "\(line).\(since)" : nil, NoteSection.parse(text))
     }
 }
 
@@ -135,19 +144,18 @@ struct WhatsNewWindow: View {
                     Text("Nouveautés")
                         .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(Zen.text)
-                    if case .shown(let version, _) = state {
-                        Text("Version \(version)")
+                    if case .shown(let version, let since, _) = state {
+                        Text("Version \(version)" + (since.map { ", tout depuis ta version \($0)" } ?? ""))
                             .font(.system(size: 13))
                             .foregroundStyle(Zen.dim)
                     }
                 }
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) { content }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            // Many versions skipped make a long list: it scrolls, the button stays in sight.
+            ViewThatFits(in: .vertical) {
+                list
+                ScrollView { list }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: 420)
             Text("Super")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Zen.onProminent)
@@ -158,10 +166,15 @@ struct WhatsNewWindow: View {
         }
     }
 
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 0) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     @ViewBuilder
     private var content: some View {
         switch state {
-        case .shown(_, let sections):
+        case .shown(_, _, let sections):
             NoteList(sections: sections)
         case .failed(let message):
             Text(message)

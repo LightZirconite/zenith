@@ -42,8 +42,8 @@ private enum SettingsPage: String, CaseIterable {
 
 /**
  * The few choices Zenith offers, the iOS Settings way (port of SettingsScreen.kt): a menu of
- * categories, each opening its own page pushed from the right (back by the button or a swipe from
- * the left edge, the page under the finger); on a wide screen, the menu and the page side by side.
+ * categories, each opening its own page pushed from the right (back by the button or a swipe to
+ * the right, the page under the finger); on a wide screen, the menu and the page side by side.
  * Everything else is automatic. A change applies at once ([SettingsStore]).
  */
 struct SettingsView: View {
@@ -57,6 +57,8 @@ struct SettingsView: View {
     @State private var spotify = SpotifyAuth.shared
     @State private var model = DriveModel.shared
     @State private var trip: URL?
+    /** Says the voices tried outside a drive. */
+    @State private var trial: Speaker?
     @State private var page: SettingsPage?
     /** The same for the open page over the one beneath. */
     @State private var pagePull: CGFloat = 0
@@ -96,7 +98,7 @@ struct SettingsView: View {
                 }
                 .edgeBack(enabled: top, width: width, pull: $pagePull, onBack: closePage)
                 .underneath(top ? 0 : 1 - pagePull, width: width)
-                .shadow(color: .black.opacity(0.25), radius: 16)
+                .pageEdge()
                 .offset(x: top ? width * pagePull : 0)
                 .transition(.move(edge: .trailing))
                 .zIndex(shown.parent == nil ? 1 : 2)
@@ -135,7 +137,7 @@ struct SettingsView: View {
                     .environment(\.settingsRowText, 15)
                     .padding(.leading, low ? 12 : 24)
                     .padding(.trailing, low ? 20 : 40)
-                    .transition(Moves.mist(from: 0.985))
+                    .transition(Moves.appear(from: 0.985))
                     .id(selected)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -242,7 +244,7 @@ struct SettingsView: View {
         SettingsGroup(
             nil,
             footer: "Automatique : Zenith suit le réglage clair ou sombre de l'iPhone, et change avec lui (le soir par exemple). " +
-                "Le décollage dans les étoiles, la petite fenêtre et l'île d'alerte restent sombres."
+                "La petite fenêtre par-dessus Waze ou Maps aussi. Seuls le décollage dans les étoiles et l'île d'alerte restent sombres."
         ) {
             ForEach(Array(Appearance.allCases.enumerated()), id: \.element) { i, choice in
                 if i > 0 { SettingsSeparator() }
@@ -380,6 +382,10 @@ struct SettingsView: View {
     private var alerts: some View {
         SettingsGroup(nil, footer: alertsFooter) {
             SettingsToggleRow(icon: .voice, title: "Annonces vocales", text: voiceText, on: settings.voice) { settings.voice = $0 }
+            if settings.voice, VoiceStatus.shared.offered.count > 1 {
+                SettingsSeparator()
+                voiceRow
+            }
             SettingsSeparator()
             SettingsToggleRow(
                 icon: .volume,
@@ -394,6 +400,33 @@ struct SettingsView: View {
                 text: "La musique et les vidéos baissent, s'arrêtent le temps du bip et de la voix, puis reprennent en remontant doucement. Désactivé : elles baissent seulement",
                 on: settings.pauseMusic
             ) { settings.pauseMusic = $0 }
+        }
+    }
+
+    /**
+     * The voice of the alerts, chosen by ear: each touch goes to the iPhone's next French voice, which
+     * says a sentence and stays. Nothing to show with a single voice.
+     */
+    private var voiceRow: some View {
+        let voices = VoiceStatus.shared.offered
+        let current = Bridge.shared.voicePick(ordered: voices, chosen: settings.voiceName)
+        let number = (current.flatMap { voices.firstIndex(of: $0) } ?? 0) + 1
+        return SettingsTryRow(
+            icon: .voice,
+            title: "Choisir la voix",
+            text: "Voix \(number) sur \(voices.count). Touche pour entendre la suivante : Zenith garde la dernière que tu as entendue",
+            pill: "Suivante"
+        ) {
+            guard let next = Bridge.shared.voiceNext(ordered: voices, current: current) else { return }
+            settings.voiceName = next
+            // The one of the drive under way, or two would talk over each other.
+            let speaker = Speaker.drive ?? trial ?? Speaker()
+            if Speaker.drive == nil { trial = speaker }
+            speaker.say(Bridge.shared.voiceSample(number: Int32((voices.firstIndex(of: next) ?? 0) + 1)), urgent: true)
+        }
+        .onDisappear {
+            trial?.shutdown()
+            trial = nil
         }
     }
 
@@ -641,12 +674,12 @@ struct SettingsView: View {
             SettingsGroup("Essayer les vibrations", footer: lockedFooter) {
                 ForEach(Array(zip(Bridge.shared.buzzTitles(), Bridge.shared.buzzMeanings()).enumerated()), id: \.offset) { i, words in
                     if i > 0 { SettingsSeparator() }
-                    BuzzTryRow(icon: SettingsIcon(symbol: "iphone.radiowaves.left.and.right", rgb: Self.buzzRgb[min(i, 2)]), title: words.0, text: words.1) {
+                    SettingsTryRow(icon: SettingsIcon(symbol: "iphone.radiowaves.left.and.right", rgb: Self.buzzRgb[min(i, 2)]), title: words.0, text: words.1) {
                         buzzer.play(pulses: i + 1, strength: settings.buzzStrength)
                     }
                 }
                 SettingsSeparator()
-                BuzzTryRow(
+                SettingsTryRow(
                     icon: SettingsIcon(symbol: "lock.fill", rgb: 0x8E8E93),
                     title: "Écran verrouillé",
                     text: "La vibration de l'iPhone quand Zenith n'est plus devant (une seule force, plus marquée)."
@@ -1232,18 +1265,19 @@ private struct BuzzStrengthRow: View {
     }
 }
 
-/** A vibration to try: its icon, its name, what it means, and an "Essayer" pill; plays it, no sound. */
-private struct BuzzTryRow: View {
+/** Something to try: its icon, its name, what it is, and what a touch does ([pill]). Without a button's sound: it plays its own. */
+private struct SettingsTryRow: View {
     let icon: SettingsIcon
     let title: String
     let text: String
+    var pill = "Essayer"
     let action: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
             SettingsIconView(icon: icon)
             RowWords(title: title, text: text)
-            Text("Essayer")
+            Text(pill)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(SettingsPalette.accent)
                 .lineLimit(1)
@@ -1285,6 +1319,7 @@ private struct SettingsActionRow: View {
 private struct SettingsShareRow: View {
     let label: String
     let file: URL
+    @Environment(\.pageHeld) private var pageHeld
 
     var body: some View {
         ShareLink(item: file) {
@@ -1299,5 +1334,7 @@ private struct SettingsShareRow: View {
         }
         .buttonStyle(.plain)
         .simultaneousGesture(TapGesture().onEnded { UiSound.play(.open) })
+        // A swipe back that began on it is not a touch.
+        .disabled(pageHeld)
     }
 }

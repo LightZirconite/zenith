@@ -10,7 +10,17 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.core.view.WindowCompat
+
+/**
+ * The numbers read at a glance (speed, limit, distance, time): Inter's digits, round like the
+ * iPhone's own, all as wide as one another so a number does not jump as it changes. Only those
+ * glyphs are in the files; anything else falls back to the phone's font.
+ */
+val Digits = FontFamily(Font(R.font.digits_semibold, FontWeight.SemiBold), Font(R.font.digits_bold, FontWeight.Bold))
 
 /** Light or dark: the phone's choice (the default), or always one of them. Key stored in the settings. */
 enum class Appearance(val key: String, val label: String) {

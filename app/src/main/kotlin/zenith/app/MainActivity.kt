@@ -25,15 +25,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
@@ -62,6 +66,7 @@ class MainActivity : ComponentActivity() {
      */
     private val openingSmall = MutableStateFlow(false)
 
+    @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
@@ -74,7 +79,10 @@ class MainActivity : ComponentActivity() {
         SpotifyAuth.init(this)
         inPip.value = isInPictureInPictureMode
         handleIntent(intent)
-        setContent {
+        // Every movement of the app follows the steady clock ([SteadyClock]).
+        val frames = AndroidUiDispatcher.CurrentThread
+        val recomposer = window.decorView.createLifecycleAwareWindowRecomposer(frames + SteadyClock(frames[MonotonicFrameClock]!!), lifecycle)
+        setContent(recomposer) {
             val context = LocalContext.current
             val running by DriveState.running.collectAsStateWithLifecycle()
             val snapshot by DriveState.snapshot.collectAsStateWithLifecycle()
@@ -289,9 +297,7 @@ class MainActivity : ComponentActivity() {
             val playStore = remember(resumeCount) { runCatching { packageManager.getPackageInfo(PLAY_STORE, 0) }.isSuccess }
             val silenceAccess = remember(resumeCount) { PracticeSilence.policyAccess(context) }
             if (pip || smallSoon) {
-                // The small window stays dark whatever the appearance: over Waze or Maps, a light
-                // square would glare, and its map and Canvas are made for the dark.
-                WithPalette(DarkPalette) {
+                ZenithTheme(settings.appearance) {
                     PipScreen(snapshot, radars, zones, media = media, canvas = settings.spotifyCanvas, canvasFirst = settings.canvasFirst)
                 }
             } else ZenithTheme(settings.appearance) { Box(Modifier.fillMaxSize()) {

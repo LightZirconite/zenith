@@ -53,7 +53,7 @@ private val Red = Color(0xFFFF3B30)
 /**
  * Picture-in-picture window shown over Waze or Maps while driving: Zenith in miniature. The map
  * fills the window; the next radar sits on top, the speed and the limit at the bottom. Everything
- * scales with the window size. Over the limit near a radar, a red frame pulses.
+ * scales with the window size, light or dark with the app. Over the limit near a radar, a red frame pulses.
  * While a Spotify Canvas plays ([canvas] on), it fills the window behind the map, which stays
  * whole and turns barely see-through toward the bottom: the Canvas only colors it from behind,
  * the map always readable (wish of the author). The map always fills the window. Slow or stopped,
@@ -81,14 +81,14 @@ fun PipScreen(
     val outage by DriveState.gpsOutage.collectAsState()
     val speed = if (outage != null) null else live ?: s?.speedKmh
     val danger = alert?.overLimit == true
-    val digitsColor by animateColorAsState(speedColor(speed, limit), tween(Moves.FADE_IN_MS), label = "pipSpeed")
-    val pill by animateColorAsState(if (danger) Red else Color(0xE616161A), tween(Moves.FADE_IN_MS), label = "pipPill")
+    val digitsColor by animateColorAsState(speedColor(speed, limit, zen.text), tween(Moves.FADE_IN_MS), label = "pipSpeed")
+    val pill by animateColorAsState(if (danger) Red else pillColor(), tween(Moves.FADE_IN_MS), label = "pipPill")
     val pulse = rememberInfiniteTransition(label = "pipPulse")
     val frame by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "pipFrame")
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(zen.bg)) {
         val unit = minOf(maxWidth, maxHeight).value / 100f // 1 % of the window's short side, in dp
-        val halo = TextStyle(shadow = Shadow(Color.Black, blurRadius = 18f))
+        val halo = TextStyle(shadow = Shadow(zen.halo, blurRadius = 18f))
 
         val video = rememberCanvas(media, canvas)
         var videoShown by remember(video) { mutableStateOf(false) }
@@ -117,9 +117,9 @@ fun PipScreen(
             // Split: the car rides in the part of the map that stays.
             carAt = 0.5,
             compass = false,
-            overlay = PipMapShade,
+            overlay = if (zen.dark) MapShadeDark else MapShadeLight,
         )
-        Box(Modifier.fillMaxSize().background(PipBottomShade))
+        Box(Modifier.fillMaxSize().background(if (zen.dark) BottomShadeDark else BottomShadeLight))
         // The weather on the map, faded out before the speed at the bottom.
         val weatherLook by SkyWatch.look.collectAsState()
         if (UserSettings.state.collectAsState().value.weatherFx) {
@@ -146,11 +146,11 @@ fun PipScreen(
         ) {
             Text(
                 (outage ?: outageShown).label,
-                color = Color.White,
+                color = zen.text,
                 fontSize = (unit * 9).sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xE616161A))
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(pillColor()).border(unit.dp / 2, pillRim(), RoundedCornerShape(50))
                     .padding(horizontal = (unit * 5).dp, vertical = (unit * 3).dp),
             )
         }
@@ -162,6 +162,7 @@ fun PipScreen(
                 Row(
                     Modifier.clip(RoundedCornerShape(50))
                         .background(pill)
+                        .border(unit.dp / 2, if (danger) Color.Transparent else pillRim(), RoundedCornerShape(50))
                         .padding(start = (unit * 2).dp, end = (unit * 4).dp, top = (unit * 2).dp, bottom = (unit * 2).dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -169,7 +170,7 @@ fun PipScreen(
                     Spacer(Modifier.width((unit * 3).dp))
                     Text(
                         distanceText(distance),
-                        color = Color.White,
+                        color = if (danger) Color.White else zen.text,
                         fontSize = (unit * 11).sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -192,9 +193,10 @@ fun PipScreen(
                     fontSize = (unit * 30).sp,
                     lineHeight = (unit * 30).sp,
                     fontWeight = FontWeight.Bold,
-                    style = halo.copy(fontFeatureSettings = "tnum"),
+                    fontFamily = Digits,
+                    style = halo,
                 )
-                Text("km/h", color = Color.White.copy(alpha = 0.6f), fontSize = (unit * 7).sp, style = halo)
+                Text("km/h", color = zen.text.copy(alpha = 0.6f), fontSize = (unit * 7).sp, style = halo)
             }
             if (limit != null) {
                 Box(Modifier.padding(bottom = (unit * 3).dp)) {
@@ -210,8 +212,6 @@ fun PipScreen(
     }
 }
 
-/** The map is whole above this height fraction; below, it melts into the Canvas. */
-
 /**
  * Opacity of the map once a Canvas plays behind it: the map stays the window, whole at the top and
  * barely see-through lower down, so the Canvas only colors it from behind, never covering a road.
@@ -221,19 +221,35 @@ private val MeltStops = listOf(0f to 1f, 0.35f to 0.92f, 1f to 0.68f)
 /** Slow or stopped: the map still whole at the top, the Canvas clearly through it lower down. */
 private val MeltStopsSlow = listOf(0f to 0.95f, 0.35f to 0.6f, 1f to 0.3f)
 
-/** The map, calmer than on the drive screen, darker under the radar pill at the top. */
-private val PipMapShade = Brush.verticalGradient(
-    0f to Color.Black.copy(alpha = 0.55f),
-    0.25f to Color.Black.copy(alpha = 0.2f),
-    1f to Color.Black.copy(alpha = 0.25f),
+/** The pill of the next radar: dark or light glass, nearly opaque to be read over the map. */
+@Composable
+private fun pillColor(): Color = if (zen.dark) Color(0xE616161A) else Color(0xF2FFFFFF)
+
+/** Light on a light map, the pill needs an edge. */
+@Composable
+private fun pillRim(): Color = if (zen.dark) Color.Transparent else zen.hairline
+
+/** The map, calmer than on the drive screen, more so under the radar pill at the top. */
+private fun mapShade(bg: Color, top: Float, middle: Float, bottom: Float) = Brush.verticalGradient(
+    0f to bg.copy(alpha = top),
+    0.25f to bg.copy(alpha = middle),
+    1f to bg.copy(alpha = bottom),
 )
 
-/** Over the map and the Canvas alike, so both darken the same way: the speed and the limit stay readable. */
-private val PipBottomShade = Brush.verticalGradient(
-    0.45f to Color.Transparent,
-    0.75f to Color.Black.copy(alpha = 0.45f),
-    1f to Color.Black.copy(alpha = 0.88f),
+private val MapShadeDark = mapShade(DarkPalette.bg, 0.55f, 0.2f, 0.25f)
+
+/** By day the roads are pale already: hardly veiled. */
+private val MapShadeLight = mapShade(LightPalette.bg, 0.3f, 0.05f, 0.1f)
+
+/** Over the map and the Canvas alike, so both fade the same way: the speed and the limit stay readable. */
+private fun bottomShade(bg: Color, middle: Float, bottom: Float) = Brush.verticalGradient(
+    0.45f to bg.copy(alpha = 0f),
+    0.75f to bg.copy(alpha = middle),
+    1f to bg.copy(alpha = bottom),
 )
+
+private val BottomShadeDark = bottomShade(DarkPalette.bg, 0.45f, 0.88f)
+private val BottomShadeLight = bottomShade(LightPalette.bg, 0.6f, 0.92f)
 
 /** The Spotify Canvas under the lower part of the map, as dim as the map where they meet. */
 @Composable
@@ -254,6 +270,6 @@ private fun PipCanvas(video: File, media: MediaInfo?, calm: Boolean, onShown: ()
                 onFailed()
             },
         )
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+        Box(Modifier.fillMaxSize().background(zen.bg.copy(alpha = 0.25f)))
     }
 }

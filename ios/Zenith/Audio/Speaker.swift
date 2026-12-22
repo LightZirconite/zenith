@@ -1,10 +1,12 @@
 import AVFoundation
 import Foundation
 import Observation
+import ZenithCore
 
 /**
  * French text-to-speech. The music ducks (or pauses, setting) while it speaks ([AudioFocus]); an
- * urgent alert drops what is still queued, so the driver never hears a stale one. No French voice
+ * urgent alert drops what is still queued, so the driver never hears a stale one. It speaks with the
+ * best French voice of the phone, or the one picked in the settings (core Voices). No French voice
  * on the phone: nothing is spoken (the beeps still sound) and the settings say so. Main thread.
  */
 final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
@@ -12,7 +14,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     static var frenchMissing: Bool { VoiceStatus.shared.frenchMissing }
 
     private var synth = AVSpeechSynthesizer()
-    private var voice = Speaker.frenchVoice
+    /** The one of the drive under way: the settings speak through it. */
+    static weak var drive: Speaker?
     /** Utterances queued or speaking → whether each one paused the music. */
     private var queued: [ObjectIdentifier: Bool] = [:]
     /** Utterances not handed to the synthesizer yet: they wait for the music to be paused. */
@@ -21,19 +24,23 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     /** A spoken alert is queued or under way (danger beeps wait for it). */
     var speaking: Bool { !queued.isEmpty }
 
-    /** Kept once found (listing the voices is slow); looked for again at each drive while there is none. */
-    private static var frenchVoice: AVSpeechSynthesisVoice?
+    /** The French voices, best first; kept once found (listing them is slow), looked for again at each drive while there is none. */
+    private static var voices: [AVSpeechSynthesisVoice] = []
 
-    /** Finds the voice in the background at launch, so "Démarrer" never waits for it. */
-    static func prewarm() { look { _ in } }
+    /** The driver's choice while it is still on the phone, else the best. */
+    private static var voice: AVSpeechSynthesisVoice? {
+        let name = Bridge.shared.voicePick(ordered: VoiceStatus.shared.offered, chosen: SettingsStore.shared.voiceName)
+        return voices.first { $0.identifier == name }
+    }
 
-    private static func look(_ found: @escaping (AVSpeechSynthesisVoice?) -> Void) {
+    /** Finds the voices in the background at launch, so "Démarrer" never waits for them. */
+    static func prewarm() {
         DispatchQueue.global(qos: .userInitiated).async {
-            let voice = bestFrenchVoice()
+            let found = frenchVoices()
             DispatchQueue.main.async {
-                frenchVoice = voice
-                VoiceStatus.shared.frenchMissing = voice == nil
-                found(voice)
+                voices = found
+                VoiceStatus.shared.offered = found.map(\.identifier)
+                VoiceStatus.shared.frenchMissing = found.isEmpty
             }
         }
     }
@@ -42,7 +49,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         super.init()
         prepare()
         AudioFocus.shared.speaking = { [weak self] in self?.synth.isSpeaking ?? false }
-        if voice == nil { Self.look { [weak self] in self?.voice = $0 } }
+        if Self.voices.isEmpty { Self.prewarm() }
     }
 
     private func prepare() {
@@ -55,7 +62,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
      * the queue; [pauseMusic] pauses the music rather than lowering it.
      */
     func say(_ text: String, delayMs: Int = 0, urgent: Bool = false, pauseMusic: Bool = false) {
-        guard let voice else { return }
+        guard let voice = Self.voice else { return }
         if urgent {
             // What still waits for the music to pause goes; didCancel releases what was queued.
             for id in waiting {
@@ -125,25 +132,38 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         if Thread.isMainThread { run() } else { DispatchQueue.main.async(execute: run) }
     }
 
-    /** French from France first, the best quality installed (premium, enhanced, then default). */
-    static func bestFrenchVoice() -> AVSpeechSynthesisVoice? {
+    /**
+     * The French voices, best first (core Voices): the best quality installed (premium, enhanced, then
+     * default), France's before the others. The robotic ones iOS keeps for screen readers (Eloquence)
+     * and the joke ones only when there is nothing else.
+     */
+    private static func frenchVoices() -> [AVSpeechSynthesisVoice] {
         let french = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("fr") }
-        func rank(_ v: AVSpeechSynthesisVoice) -> Int {
-            let quality: Int
-            switch v.quality {
-            case .premium: quality = 3
-            case .enhanced: quality = 2
-            default: quality = 1
-            }
-            return quality * 2 + (v.language == "fr-FR" ? 1 : 0)
+        let natural = french.filter { !$0.identifier.contains("eloquence") && !$0.voiceTraits.contains(.isNoveltyVoice) }
+        let kept = natural.isEmpty ? french : natural
+        let usual = AVSpeechSynthesisVoice(language: "fr-FR")
+        guard !kept.isEmpty else { return usual.map { [$0] } ?? [] }
+        let order = Bridge.shared.voiceOrder(
+            voices: kept.map { CoreVoice(id: $0.identifier, quality: quality($0), france: $0.language == "fr-FR") },
+            usual: usual?.identifier
+        )
+        return order.compactMap { id in kept.first { $0.identifier == id } }
+    }
+
+    private static func quality(_ voice: AVSpeechSynthesisVoice) -> Int32 {
+        switch voice.quality {
+        case .premium: 3
+        case .enhanced: 2
+        default: 1
         }
-        return french.max { rank($0) < rank($1) } ?? AVSpeechSynthesisVoice(language: "fr-FR")
     }
 }
 
-/** Whether a French voice exists, for the settings. */
+/** The French voices of the phone, for the settings. */
 @Observable
 final class VoiceStatus {
     static let shared = VoiceStatus()
+    /** Their identifiers, best first. */
+    var offered: [String] = []
     var frenchMissing = false
 }

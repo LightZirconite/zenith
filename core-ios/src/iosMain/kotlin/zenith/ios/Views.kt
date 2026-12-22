@@ -227,5 +227,8 @@ class CoreSky(val kind: String, val intensity: Float) {
 /** The car arrow at one instant (Glide); [headingDeg] -1 unknown. */
 class CoreGlide(val lat: Double, val lon: Double, val headingDeg: Double)
 
+/** A French voice of the iPhone (Voices): [quality] 1 to 3, [france] not Canada's accent. */
+class CoreVoice(val id: String, val quality: Int, val france: Boolean)
+
 /** One part of a version's notes ("Nouveautés", "Corrections"…) and its lines (ReleaseNotes). */
 class CoreNoteSection(val title: String, val items: List<String>)

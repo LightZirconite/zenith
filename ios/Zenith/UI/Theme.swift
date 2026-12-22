@@ -3,8 +3,9 @@ import UIKit
 
 // Port of Theme.kt: light, dark or as the phone. On iOS every color below is a dynamic one, resolved
 // by the color scheme SwiftUI is drawing in: the app sets that scheme on its windows
-// (Appearance.apply, no fixed style in Info.plist), and the parts that keep their own look (the flight through space, the
-// small window, the alert island) force the dark one on themselves.
+// (Appearance.apply, no fixed style in Info.plist), and the parts that keep their own look (the flight
+// through space, the alert island) force the dark one on themselves. The small window, drawn apart,
+// follows the same choice (PipLook).
 
 /** The look the driver picked in the settings; "Automatique" by default, as the phone. */
 enum Appearance: String, CaseIterable, Identifiable {

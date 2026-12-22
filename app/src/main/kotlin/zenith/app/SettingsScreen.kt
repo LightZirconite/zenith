@@ -42,6 +42,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -67,6 +68,7 @@ import kotlin.math.roundToInt
 import zenith.core.Buzz
 import zenith.core.BuzzStrength
 import zenith.core.Moves
+import zenith.core.Voices
 
 /** Grouped lists the iOS way: the system's red and green, the rest from the palette ([zen]). */
 private val Destructive = Color(0xFFFF453A)
@@ -166,6 +168,7 @@ fun SettingsScreen(
                         icon = Glyphs.voice,
                         tint = Color(0xFF5E5CE6),
                     ) { on -> onChange { it.copy(voice = on) } }
+                    if (settings.voice) VoiceRow(settings.voiceName) { name -> onChange { it.copy(voiceName = name) } }
                     Divider()
                     ToggleRow(
                         "Monter le volume au départ",
@@ -493,7 +496,7 @@ private fun SettingsColumns(
                 shown.title,
                 low,
                 back = shown.parent?.let { parent -> { onOpen(parent) } },
-                modifier = mist().padding(start = if (low) 12.dp else 24.dp, end = if (low) 20.dp else 40.dp),
+                modifier = Modifier.padding(start = if (low) 12.dp else 24.dp, end = if (low) 20.dp else 40.dp),
             ) {
                 CompositionLocalProvider(LocalRowText provides ColumnText) { rows(shown) }
             }
@@ -651,7 +654,7 @@ private fun AppearanceRows(current: Appearance, onPick: (Appearance) -> Unit) {
     Section(
         null,
         footer = "Automatique : Zenith suit le réglage clair ou sombre du téléphone, et change avec lui (le soir par exemple). " +
-            "Le décollage dans les étoiles et la petite fenêtre restent sombres.",
+            "La petite fenêtre par-dessus Waze ou Maps aussi. Seul le décollage dans les étoiles reste sombre.",
     ) {
         Appearance.entries.forEachIndexed { i, appearance ->
             if (i > 0) Divider()
@@ -828,6 +831,67 @@ private fun ToggleRow(
         }
         Spacer(Modifier.width(14.dp))
         GlassSwitch(on && enabled, press)
+    }
+}
+
+/** Something to try: its tile, its name, what it is, and what a touch does ([pill]). Without a button's sound: it plays its own. */
+@Composable
+private fun TryRow(title: String, text: String, pill: String, icon: ImageVector, tint: Color, onTry: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().tap(sound = null, lift = 1f, onClick = onTry).padding(horizontal = 18.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RowIcon(icon, tint)
+        Column(Modifier.weight(1f)) {
+            Text(title, color = zen.text, fontSize = 17.sp)
+            Spacer(Modifier.height(2.dp))
+            Text(text, color = zen.secondary, fontSize = LocalRowText.current.text, lineHeight = LocalRowText.current.line)
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            pill,
+            color = zen.accent,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.background(zen.accent.copy(alpha = 0.14f), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
+}
+
+/**
+ * The voice of the alerts, chosen by ear: each touch goes to the phone's next French voice, which says
+ * a sentence and stays. Nothing to show with a single voice.
+ */
+@Composable
+private fun VoiceRow(chosen: String?, onPick: (String) -> Unit) {
+    val context = LocalContext.current
+    val voices by Speaker.offered.collectAsState()
+    // Its own while the page is open, or the one of the drive under way.
+    var speaker by remember { mutableStateOf<Speaker?>(null) }
+    DisposableEffect(Unit) {
+        val ducker = AudioDucker(context)
+        val own = Speaker(context, ducker)
+        speaker = own
+        onDispose {
+            own.shutdown()
+            ducker.shutdown()
+        }
+    }
+    if (voices.size < 2) return
+    val current = Voices.pick(voices, chosen)
+    Divider()
+    TryRow(
+        "Choisir la voix",
+        "Voix ${voices.indexOf(current) + 1} sur ${voices.size}. Touche pour entendre la suivante : Zenith garde la dernière que tu as entendue",
+        "Suivante",
+        Glyphs.sound,
+        Color(0xFF5E5CE6),
+    ) {
+        val next = Voices.next(voices, current) ?: return@TryRow
+        onPick(next)
+        (Speaker.drive ?: speaker)?.say(Voices.sample(voices.indexOf(next) + 1), urgent = true)
     }
 }
 
@@ -1058,28 +1122,13 @@ private fun PracticeRows(
         Section("Essayer les vibrations") {
             Buzz.entries.forEachIndexed { i, buzz ->
                 if (i > 0) Divider()
-                Row(
-                    Modifier.fillMaxWidth().tap(sound = null, lift = 1f) { onTest(buzz, settings.buzzStrength) }
-                        .padding(horizontal = 18.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RowIcon(Glyphs.vibrate, if (buzz == Buzz.SPEED) Destructive else if (buzz == Buzz.PRIORITY) Color(0xFFFF9F0A) else Color(0xFF0A84FF))
-                    Column(Modifier.weight(1f)) {
-                        Text(buzz.title, color = zen.text, fontSize = 17.sp)
-                        Spacer(Modifier.height(2.dp))
-                        Text(buzz.meaning, color = zen.secondary, fontSize = LocalRowText.current.text, lineHeight = LocalRowText.current.line)
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        "Essayer",
-                        color = zen.accent,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.background(zen.accent.copy(alpha = 0.14f), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
-                }
+                TryRow(
+                    buzz.title,
+                    buzz.meaning,
+                    "Essayer",
+                    Glyphs.vibrate,
+                    if (buzz == Buzz.SPEED) Destructive else if (buzz == Buzz.PRIORITY) Color(0xFFFF9F0A) else Color(0xFF0A84FF),
+                ) { onTest(buzz, settings.buzzStrength) }
             }
         }
     }

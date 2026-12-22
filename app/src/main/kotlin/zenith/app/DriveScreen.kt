@@ -186,6 +186,12 @@ private const val WEAK_FIX_WAIT_MS = 15_000L
 /** Position locked, the roads around it still loading (slow network): the flight lands anyway after this. */
 private const val ROADS_WAIT_MS = 20_000L
 
+/** The map is shown when it has drawn itself, or after this (no network, or a map this phone cannot draw). */
+private const val MAP_WAIT_MS = 1_500L
+
+/** The scene while the map loads under it: nothing to see, yet drawn. */
+private const val LOADING_ALPHA = 0.01f
+
 /** Home's buttons rise back into place, and leave at Start. */
 private val BottomIn = arriving(Moves.turnMs(2)) + slideInVertically(Moves.ARRIVE.spec(Moves.turnMs(2))) { it / 3 }
 
@@ -331,6 +337,12 @@ fun DriveScreen(
     // The animations turned off in the settings (the default): a drive lands at once, the map comes
     // with the first position, and home comes straight back at the stop.
     val flightWanted = UserSettings.state.collectAsState().value.flight
+    // What the scene shows: the drive as it is, then, once stopped, as it was while it fades away. Its
+    // music, its speed and its radars must not empty in front of the driver.
+    val shown = heldWhile(running, snapshot)
+    val shownMedia = heldWhile(running, media)
+    val shownRadars = heldWhile(running, radars)
+    val shownZones = heldWhile(running, zones)
     var landed by remember(running) { mutableStateOf(running && (!flightWanted || openedMidDrive && snapshot?.speedKmh != null)) }
     var flightOver by remember(running) { mutableStateOf(landed) }
     // The jump itself has begun: the flight's words rush past.
@@ -442,13 +454,28 @@ fun DriveScreen(
     // From "Démarrer" the map shows where the phone last was while the satellites come (a pale dot),
     // as the big map apps do; the alerts wait for the first real fix.
     val lastKnown by DriveState.lastKnown.collectAsState()
-    val showMap = running && (hasFix || lastKnown != null) && landed
+    // The map and the music's video take the phone a moment to build: once Start's movement is over
+    // ([Moves.SETTLE_MS]), then shown when the map has drawn itself, or [MAP_WAIT_MS] later (no network).
+    var sceneUp by remember { mutableStateOf(running) }
+    var mapReady by remember { mutableStateOf(false) }
+    LaunchedEffect(running) {
+        if (!running) return@LaunchedEffect
+        if (!openedMidDrive) delay(Moves.SETTLE_MS)
+        sceneUp = true
+    }
+    LaunchedEffect(sceneUp) {
+        mapReady = false
+        if (!sceneUp) return@LaunchedEffect
+        delay(MAP_WAIT_MS)
+        mapReady = true
+    }
+    val showMap = running && (hasFix || lastKnown != null) && landed && mapReady
     // Music mode: the Canvas keeps most of the screen (the setting, the default), rising a little more
     // when stopped; with the map first, it rises only when slow. An alert, a section or a road
     // hazard always brings the map back.
-    val alerting = Cockpit.alerting(snapshot)
+    val alerting = Cockpit.alerting(shown)
     val focus by animateFloatAsState(
-        if (media == null) 0f else Cockpit.music(snapshot?.speedKmh, canvasFirst, alerting),
+        if (shownMedia == null) 0f else Cockpit.music(shown?.speedKmh, canvasFirst, alerting),
         Moves.DRIFT.spec(),
         label = "musicMode",
     )
@@ -457,7 +484,8 @@ fun DriveScreen(
     // speed, one line of music and a small Stop. Across: the speed grows and comes toward the
     // middle, then the dock keeps only the music and a small Stop.
     var scene by remember(running) { mutableStateOf(Cockpit.Scene.STOPPED) }
-    LaunchedEffect(snapshot?.speedKmh, alerting) { scene = Cockpit.scene(snapshot?.speedKmh, alerting, scene) }
+    LaunchedEffect(snapshot?.speedKmh, alerting) { scene = Cockpit.scene(snapshot?.speedKmh, running && alerting, scene) }
+    val shownScene = heldWhile(running, scene)
     // Landscape (phone in a holder across, tablet, car screen): CarPlay-like, the dock on the left,
     // the scene in a panel beside it.
     val screen = LocalConfiguration.current
@@ -468,34 +496,32 @@ fun DriveScreen(
     LaunchedEffect(media == null, running && landed, alerting, landscape) {
         if (media == null || !(running && landed) || alerting || !landscape) musicPage = false
     }
-    val page by animateFloatAsState(if (musicPage) 1f else 0f, Moves.GLIDE.spec(), label = "musicPage")
+    val page by animateFloatAsState(if (heldWhile(running, musicPage)) 1f else 0f, Moves.GLIDE.spec(), label = "musicPage")
     // The whole drive takes the whole screen: the phone's status bar folds away, Zenith shows the
     // time itself in its place at the top left ([TopStrip]), the battery at the top right ([BatteryCorner]).
     var islandUp by remember { mutableStateOf(false) }
     ImmersiveBars(hidden = running || homeBound)
     val palette = zen
-    val withMusic by animateFloatAsState(if (media != null) 1f else 0f, Moves.DRIFT.spec(), label = "withMusic")
+    val withMusic by animateFloatAsState(if (shownMedia != null) 1f else 0f, Moves.DRIFT.spec(), label = "withMusic")
     // The arrival: the whole scene (map and Canvas, loaded during the flight) opens like a portal
     // from the heart of the tunnel at the flash, rushing in from a zoom, with a shock ring. At the
     // stop it simply steps back and fades into the stars. Without the flight there is no tunnel to
-    // open from: the scene settles into place as it fades in.
+    // open from: the scene settles into place over the stars, which leave once it covers them.
     val portal = remember { Animatable(if (landed) 1f else 0f) }
-    var sceneUp by remember { mutableStateOf(running) }
+    var sceneOpen by remember(running) { mutableStateOf(running && portal.value == 1f) }
     LaunchedEffect(running, showMap) {
         when {
             showMap -> {
-                sceneUp = true
                 portal.animateTo(1f, if (flightWanted) tween(PORTAL_MS, easing = FastOutSlowInEasing) else Moves.DRIFT.spec())
+                sceneOpen = true
             }
-            running -> {
-                sceneUp = true
-                portal.snapTo(0f)
-            }
-            portal.value > 0f -> {
-                portal.animateTo(0f, if (flightWanted) tween(CLOSE_MS, easing = FastOutSlowInEasing) else Moves.GLIDE.spec())
+            running -> if (!sceneOpen) portal.snapTo(0f)
+            else -> {
+                if (portal.value > 0f) portal.animateTo(0f, if (flightWanted) tween(CLOSE_MS, easing = FastOutSlowInEasing) else Moves.GLIDE.spec())
+                // Taken down once home is in place, not under its movement.
+                delay(Moves.SETTLE_MS)
                 sceneUp = false
             }
-            else -> sceneUp = false
         }
     }
     // Each radar (or section) passed: a band of light sweeps down the screen, as under a gantry.
@@ -535,13 +561,14 @@ fun DriveScreen(
     val weatherFx = UserSettings.state.collectAsState().value.weatherFx
     Box(Modifier.fillMaxSize().background(palette.bg)) {
         AnimatedVisibility(
-            visible = !flightOver,
-            // The way back starts under the fading scene at once; without the animations, home's sky simply fades in.
-            enter = if (comingHome) EnterTransition.None else fadeIn(tween(if (flightWanted) 600 else Moves.FADE_IN_MS)),
+            // Without the flight, home's sky stays until the scene has opened over it.
+            visible = !flightOver || !flightWanted && !sceneOpen,
+            // Back from a drive it is there at once, under the fading scene.
+            enter = EnterTransition.None,
             exit = fadeOut(tween(Moves.FADE_IN_MS)),
         ) {
             Starfield(
-                phase,
+                if (flightWanted) phase else FlightPhase.IDLE,
                 sky,
                 onDive = { diving = true },
                 onLanded = {
@@ -557,12 +584,13 @@ fun DriveScreen(
                 light = !palette.dark,
             )
         }
-        if (running || sceneUp) {
+        if (sceneUp) {
             Box(
                 Modifier.fillMaxSize().portalReveal(if (running && flightWanted) portal.value else 1f).graphicsLayer {
                     val k = portal.value
                     // Opening: a portal from the heart. Leaving: the whole scene steps back and fades.
-                    alpha = if (running && flightWanted) (if (k <= 0f) 0f else 1f) else k
+                    // Never quite 0 while it loads: Android draws nothing of a layer at 0, not even the map's first picture.
+                    alpha = if (running && flightWanted) (if (k <= 0f) LOADING_ALPHA else 1f) else k.coerceAtLeast(LOADING_ALPHA)
                     val scale = when {
                         !running -> 0.94f + 0.06f * k
                         flightWanted -> 1.35f - 0.35f * k
@@ -583,12 +611,12 @@ fun DriveScreen(
                 // Music ambience from the bottom: the Spotify Canvas (else the cover, blurred), under
                 // the map, which melts into it. Built at Start like the map: the Canvas downloads
                 // during the flight and is there at the arrival.
-                media?.let {
+                shownMedia?.let {
                     MusicBackdrop(
                         it,
                         canvas = mediaCanvas,
                         // An alert on screen: the music steps back.
-                        calm = snapshot?.alerts?.isNotEmpty() == true,
+                        calm = shown?.alerts?.isNotEmpty() == true,
                         focus = maxOf(focus, page),
                         // Landscape: the panel's right part only (the 9:16 video less cropped), under
                         // the speed, a little wider in music mode; its fade is the map's in reverse,
@@ -607,9 +635,9 @@ fun DriveScreen(
                 // at the same place as ever; with music, it melts into the Canvas, a few of its lines
                 // still faint over it lower down.
                 DriveMap(
-                    snapshot,
-                    radars,
-                    zones,
+                    shown,
+                    shownRadars,
+                    shownZones,
                     Modifier.alpha(nightDim * (1f - page)).then(when {
                         // Landscape: the whole height by the dock, melting away under the speed.
                         landscape -> Modifier.align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(LAND_MAP_WIDTH)
@@ -625,9 +653,10 @@ fun DriveScreen(
                     lastKnown = lastKnown,
                     overlay = when {
                         landscape -> landMapShade(palette.bg)
-                        media != null -> mapOverMusic(palette.bg)
+                        shownMedia != null -> mapOverMusic(palette.bg)
                         else -> mapAlone(palette.bg)
                     },
+                    onReady = { mapReady = true },
                 )
                 // The weather falls on the map only, masked like it: never over the Canvas, the
                 // speed or the buttons; an alert or music mode pushes it back ([Sky.strength]).
@@ -635,7 +664,7 @@ fun DriveScreen(
                     WeatherLayer(
                         weatherLook,
                         Sky.strength(weatherLook, alerting, focus),
-                        snapshot?.speedKmh,
+                        shown?.speedKmh,
                         alerting,
                         if (landscape) {
                             Modifier.alpha(1f - page).align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(LAND_MAP_WIDTH)
@@ -652,7 +681,11 @@ fun DriveScreen(
             if (running && flightWanted) ShockRing(portal.value, modifier = Modifier.fillMaxSize())
         }
         // At home the weather falls over the stars, fading out before the buttons; not in the tunnel.
-        if (weatherFx && !running && !comingHome) {
+        AnimatedVisibility(
+            visible = weatherFx && !running && !comingHome,
+            enter = fadeIn(tween(Moves.FADE_IN_MS)),
+            exit = fadeOut(tween(Moves.FADE_OUT_MS)),
+        ) {
             WeatherLayer(
                 weatherLook,
                 Sky.strength(weatherLook, alerting = false, musicFocus = 0f),
@@ -741,16 +774,18 @@ fun DriveScreen(
                 },
                 contentAlignment = Alignment.Center,
                 label = "home",
-            ) { shown ->
-                if (landscape && shown == HomeView.IDLE) {
+            ) { place ->
+                if (landscape && place == HomeView.IDLE) {
                     AcrossHome(across, data, lastTrip.takeIf { !running }, comingHome, startDemo) {
                         UpdateBanner(update, canInstall, running, onInstallUpdate)
                         CrashBanner(visible = !running && crashReport != null, onShareCrash)
                     }
                     return@AnimatedContent
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    when (shown) {
+                // As big as the room: while it fades in, what goes past its edges is cut (the logo's red
+                // glow showed as a square).
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    when (place) {
                         HomeView.IDLE -> {
                             HomeLogo(upright.logo.dp, startDemo)
                             HomeName(upright.title)
@@ -765,11 +800,11 @@ fun DriveScreen(
                         } else {
                             // As big as the moment asks: small when stopped, the whole width's worth on a fast road.
                             val ring by animateDpAsState(
-                                (scene.ring * (screen.screenWidthDp / SCENE_WIDTH_DP).coerceIn(0.85f, 1.35f)).dp,
+                                (shownScene.ring * (screen.screenWidthDp / SCENE_WIDTH_DP).coerceIn(0.85f, 1.35f)).dp,
                                 Moves.GLIDE.spec(),
                                 label = "sceneRing",
                             )
-                            Dashboard(snapshot, Modifier.padding(top = if (showMap) 72.dp else 0.dp), ring = ring, shade = scene == Cockpit.Scene.ALERT)
+                            Dashboard(shown, Modifier.padding(top = 72.dp), ring = ring, shade = shownScene == Cockpit.Scene.ALERT)
                         }
                     }
                 }
@@ -783,8 +818,8 @@ fun DriveScreen(
                 exit = leaving(),
             ) {
                 // Nothing plays yet: the same strip says to start the music, then gives way to the player.
-                Crossfade(media == null, animationSpec = tween(Moves.FADE_IN_MS), label = "musicPrompt") { none ->
-                    val playing = media
+                Crossfade(shownMedia == null, animationSpec = tween(Moves.FADE_IN_MS), label = "musicPrompt") { none ->
+                    val playing = shownMedia
                     if (none || playing == null) {
                         MusicPrompt(compact = scene.player != Cockpit.Player.BIG, onOpen = onMusicLaunch)
                     } else {
@@ -833,7 +868,7 @@ fun DriveScreen(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
-                ) { homeView(Modifier) }
+                ) { homeView(Modifier.fillMaxSize()) }
                 Spacer(Modifier.height(12.dp))
                 TripCard(lastTrip.takeIf { !running }, comingHome)
                 musicCard()
@@ -887,8 +922,8 @@ fun DriveScreen(
             )
             // The speed over the music's side of the panel, as big as the moment asks.
             BoxWithConstraints(Modifier.landPanel()) {
-                val ring by animateDpAsState(scene.ringAcross(maxWidth.value, maxHeight.value).dp, Moves.GLIDE.spec(), label = "ringAcross")
-                val room by animateFloatAsState(scene.roomAcross, Moves.GLIDE.spec(), label = "roomAcross")
+                val ring by animateDpAsState(shownScene.ringAcross(maxWidth.value, maxHeight.value).dp, Moves.GLIDE.spec(), label = "ringAcross")
+                val room by animateFloatAsState(shownScene.roomAcross, Moves.GLIDE.spec(), label = "roomAcross")
                 Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(room), contentAlignment = Alignment.Center) {
                     // The plain one: inside the box, the column's own version is not in scope.
                     androidx.compose.animation.AnimatedVisibility(
@@ -896,7 +931,7 @@ fun DriveScreen(
                         enter = arriving(Moves.turnMs(1), from = if (flightWanted) 1.4f else Moves.APPEAR_SCALE),
                         exit = leaving(),
                     ) {
-                        Dashboard(snapshot, ring = ring, shade = scene == Cockpit.Scene.ALERT)
+                        Dashboard(shown, ring = ring, shade = shownScene == Cockpit.Scene.ALERT)
                     }
                 }
                 // The music's page: the Canvas whole behind, the player, the speed kept in a corner.
@@ -906,10 +941,10 @@ fun DriveScreen(
                     enter = arriving(Moves.turnMs(2), from = Moves.LEAVE_SCALE),
                     exit = leaving(),
                 ) {
-                    media?.let {
+                    shownMedia?.let {
                         MusicPage(
                             it,
-                            snapshot,
+                            shown,
                             onBack = { musicPage = false },
                             onOpen = onMediaOpen,
                             onLike = onMediaLike,
@@ -942,9 +977,9 @@ fun DriveScreen(
             ) {
                 // In the status bar's room, folded away while driving: the time, the battery under it.
                 Box(Modifier.height(statusTop + 4.dp), contentAlignment = Alignment.BottomCenter) {
-                    Appear(drivingUi) { Clock() }
+                    Appear(drivingUi, misty = true) { Clock() }
                 }
-                Appear(drivingUi, delayMs = Moves.turnMs(1)) {
+                Appear(drivingUi, delayMs = Moves.turnMs(1), misty = true) {
                     BatteryLevel(Modifier.padding(top = 4.dp))
                 }
                 Spacer(Modifier.height(14.dp))
@@ -997,9 +1032,9 @@ fun DriveScreen(
         }
         // Radars, sections and passes: the island out of the camera, over everything; across, in the
         // panel, over the map.
-        if (running && landed) {
+        AnimatedVisibility(visible = running && landed, enter = EnterTransition.None, exit = fadeOut(tween(Moves.FADE_OUT_MS))) {
             AlertIsland(
-                snapshot,
+                shown,
                 passedAtMs,
                 passFlash,
                 landscape,
@@ -1171,7 +1206,7 @@ private fun AcrossHome(
             Column(content = banners)
             Spacer(Modifier.weight(1f))
             HomeName(home.title)
-            Appear(trip == null || !home.low, room = true) { RadarsLine(data, Modifier.padding(top = 4.dp, bottom = 6.dp)) }
+            Appear(trip == null || !home.low, room = true, misty = true) { RadarsLine(data, Modifier.padding(top = 4.dp, bottom = 6.dp)) }
             TripCard(trip, comingHome)
         }
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { HomeLogo(home.logo.dp, onDemo) }
@@ -1393,26 +1428,30 @@ private fun BarHairline() {
 }
 
 /**
- * The app's own icon, as its launcher shows it: asked from the phone each time (nothing of theirs
+ * The app's own icon, shown at [size]: asked from the phone each time (nothing of theirs
  * is kept in Zenith). Null when the phone will not give it: the name alone, or our own tile.
  */
 @Composable
-private fun rememberAppIcon(app: NavApp): ImageBitmap? {
+private fun rememberAppIcon(app: NavApp, size: Dp): ImageBitmap? {
     val context = LocalContext.current
-    return remember(app.packageName) { app.icon(context)?.asImageBitmap() }
+    val px = with(LocalDensity.current) { size.roundToPx() }
+    return remember(app.packageName, px) { app.icon(context, px)?.asImageBitmap() }
 }
+
+/** The icon of an app beside its name in the bottom bar. */
+private val NAV_ICON = 26.dp
 
 /** One navigation app in the bottom bar: its icon and its name. */
 @Composable
 private fun NavAppButton(app: NavApp, onOpen: (NavApp) -> Unit, modifier: Modifier) {
-    val icon = rememberAppIcon(app)
+    val icon = rememberAppIcon(app, NAV_ICON)
     Row(
         modifier.tap(shape = RoundedCornerShape(50), sound = UiSound.Kind.OPEN) { onOpen(app) }.semantics { contentDescription = "Ouvrir ${app.label}" },
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Image(icon, contentDescription = null, modifier = Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)))
+            Image(icon, contentDescription = null, modifier = Modifier.size(NAV_ICON).clip(RoundedCornerShape(7.dp)))
             Spacer(Modifier.width(8.dp))
         }
         Text(app.label, color = zen.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
@@ -1447,7 +1486,7 @@ private fun appColors(label: String): Pair<Color, Color> = when (label) {
 private fun AppTile(app: NavApp, size: Dp, onOpen: (NavApp) -> Unit) {
     val shape = RoundedCornerShape(size * 0.27f)
     val (top, bottom) = appColors(app.label)
-    val icon = rememberAppIcon(app)
+    val icon = rememberAppIcon(app, size)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(size).tap(shape = shape, sound = UiSound.Kind.OPEN, lift = 1.1f) { onOpen(app) }
@@ -1578,7 +1617,8 @@ private fun Dashboard(
                     fontWeight = FontWeight.Bold,
                     // Fixed-width digits, set tight: the number does not jump as it changes.
                     letterSpacing = (-4).sp,
-                    style = halo.copy(fontFeatureSettings = "tnum"),
+                    fontFamily = Digits,
+                    style = halo,
                     modifier = Modifier.alpha(if (speed == null) searchAlpha else 1f),
                 )
                 Text("km/h", color = dim, fontSize = if (compact) 13.sp else 15.sp)
@@ -1626,6 +1666,7 @@ internal fun LimitSign(limitKmh: Int, uncertain: Boolean, size: Dp = 104.dp, rai
             limitKmh.toString(),
             color = Color.Black,
             fontSize = (size.value * if (limitKmh >= 100) 0.327f else 0.385f).sp,
+            fontFamily = Digits,
             fontWeight = FontWeight.Bold,
         )
         // Lowered by the rain rule: a drop (a flake in snow) on the sign's shoulder says why.
@@ -1742,7 +1783,7 @@ private fun StartStop(
 @Composable
 private fun TopStrip(visible: Boolean, height: Dp) {
     Box(Modifier.height(height), contentAlignment = Alignment.CenterStart) {
-        Appear(visible) {
+        Appear(visible, misty = true) {
             Clock()
         }
     }
@@ -1752,7 +1793,7 @@ private fun TopStrip(visible: Boolean, height: Dp) {
 @Composable
 private fun BatteryCorner(visible: Boolean, height: Dp, modifier: Modifier = Modifier) {
     Box(modifier.height(height), contentAlignment = Alignment.CenterEnd) {
-        Appear(visible) {
+        Appear(visible, misty = true) {
             BatteryLevel()
         }
     }
@@ -1773,7 +1814,8 @@ private fun Clock() {
         color = zen.text.copy(alpha = 0.92f),
         fontSize = 16.sp,
         fontWeight = FontWeight.SemiBold,
-        style = TextStyle(shadow = Shadow(zen.halo.copy(alpha = 0.7f), blurRadius = 10f), fontFeatureSettings = "tnum"),
+        fontFamily = Digits,
+        style = TextStyle(shadow = Shadow(zen.halo.copy(alpha = 0.7f), blurRadius = 10f)),
     )
 }
 
@@ -1827,7 +1869,8 @@ private fun BatteryLevel(modifier: Modifier = Modifier) {
             color = text.copy(alpha = 0.92f),
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
-            style = TextStyle(shadow = Shadow(zen.halo.copy(alpha = 0.7f), blurRadius = 10f), fontFeatureSettings = "tnum"),
+            fontFamily = Digits,
+            style = TextStyle(shadow = Shadow(zen.halo.copy(alpha = 0.7f), blurRadius = 10f)),
         )
         Canvas(Modifier.padding(start = 6.dp).size(width = 25.dp, height = 12.dp)) {
             val nub = 2.dp.toPx()

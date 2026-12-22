@@ -8,31 +8,40 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import zenith.core.ReleaseNotes
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** The "what's new" window: closed, asking GitHub, the notes of a version, or why they are not there. */
+/** The "what's new" window: closed, asking GitHub, what changed since the driver's last version, or why it is not there. */
 sealed interface WhatsNewState {
     data object Closed : WhatsNewState
     data object Loading : WhatsNewState
-    data class Shown(val version: String, val sections: List<ReleaseNotes.Section>) : WhatsNewState
+
+    /** [since]: the version the driver had before, when it was not the one just before this one. */
+    data class Shown(val version: String, val since: String?, val sections: List<ReleaseNotes.Section>) : WhatsNewState
     data class Failed(val message: String) : WhatsNewState
 }
 
 /**
- * What the installed version brings, from the text of its GitHub release (written by the CI from
- * the commit titles, `scripts/release_notes.py`; read by [ReleaseNotes]). Once after each update,
- * on home, a window says it; the settings open it again. A first install says nothing (everything
- * is new). The text is kept, so the settings show it offline; never asked during a drive.
+ * What changed since the version the driver had, every one skipped in between included, from the texts
+ * of the GitHub releases (written by the CI from the commit titles, `scripts/release_notes.py`; read
+ * as one by [ReleaseNotes]). Once after each update, on home, a window says it; the settings open it
+ * again. A first install says nothing (everything is new). The text is kept, so the settings show it
+ * offline; never asked during a drive.
  */
 object WhatsNew {
-    private const val RELEASES = "https://api.github.com/repos/LightZirconite/zenith/releases/tags/v"
+    /** The newest releases: the versions, and the odd one of the data. Whoever skipped more sees the latest of them. */
+    private const val RELEASES = "https://api.github.com/repos/LightZirconite/zenith/releases?per_page=50"
     private const val KEY_SEEN = "whats_new_seen"
-    private const val KEY_NOTES = "whats_new_notes"
-    private const val KEY_NOTES_FOR = "whats_new_notes_for"
+
+    // New keys: the earlier ones kept the text of a single version.
+    private const val KEY_NOTES = "whats_new_text"
+    private const val KEY_NOTES_FOR = "whats_new_text_for"
+    private const val KEY_NOTES_SINCE = "whats_new_text_since"
 
     private val _state = MutableStateFlow<WhatsNewState>(WhatsNewState.Closed)
     val state: StateFlow<WhatsNewState> = _state
@@ -40,7 +49,7 @@ object WhatsNew {
     private fun prefs(context: Context) = context.getSharedPreferences("zenith", Context.MODE_PRIVATE)
 
     /**
-     * After an update, once: opens the window with this version's notes. Offline, it waits for the
+     * After an update, once: opens the window with all that changed since the version seen last. Offline, it waits for the
      * next time home shows; a version without notes (a debug build, a release gone) is let go.
      */
     suspend fun afterUpdate(context: Context) {
@@ -57,20 +66,20 @@ object WhatsNew {
             null -> Unit
             else -> {
                 prefs.edit { putInt(KEY_SEEN, current) }
-                if (notes.isNotEmpty()) _state.value = WhatsNewState.Shown(BuildConfig.VERSION_NAME, notes)
+                if (notes.sections.isNotEmpty()) _state.value = notes
             }
         }
     }
 
-    /** From the settings: this version's notes, kept or asked now. */
+    /** From the settings: the same again, kept or asked now. */
     suspend fun open(context: Context) {
         _state.value = WhatsNewState.Loading
         val notes = notes(context)
         if (_state.value != WhatsNewState.Loading) return
         _state.value = when {
             notes == null -> WhatsNewState.Failed("Impossible de lire les nouveautés : vérifie la connexion et réessaie.")
-            notes.isEmpty() -> WhatsNewState.Failed("Pas de notes pour cette version (${BuildConfig.VERSION_NAME}).")
-            else -> WhatsNewState.Shown(BuildConfig.VERSION_NAME, notes)
+            notes.sections.isEmpty() -> WhatsNewState.Failed("Pas de notes pour cette version (${BuildConfig.VERSION_NAME}).")
+            else -> notes
         }
     }
 
@@ -78,37 +87,52 @@ object WhatsNew {
         _state.value = WhatsNewState.Closed
     }
 
-    /** This version's sections, kept or from GitHub; empty: it has none; null: not reachable now. */
-    private suspend fun notes(context: Context): List<ReleaseNotes.Section>? = withContext(Dispatchers.IO) {
+    /** What changed since the version seen last, kept or from GitHub (no line: nothing was written); null: not reachable now. */
+    private suspend fun notes(context: Context): WhatsNewState.Shown? = withContext(Dispatchers.IO) {
         val prefs = prefs(context)
         val current = BuildConfig.VERSION_CODE
         if (prefs.getInt(KEY_NOTES_FOR, -1) == current) {
-            return@withContext ReleaseNotes.parse(prefs.getString(KEY_NOTES, "").orEmpty())
+            return@withContext shown(prefs.getString(KEY_NOTES, "").orEmpty(), prefs.getInt(KEY_NOTES_SINCE, current - 1))
         }
-        runCatching {
-            val conn = URL(RELEASES + BuildConfig.VERSION_NAME).openConnection() as HttpURLConnection
-            conn.setRequestProperty("Accept", "application/vnd.github+json")
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 20_000
-            try {
-                when (conn.responseCode) {
-                    200 -> {
-                        val release = Json.parseToJsonElement(conn.inputStream.bufferedReader().use { it.readText() }).jsonObject
-                        release["body"]?.jsonPrimitive?.content.orEmpty()
-                    }
-                    // No release for this version (a debug build): nothing to show, ever.
-                    404 -> ""
-                    else -> error("HTTP ${conn.responseCode}")
-                }
-            } finally {
-                conn.disconnect()
-            }
-        }.onFailure { Log.w("Zenith", "what's new", it) }.getOrNull()?.let { body ->
-            prefs.edit {
-                putInt(KEY_NOTES_FOR, current)
-                putString(KEY_NOTES, body)
-            }
-            ReleaseNotes.parse(body)
+        // Nothing skipped, or nothing known of before: this version alone.
+        val since = prefs.getInt(KEY_SEEN, current).coerceIn(0, current - 1)
+        val text = textSince(since.toLong(), current.toLong()) ?: return@withContext null
+        prefs.edit {
+            putInt(KEY_NOTES_FOR, current)
+            putInt(KEY_NOTES_SINCE, since)
+            putString(KEY_NOTES, text)
+            // The single version of earlier builds.
+            remove("whats_new_notes")
+            remove("whats_new_notes_for")
         }
+        shown(text, since)
     }
+
+    private fun shown(text: String, since: Int) = WhatsNewState.Shown(
+        BuildConfig.VERSION_NAME,
+        // Versions are numbered 0.1.N, N the build.
+        "${BuildConfig.VERSION_NAME.substringBeforeLast('.')}.$since".takeIf { since in 1 until BuildConfig.VERSION_CODE - 1 },
+        ReleaseNotes.parse(text),
+    )
+
+    /** The texts of the versions after [since] and up to [upTo], as one; null: GitHub cannot be reached. Off the main thread. */
+    fun textSince(since: Long, upTo: Long): String? = runCatching {
+        val conn = URL(RELEASES).openConnection() as HttpURLConnection
+        conn.setRequestProperty("Accept", "application/vnd.github+json")
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 20_000
+        try {
+            check(conn.responseCode == 200) { "HTTP ${conn.responseCode}" }
+            val texts = Json.parseToJsonElement(conn.inputStream.bufferedReader().use { it.readText() }).jsonArray.mapNotNull {
+                val release = it.jsonObject
+                val build = VERSION_TAG.matchEntire(release["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty())?.groupValues?.get(1)
+                build?.let { n -> n.toLong() to release["body"]?.jsonPrimitive?.contentOrNull.orEmpty() }
+            }.toMap()
+            ReleaseNotes.between(texts, since, upTo)
+        } finally {
+            conn.disconnect()
+        }
+    }.onFailure { Log.w("Zenith", "what's new", it) }.getOrNull()
+
+    private val VERSION_TAG = Regex("""v\d+\.\d+\.(\d+)""")
 }

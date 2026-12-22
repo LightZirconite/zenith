@@ -22,6 +22,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
@@ -83,6 +84,8 @@ fun DriveMap(
     lastKnown: LatLon? = null,
     /** The beam of the phone's heading around the dot (not in the small window). */
     compass: Boolean = true,
+    /** Its first whole picture is drawn: it can be shown without a hitch. */
+    onReady: () -> Unit = {},
 ) {
     val context = LocalContext.current
     // Light or dark map, with the app: the style is loaded again when the appearance changes.
@@ -90,7 +93,8 @@ fun DriveMap(
     val bg = zen.bg
     var dot by remember { mutableStateOf(true) }
     val holder = remember { MapHolder().also { h -> h.onLook = { dot = it == Puck.Look.DOT } } }
-    val view = remember { holder.create(context, dark) }
+    val ready by rememberUpdatedState(onReady)
+    val view = remember { holder.create(context, dark) { ready() } }
     LaunchedEffect(dark) { holder.appearance(dark) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
@@ -173,7 +177,8 @@ fun DriveMap(
     }
     LaunchedEffect(zones) { holder.showZones(zones) }
     val patrols by DriveState.nearbyPatrols.collectAsState()
-    LaunchedEffect(patrols) { holder.showPatrols(patrols) }
+    // Kept while the map fades away after the drive, like the rest of it.
+    LaunchedEffect(patrols, running) { if (running) holder.showPatrols(patrols) }
 
     Box(modifier) {
         AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
@@ -241,7 +246,8 @@ private class MapHolder {
     private var beamNow: Double? = null
     private var beamShown = 0.0
 
-    fun create(context: Context, dark: Boolean): View = runCatching {
+    /** [onReady]: once, on the main thread, when the first picture with its style is drawn. */
+    fun create(context: Context, dark: Boolean, onReady: () -> Unit): View = runCatching {
         this.dark = dark
         density = context.resources.displayMetrics.density
         // Twice dead while opening (native crash, GPU driver): no map on this device.
@@ -252,10 +258,15 @@ private class MapHolder {
             onCreate(null)
             // Drawn once: this device's GPU gets along with the map.
             var drawn = false
+            var told = false
             addOnDidFinishRenderingFrameListener(
                 MapView.OnDidFinishRenderingFrameListener { _, _, _ ->
                     if (!drawn) MapGuard.opened(context)
                     drawn = true
+                    if (!told && style != null) {
+                        told = true
+                        post { onReady() }
+                    }
                 },
             )
             getMapAsync { m ->

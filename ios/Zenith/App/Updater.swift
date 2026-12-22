@@ -148,13 +148,29 @@ final class Updater {
         var build = 0
     }
 
-    private static func fetch(currentBuild: Int) async -> Found {
+    /** Zenith's entry in the SideStore source; nil: not reachable now. */
+    static func source() async -> [String: Any]? {
         var request = URLRequest(url: sourceURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("Zenith", forHTTPHeaderField: "User-Agent")
         guard let answer = try? await URLSession.shared.data(for: request),
               (answer.1 as? HTTPURLResponse)?.statusCode == 200,
-              let json = try? JSONSerialization.jsonObject(with: answer.0) as? [String: Any],
-              let app = (json["apps"] as? [[String: Any]])?.first,
+              let json = try? JSONSerialization.jsonObject(with: answer.0) as? [String: Any] else { return nil }
+        return (json["apps"] as? [[String: Any]])?.first
+    }
+
+    /**
+     * The texts of the builds after [since] and up to [upTo], as one. SideStore only lists the latest
+     * builds; "history", kept beside them for Zenith, holds the texts of many more.
+     */
+    static func notes(_ app: [String: Any], since: Int, upTo: Int) -> String {
+        let listed = (app["versions"] as? [[String: Any]] ?? []).map { ($0["buildVersion"], $0["localizedDescription"]) }
+        let past = (app["history"] as? [[String: Any]] ?? []).map { ($0["buildVersion"], $0["notes"]) }
+        let texts = (listed + past).compactMap { build, text in (build as? String).map { ($0, text as? String ?? "") } }
+        return Bridge.shared.notesBetween(builds: texts.map { $0.0 }, texts: texts.map { $0.1 }, since: Int64(since), upTo: Int64(upTo))
+    }
+
+    private static func fetch(currentBuild: Int) async -> Found {
+        guard let app = await source(),
               let latest = (app["versions"] as? [[String: Any]])?.first,
               let version = latest["version"] as? String,
               let build = Int(latest["buildVersion"] as? String ?? ""),
@@ -162,7 +178,7 @@ final class Updater {
             return Found(state: .failed("Source SideStore injoignable"))
         }
         guard build > currentBuild else { return Found(state: .upToDate) }
-        return Found(state: .available(version: version, notes: latest["localizedDescription"] as? String ?? ""), ipa: url, build: build)
+        return Found(state: .available(version: version, notes: notes(app, since: currentBuild, upTo: build)), ipa: url, build: build)
     }
 }
 

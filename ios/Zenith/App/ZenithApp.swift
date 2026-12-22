@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         UiSound.prepare()
         Speaker.prewarm()
+        TonePlayer.prewarm()
         WarpSound.shared.prepare()
         MotionStarter.shared.sync()
         // A Live Activity left by a killed app goes away at once.
@@ -42,6 +43,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
      */
     func applicationWillTerminate(_ application: UIApplication) {
         if DriveEngine.shared.running { DriveEngine.shared.stop() } else { LiveActivityManager.shared.end() }
+        DriveEngine.shared.putAway()
         AudioFocus.shared.shutdown()
         LiveActivityManager.shared.waitForEnd(seconds: 1)
     }

@@ -42,7 +42,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 | Volume monté en conduite | API du volume | glissière d'un `MPVolumeView` hors écran |
 | Batterie à l'écran | pourcentage et pile | pile seule |
 | Verre liquide | imité | celui d'iOS, interrupteurs d'iOS 27 |
-| Nouveautés après mise à jour | texte de la release GitHub | ligne du build dans `sidestore.json` |
+| Nouveautés après mise à jour | texte de la release GitHub | champ `history` de `sidestore.json` |
 | Autorisation musique | obligatoire (accès ou compte Spotify) | Apple Music conseillé, aucun compte Spotify exigé |
 | Icônes de Waze et de Google Maps | données par le téléphone | demandées une fois à l'App Store, gardées 30 jours |
 | Entraînement au permis : appels et notifications | « Ne pas déranger » (alarmes seulement) si l'accès est donné, sinon vibreur | aucune appli ne peut toucher la sonnerie ni un Focus : la page demande de les activer à la main |
@@ -80,7 +80,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 - **Quota du compte gratuit** : 10 App ID par 7 jours, 3 applis actives. Une mise à jour réutilise l'App ID du même identifiant (vérifié dans le code de SideStore, `FetchProvisioningProfilesOperation.registerAppID`) ; seule la première installation en prend un, plus un par extension gardée.
 - **« Keep extension » conseillé** : depuis iOS 13.5 une extension ne compte pas dans les 3 applis actives, elle coûte un App ID, une fois. « Remove extension » reste possible : plus d'Activité en direct, tout le reste marche. `LiveActivityManager.installed` (présence de `ZenithLiveActivity.appex` dans l'appli) le détecte : rien n'est alors demandé à iOS, et les réglages expliquent comment la récupérer.
 - **Mises à jour** (`Updater.swift`) : la source est vérifiée à chaque retour devant puis toutes les 2 min ; « Installer » ouvre `sidestore://install?url=…` (vérifié dans `URLHandler.swift` de SideStore). iOS interdit l'installation silencieuse : il reste une confirmation dans SideStore. La fenêtre « Mise à jour prête » (`UpdateWindow`) suit les mêmes règles que sur Android (`core/UpdateReminder`, voir `docs/agents/conduite.md`) ; envoyée à SideStore, elle ne revient pas avant 10 min ; si SideStore ne s'ouvre pas, elle le dit. Ni bannière ni installation pendant une conduite. Une vérification automatique garde la version déjà trouvée (`check(quiet:)`), sinon fenêtre et bannière clignoteraient toutes les 2 min. SideStore renouvelle la signature (7 jours avec un identifiant gratuit).
-- **Nouveautés** (`WhatsNew.swift`) : le texte vient de la ligne du build dans `sidestore.json`, écrite par la CI (`scripts/release_notes.py`) à partir des titres de commits depuis le champ `commit` du premier build de la source. Même fenêtre et mêmes clés que sur Android.
+- **Nouveautés** (`WhatsNew.swift`) : les textes viennent de `history` dans `sidestore.json` (100 builds au plus, ajouté par `scripts/sidestore_source.py` ; SideStore l'ignore et ne liste que 5 versions), écrits par la CI (`scripts/release_notes.py`) à partir des titres de commits depuis le champ `commit` du premier build de la source. `Updater.notes` réunit ceux d'après le build qu'on avait. Même fenêtre et mêmes clés que sur Android.
 
 ## Autorisations et premier lancement
 
@@ -131,13 +131,14 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 
 - **Une seule session audio par appli.** Baisse : `.playback` + `.duckOthers`. Pause : session non mixable (Spotify et Musique s'interrompent). Retour : désactivation avec `.notifyOthersOnDeactivation` (ils reprennent). Mode `.default`, pas `.voicePrompt` : les boutons de volume marchent pendant une alerte.
 - **Pas de `.interruptSpokenAudioAndMixWithOthers`** : cette option mettait en pause podcasts et vidéos, qui ne repartaient pas quand la session ne pouvait pas être rendue (vidéo Canvas ou petite fenêtre en marche).
-- Sons de boutons, vidéo Canvas, petite fenêtre, décollage : session mixable (`ensureActive`), la musique n'est jamais touchée.
+- Sons de boutons, vidéo Canvas, petite fenêtre, décollage : session mixable (`ensureActive`), la musique n'est jamais touchée. Elle n'est redemandée à iOS que si elle a été perdue (`mixable`), et les sons de boutons partent d'une file à part : la demande bloquait l'écran à chaque appui.
+- Fin de conduite : volume, musique et activité en direct sont rangés après le mouvement (`DriveEngine.putAway`), tout de suite si Zenith n'est pas devant ou s'il est fermé.
 - La session n'est jamais rendue tant qu'un son de Zenith joue (`track` sur chaque lecteur).
 - **Pause réelle pendant les alertes** (réglage `alerts_pause`) : iOS n'interrompt une autre appli que quand une session non mixable *devient active* ; pendant une conduite, celle de Zenith l'est presque toujours déjà, et changer seulement sa catégorie laissait la musique jouer, baissée. `AudioFocus.pauseNow` rend la session inactive un instant puis la réactive non mixable, dans un blanc entre deux sons de Zenith (sinon ils seraient coupés ; 4 s au plus, puis la musique reste baissée). Une phrase qui met la musique en pause attend ce moment (`acquire(pause:whenReady:)`) ; le temps passé compte dans son silence d'avant. Bips de danger : `TonePlayer.play(.danger, pauseMusic:)`.
 - **Refus d'iOS** : en fond (Waze devant), iOS peut refuser d'interrompre une autre appli. Zenith met alors en pause lui-même ce qu'il peut commander, et le relance après : Spotify par le compte connecté (`SpotifyRemoteDuck.pause(phoneToo: true)`), Apple Music par le lecteur du système. Les autres (YouTube, Deezer) restent baissés : iOS ne laisse pas les commander.
 - **Retour progressif** : session rendue (les lecteurs repartent), reprise aussitôt en baisse, puis relâchée 0,7 s plus tard (`riseMs`).
 - **Services audio relancés par iOS** (`mediaServicesWereReset`) : les lecteurs de sons et la voix sont refaits. Après un appel, la session est reprise.
-- **Voix** : la voix française est cherchée au lancement, en fond (`Speaker.prewarm`), pour que « Démarrer » réponde tout de suite ; pas trouvée, elle est cherchée de nouveau à chaque conduite.
+- **Voix** : la voix française est cherchée au lancement, en fond (`Speaker.prewarm`), pour que « Démarrer » réponde tout de suite ; pas trouvée, elle est cherchée de nouveau à chaque conduite. Choix et ordre des voix : `son-musique.md` ; les voix robotiques d'iOS (Eloquence) et les voix pour rire sont écartées.
 - **Musique pendant le décollage** : baissée, jamais mise en pause (un lecteur en pause ne reprend qu'en rendant la session, ce qui couperait les sons de l'appli) ; la baisse se lève 0,8 s après le boum. Volume, musique et Activité en direct sont lancés 0,35 s après l'appui sur « Démarrer ».
 - **Volume monté en conduite** (`VolumeRaiser`) : iOS n'a pas d'API ; la glissière d'un `MPVolumeView` hors écran le fait, Zenith devant. Elle est retirée de la fenêtre après usage.
 - **Spotify sur un autre appareil** (`SpotifyRemoteDuck`, règles dans `core/SpotifyDuck`) : branché sur `AudioFocus`, baisse au premier son, pause une fois bas (réglage `alerts_pause`), retour dès que la baisse s'arrête (sans attendre que la session soit rendue), même si un appel a pris la session. iOS 16+ ne donne aux applis que « iPhone » comme nom d'appareil alors que Spotify dit « iPhone de … » : un téléphone n'est donc jamais baissé à distance (voir `docs/agents/son-musique.md`).
@@ -161,7 +162,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 - **Météo** : la pluie qui tombe sautait à ce rythme ; elle n'y est que des gouttes posées sur la vitre, sans glisser (`WeatherCanvas.still`). La neige garde 8 images/s.
 - **Pas d'allure de lecteur vidéo** : la clé non documentée `controlsStyle` = 1 d'AVKit retire lecture / pause, barre de progression et sauts ; restent la croix et le retour à Zenith. La valeur 2 les retirerait aussi : on ne pourrait plus fermer. Posée seulement si le contrôleur répond à `setControlsStyle:`.
 - Revenir dans Zenith par son icône ferme la petite fenêtre (`didBecomeActive` → `stopPictureInPicture`).
-- Elle reste sombre quel que soit le thème (`.environment(\.colorScheme, .dark)`).
+- Elle suit le thème de l'appli (`PipLook`, donné à `PipScreen` ; `PipController.followLook`). En « Automatique », un changement du téléphone ne compte qu'après 2 s : iOS montre l'appli claire puis sombre un instant quand on la quitte.
 - L'auteur veut la garder (« mieux que rien ») : ne pas la retirer.
 
 ## Activité en direct et Dynamic Island
@@ -179,7 +180,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 - Boutons principaux en verre teinté (comme `glassProminent`) : Démarrer, « C'est parti », « Super », « Réactiver », « Se connecter », « Activer », lecture / pause.
 - Un seul verre par groupe (`GlassEffectContainer`) : la rangée Waze · Arrêter · Maps et le dock du paysage.
 - **Interrupteurs** : le `Toggle` d'iOS, montré sans être touché (toute la ligne le bascule).
-- **Pages de réglages** (`SettingsPage`, `MenuRow`) : `safeAreaBar` + `scrollEdgeEffectStyle(.soft)` (les lignes passent sous la barre et s'estompent) ; retour par le bouton rond ou un glissement depuis le bord gauche. Une description n'est jamais coupée : ni `lineLimit(1)` ni texte rétréci.
+- **Pages de réglages** (`SettingsPage`, `MenuRow`) : `safeAreaBar` + `scrollEdgeEffectStyle(.soft)` (les lignes passent sous la barre et s'estompent) ; retour par le bouton rond ou un glissement vers la droite, depuis n'importe où (`EdgeBack`). Les premiers points du geste décident, une fois : défilement ou retour. Dès qu'un doigt glisse, `PageSlide` fait taire les boutons de la page (`LiquidTap`) : sans lui, la ligne sous le doigt prenait le relâchement pour un appui et basculait son interrupteur. Une description n'est jamais coupée : ni `lineLimit(1)` ni texte rétréci.
 - **Thème** (`Theme.swift`, couleurs dynamiques `Zen`) : le choix est posé sur chaque fenêtre (`Appearance.apply`, `overrideUserInterfaceStyle`, `.unspecified` = comme le téléphone). Pas `preferredColorScheme` : une fois passé à sombre, `nil` ne revient pas au réglage du téléphone. L'écran de lancement reste sombre.
 - **Batterie** : `UIDevice.batteryLevel` n'est donné qu'à 5 % près (aucune API publique plus fine) ; seule la petite pile est affichée, sans chiffre, relue toutes les 15 s.
 - **Paysage** : le panneau de la scène va jusqu'au bord droit (8 pt), sous l'encoche s'il le faut.

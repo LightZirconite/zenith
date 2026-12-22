@@ -577,8 +577,8 @@ private fun InviteButton(label: String, fill: Color?, textColor: Color, sound: U
 }
 
 /**
- * A glass window over home: the screen behind dims, the window sharpens out of the mist as it rises
- * a little into place, with the band of light of [sheen]; it leaves the same way, quicker. At the
+ * A glass window over home: the screen behind dims, the window grows as it rises a little
+ * into place, with the band of light of [sheen]; it leaves the same way, quicker. At the
  * bottom on a phone, under the thumb; in the middle of a tablet. The phone's back gesture is
  * [onBack]. Not [scroll]: the content scrolls by itself (its buttons stay in sight).
  */
@@ -601,7 +601,7 @@ private fun GlassWindow(visible: Boolean, onBack: () -> Unit, scroll: Boolean = 
             exit = leaving() + slideOutVertically(Moves.GLIDE.spec()) { it / 10 },
         ) {
             Column(
-                mist().widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), zen.group).sheen()
+                Modifier.widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), zen.group).sheen()
                     .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(20.dp),
                 content = content,
             )
@@ -816,7 +816,7 @@ fun WhatsNewWindow(state: WhatsNewState, visible: Boolean, onClose: () -> Unit) 
     // Kept while the window leaves, so it does not empty before it is gone.
     var shown by remember { mutableStateOf<WhatsNewState>(WhatsNewState.Loading) }
     if (state != WhatsNewState.Closed) shown = state
-    GlassWindow(visible, onBack = onClose) {
+    GlassWindow(visible, onBack = onClose, scroll = false) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(34.dp).background(Color(0xFF0A84FF), CircleShape), contentAlignment = Alignment.Center) {
                 Text("✦", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -825,19 +825,23 @@ fun WhatsNewWindow(state: WhatsNewState, visible: Boolean, onClose: () -> Unit) 
             Column {
                 Text("Nouveautés", color = zen.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 (shown as? WhatsNewState.Shown)?.let {
-                    Text("Version ${it.version}", color = zen.dim, fontSize = 13.sp)
+                    val since = it.since?.let { old -> ", tout depuis ta version $old" }.orEmpty()
+                    Text("Version ${it.version}$since", color = zen.dim, fontSize = 13.sp)
                 }
             }
         }
-        when (val s = shown) {
-            is WhatsNewState.Shown -> NoteSections(s.sections)
-            is WhatsNewState.Failed -> {
-                Spacer(Modifier.height(12.dp))
-                Text(s.message, color = zen.text.copy(alpha = 0.8f), fontSize = 15.sp, lineHeight = 20.sp)
-            }
-            else -> {
-                Spacer(Modifier.height(12.dp))
-                Text("Lecture des nouveautés…", color = zen.dim, fontSize = 15.sp)
+        // Many versions skipped make a long list: it scrolls, the button stays in sight.
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            when (val s = shown) {
+                is WhatsNewState.Shown -> NoteSections(s.sections)
+                is WhatsNewState.Failed -> {
+                    Spacer(Modifier.height(12.dp))
+                    Text(s.message, color = zen.text.copy(alpha = 0.8f), fontSize = 15.sp, lineHeight = 20.sp)
+                }
+                else -> {
+                    Spacer(Modifier.height(12.dp))
+                    Text("Lecture des nouveautés…", color = zen.dim, fontSize = 15.sp)
+                }
             }
         }
         Spacer(Modifier.height(8.dp))

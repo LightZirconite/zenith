@@ -90,9 +90,9 @@ struct MediaBar: View {
             // One form fades into the next while the strip changes height.
             ZStack {
                 switch form {
-                case .big: big.transition(Moves.mist(from: Moves.leaveScale))
-                case .slim: slim.transition(Moves.mist(from: Moves.leaveScale))
-                case .mini: mini.transition(Moves.mist(from: Moves.leaveScale))
+                case .big: big.transition(Moves.appear(from: Moves.leaveScale))
+                case .slim: slim.transition(Moves.appear(from: Moves.leaveScale))
+                case .mini: mini.transition(Moves.appear(from: Moves.leaveScale))
                 }
             }
             .offset(x: swipe)
@@ -104,7 +104,7 @@ struct MediaBar: View {
         .overlay(alignment: .bottom) {
             if form == .slim {
                 MediaProgressLine(progress: media.progress, playing: media.playing)
-                    .transition(Moves.mist(from: Moves.leaveScale))
+                    .transition(Moves.appear(from: Moves.leaveScale))
             }
         }
         .glass(shape)

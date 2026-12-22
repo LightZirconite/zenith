@@ -22,6 +22,8 @@ struct DriveMap: View {
     var carX: Double = 0.5
     /** Where the phone last was, shown (a pale dot) until the first fix. */
     var lastKnown: GeoPoint? = nil
+    /** Its style is in and everything is on it: it can be shown without a hitch. */
+    var onReady: () -> Void = {}
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -29,7 +31,7 @@ struct DriveMap: View {
         // say; a learner's during the driving-test practice (core DrivingSession.practice).
         let settings = SettingsStore.shared
         let learner = settings.probationary || DriveModel.shared.practicing
-        DriveMapSurface(snapshot: snapshot, lastKnown: lastKnown, radars: radars, zones: zones, patrols: DriveModel.shared.nearbyPatrols, carAt: carAt, carX: carX, dark: scheme != .light, rules: LimitRules(raining: settings.raining, probationary: learner))
+        DriveMapSurface(snapshot: snapshot, lastKnown: lastKnown, radars: radars, zones: zones, patrols: DriveModel.shared.running ? DriveModel.shared.nearbyPatrols : nil, carAt: carAt, carX: carX, dark: scheme != .light, rules: LimitRules(raining: settings.raining, probationary: learner), onReady: onReady)
             .background(Zen.background)
     }
 }
@@ -40,11 +42,13 @@ private struct DriveMapSurface: UIViewRepresentable {
     let lastKnown: GeoPoint?
     let radars: [RadarInfo]
     let zones: [ZoneInfo]
-    let patrols: [RoadLine]
+    /** Nil once the drive is over: they stay while the map fades away, like the rest of it. */
+    let patrols: [RoadLine]?
     let carAt: Double
     let carX: Double
     let dark: Bool
     let rules: LimitRules
+    let onReady: () -> Void
 
     func makeCoordinator() -> DriveMapHolder { DriveMapHolder() }
 
@@ -52,6 +56,7 @@ private struct DriveMapSurface: UIViewRepresentable {
 
     func updateUIView(_ uiView: UIView, context: Context) {
         let holder = context.coordinator
+        holder.onReady = onReady
         // Before following: the first camera already puts the car at its place.
         holder.appearance(dark: dark)
         holder.frame(carAt, carX)
@@ -63,7 +68,7 @@ private struct DriveMapSurface: UIViewRepresentable {
         }
         holder.showRadars(radars, active: Set(snapshot?.alerts.map { $0.radar.id } ?? []), rules: rules)
         holder.showZones(zones)
-        holder.showPatrols(patrols)
+        if let patrols { holder.showPatrols(patrols) }
     }
 
     static func dismantleUIView(_ uiView: UIView, coordinator: DriveMapHolder) {
@@ -112,6 +117,11 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
 
     private var map: DriveMapView?
     private var style: MLNStyle?
+    /** Told once, when the first style is in ([DriveMap.onReady]). */
+    var onReady: (() -> Void)?
+    private var told = false
+    /** Time for the first picture to be drawn with its style. */
+    private static let firstPicture: TimeInterval = 0.1
     private var carAt = 0.45
     private var carX = 0.5
     private var dark = true
@@ -197,6 +207,7 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         link = nil
         map?.delegate = nil
         map?.onResize = nil
+        onReady = nil
         map = nil
         style = nil
     }
@@ -475,6 +486,9 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         setUp(style)
         self.style = style
         if let last { follow(last) }
+        guard !told else { return }
+        told = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.firstPicture) { [weak self] in self?.onReady?() }
     }
 
     /** No style, no tiles: the black box stays. */

@@ -53,6 +53,7 @@ import zenith.core.Daylight
 import zenith.core.TileCache
 import zenith.core.TripStats
 import zenith.core.VehicleExit
+import zenith.core.Voices
 import zenith.core.ReleaseNotes
 import zenith.core.UpdateReminder
 import zenith.core.UpdateStep
@@ -387,7 +388,13 @@ object Bridge {
 
     fun moveMist(): Float = Moves.MIST
 
+    fun moveMistMs(): Int = Moves.MIST_MS
+
+    fun moveMistMin(): Float = Moves.MIST_MIN
+
     fun moveTurnMs(index: Int): Int = Moves.turnMs(index)
+
+    fun moveSettleMs(): Int = Moves.SETTLE_MS.toInt()
 
     fun homeUpright(width: Float, height: Float): HomeLayout = HomeLayout.upright(width, height)
 
@@ -464,6 +471,25 @@ object Bridge {
     fun tripDetails(trip: TripStats): String? = runCatching { trip.summary()?.details() }.getOrNull()
 
     fun tripShownMs(): Long = TripStats.SHOWN_MS
+
+    // ---- The voice (Voices) ----
+
+    /** Their names, best first; [usual]: the one Zenith would take by itself. */
+    fun voiceOrder(voices: List<CoreVoice>, usual: String?): List<String> =
+        Voices.order(voices.map { Voices.Voice(it.id, it.quality, it.france) }, usual)
+
+    fun voicePick(ordered: List<String>, chosen: String?): String? = Voices.pick(ordered, chosen)
+
+    fun voiceNext(ordered: List<String>, current: String?): String? = Voices.next(ordered, current)
+
+    fun voiceSample(number: Int): String = Voices.sample(number)
+
+    // ---- Updates ----
+
+    /** The one text of every build after [since] and up to [upTo]; [builds] and [texts] go together. */
+    fun notesBetween(builds: List<String>, texts: List<String>, since: Long, upTo: Long): String = runCatching {
+        ReleaseNotes.between(builds.zip(texts).mapNotNull { (b, t) -> b.toLongOrNull()?.let { it to t } }.toMap(), since, upTo)
+    }.getOrDefault("")
 
     /** What a version brings, from its release text ("what's new" window); empty if it says nothing. */
     fun releaseNotes(text: String): List<CoreNoteSection> = runCatching {

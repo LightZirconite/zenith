@@ -35,7 +35,16 @@ struct DriveScreen: View {
     @State private var home: GeoPoint?
     /** The scene's portal: 0 closed, 1 open. */
     @State private var portal: Double
+    /** Open all the way: the stars behind it can go. */
+    @State private var sceneOpen: Bool
+    /**
+     * The map and the music's video take the phone a moment to build: once Start's movement is over
+     * ([Moves.settleMs]), then shown when the map is ready, or [mapWaitMs] later (no network).
+     */
     @State private var sceneUp: Bool
+    @State private var mapReady = false
+    /** What the scene shows, kept once stopped: it fades away as it was, not emptied in front of the driver. */
+    @State private var shown = Shown()
     /** Radars (or sections) passed: each sends a band of light down the screen. */
     @State private var passes = 0
     @State private var passFlash = false
@@ -59,6 +68,8 @@ struct DriveScreen: View {
     fileprivate static let musicAwayMaxMs = 12_000
     /** A position without a trusted speed (indoors) still lands after this wait. */
     fileprivate static let weakFixWaitMs = 15_000
+    /** The map is shown when it is ready, or after this (no network). */
+    fileprivate static let mapWaitMs = 1_500
     /** Position locked, the roads around it still loading (slow network): the flight lands anyway after this. */
     fileprivate static let roadsWaitMs = 20_000
 
@@ -69,6 +80,7 @@ struct DriveScreen: View {
         _openedMidDrive = State(initialValue: model.running)
         _stored = State(initialValue: Flight(running: model.running, landed: landed, flightOver: landed))
         _portal = State(initialValue: landed ? 1 : 0)
+        _sceneOpen = State(initialValue: landed)
         _sceneUp = State(initialValue: model.running)
     }
 
@@ -117,7 +129,7 @@ struct DriveScreen: View {
      * From "Démarrer" the map shows where the phone last was while the satellites come (a pale
      * dot), as the big map apps do; the alerts wait for the first real fix.
      */
-    private var showMap: Bool { model.running && (hasFix || model.lastKnown != nil) && flight.landed }
+    private var showMap: Bool { model.running && (hasFix || model.lastKnown != nil) && flight.landed && mapReady }
 
     private var homeView: HomeView {
         !model.running ? .idle : !flight.landed ? .flight : .drive
@@ -225,6 +237,20 @@ struct DriveScreen: View {
         ) != .idle
     }
 
+    /** The drive as it is, or as it was when it stopped ([shown]). */
+    private func sceneContent(landscape: Bool) -> SceneContent {
+        guard model.running else { return shown.last }
+        shown.last = SceneContent(
+            snapshot: model.snapshot,
+            radars: model.nearbyRadars,
+            zones: model.nearbyZones,
+            media: music.media,
+            focus: focusTarget,
+            page: landscape && musicPage
+        )
+        return shown.last
+    }
+
     /** Everything drawn across the whole screen, behind and over the column. */
     @ViewBuilder
     private func layers(size: CGSize, landscape: Bool, panel: CGRect) -> some View {
@@ -232,9 +258,10 @@ struct DriveScreen: View {
         let phase = self.phase
         let snapshot = model.snapshot
         ZStack(alignment: .topLeading) {
-            if !f.flightOver {
+            // Without the flight, home's sky stays until the scene has opened over it.
+            if !f.flightOver || (!settings.flight && !sceneOpen) {
                 Starfield(
-                    phase: phase,
+                    phase: settings.flight ? phase : .idle,
                     gps: sky,
                     onDive: { DispatchQueue.main.async { change { $0.diving = true } } },
                     onLanded: {
@@ -251,36 +278,33 @@ struct DriveScreen: View {
                     light: scheme == .light
                 )
                 .frame(width: size.width, height: size.height)
-                // The way back starts under the fading scene at once.
-                .transition(.asymmetric(
-                    insertion: f.comingHome ? AnyTransition.identity : Moves.fade(settings.flight ? Moves.tween(600) : Moves.fadeIn),
-                    removal: Moves.fade(Moves.fadeIn)
-                ))
+                // Back from a drive it is there at once, under the fading scene.
+                .transition(.asymmetric(insertion: .identity, removal: Moves.fade(Moves.fadeIn)))
             }
-            // The scene (Canvas and map) is built at Start: the map and the Canvas load during the
+            // The scene (Canvas and map) is built just after Start: the map and the Canvas load during the
             // flight and are there at the arrival, when it opens like a portal from the tunnel's heart.
-            if model.running || sceneUp {
+            if sceneUp {
+                let live = sceneContent(landscape: landscape)
                 SceneLayer(
-                    focus: focusTarget,
-                    withMusic: music.media == nil ? 0 : 1,
-                    portal: portal,
-                    page: landscape && musicPage ? 1 : 0,
-                    running: model.running,
-                    flight: settings.flight,
+                    focus: live.focus,
+                    withMusic: live.media == nil ? 0 : 1,
+                    page: live.page ? 1 : 0,
                     landscape: landscape,
                     size: size,
                     panel: panel,
-                    snapshot: snapshot,
-                    radars: model.nearbyRadars,
-                    zones: model.nearbyZones,
-                    media: music.media,
+                    snapshot: live.snapshot,
+                    radars: live.radars,
+                    zones: live.zones,
+                    media: live.media,
                     canvas: settings.spotifyCanvas,
                     dim: night ? Cockpit.nightDim : 1,
-                    weather: settings.weatherFx ? SkyWatch.shared.look : .clear
+                    weather: settings.weatherFx ? SkyWatch.shared.look : .clear,
+                    onReady: { mapReady = true }
                 )
-                .animation(Moves.drift, value: focusTarget)
-                .animation(Moves.drift, value: music.media == nil)
-                .animation(Moves.glide, value: musicPage)
+                .animation(Moves.drift, value: live.focus)
+                .animation(Moves.drift, value: live.media == nil)
+                .animation(Moves.glide, value: live.page)
+                .modifier(PortalOpening(portal: portal, running: model.running, flight: settings.flight, size: size))
                 if model.running && settings.flight {
                     PortalRing(progress: portal)
                         .frame(width: size.width, height: size.height)
@@ -293,6 +317,7 @@ struct DriveScreen: View {
                 WeatherLayer(look: look, strength: look.strength(alerting: false, musicFocus: 0), speedKmh: nil, alerting: false)
                     .frame(width: size.width, height: size.height)
                     .mask { LinearGradient(stops: Fades.mask(Fades.homeWeather), startPoint: .top, endPoint: .bottom) }
+                    .transition(.asymmetric(insertion: Moves.fade(Moves.fadeIn), removal: Moves.fade(Moves.fadeOut)))
             }
             // The flight's words, under the globe at the tunnel's heart; "Position verrouillée" a
             // beat, then they rush past the viewer as the jump begins.
@@ -601,7 +626,7 @@ struct DriveScreen: View {
                     let ring = moment.ring * min(max(screen.width / Self.sceneWidth, 0.85), 1.35)
                     Dashboard(snapshot: model.snapshot, speed: model.shownSpeed, ring: ring, shade: moment == .alert)
                         .animation(Moves.glide, value: ring)
-                        .padding(.top, showMap ? 72 : 0)
+                        .padding(.top, 72)
                         .transition(speedMove)
                 }
             }
@@ -674,8 +699,8 @@ struct DriveScreen: View {
             }
             .animation(Moves.glide, value: music.media == nil)
             .transition(.asymmetric(
-                insertion: Moves.arriving(delay: Moves.turn(3), misty: false).combined(with: Moves.rise(0.33, Moves.arrive.delay(Moves.turn(3)))),
-                removal: Moves.leaving(misty: false)
+                insertion: Moves.arriving(delay: Moves.turn(3)).combined(with: Moves.rise(0.33, Moves.arrive.delay(Moves.turn(3)))),
+                removal: Moves.leaving()
             ))
         }
     }
@@ -707,6 +732,19 @@ struct DriveScreen: View {
 
     private func timers<V: View>(_ content: V) -> some View {
         content
+            // Built once Start's movement is over, taken down once home is in place.
+            .task(id: model.running) {
+                if model.running {
+                    if !sceneUp, await Self.pause(Moves.settleMs) { sceneUp = true }
+                } else if sceneUp {
+                    if await Self.pause((settings.flight ? CLOSE_MS : 0) + Moves.settleMs) { sceneUp = false }
+                }
+            }
+            .task(id: sceneUp) {
+                mapReady = false
+                guard sceneUp else { return }
+                if await Self.pause(Self.mapWaitMs) { mapReady = true }
+            }
             .task(id: model.running) {
                 guard model.running else { return }
                 if await Self.pause(Self.minFlightMs) { change { $0.minFlightDone = true } }
@@ -859,25 +897,23 @@ struct DriveScreen: View {
     /**
      * The arrival: the whole scene opens like a portal from the heart of the tunnel at the flash,
      * rushing in from a zoom, with a shock ring. At the stop it steps back and fades into the stars.
-     * Without the flight there is no tunnel to open from: the scene settles into place as it fades in.
+     * Without the flight there is no tunnel to open from: the scene settles into place over the stars.
      */
     private func movePortal(_ cue: PortalCue) {
         if cue.showMap {
-            sceneUp = true
-            withAnimation(settings.flight ? Moves.tween(PORTAL_MS) : Moves.drift) { portal = 1 }
+            withAnimation(settings.flight ? Moves.tween(PORTAL_MS) : Moves.drift) {
+                portal = 1
+            } completion: {
+                if model.running { sceneOpen = true }
+            }
         } else if cue.running {
-            sceneUp = true
+            guard !sceneOpen else { return }
             var still = Transaction()
             still.disablesAnimations = true
             withTransaction(still) { portal = 0 }
-        } else if portal > 0 {
-            withAnimation(settings.flight ? Moves.tween(CLOSE_MS) : Moves.glide) {
-                portal = 0
-            } completion: {
-                if !model.running { sceneUp = false }
-            }
         } else {
-            sceneUp = false
+            sceneOpen = false
+            withAnimation(settings.flight ? Moves.tween(CLOSE_MS) : Moves.glide) { portal = 0 }
         }
     }
 
@@ -943,6 +979,21 @@ extension DriveScreen {
     fileprivate struct MomentCue: Equatable {
         let speed: Int?
         let alerting: Bool
+    }
+
+    /** What the scene is made of. */
+    fileprivate struct SceneContent {
+        var snapshot: Snapshot?
+        var radars: [RadarInfo] = []
+        var zones: [ZoneInfo] = []
+        var media: MediaInfo?
+        var focus = 0.0
+        var page = false
+    }
+
+    /** The last [SceneContent] of the drive; a class, so keeping it redraws nothing. */
+    fileprivate final class Shown {
+        var last = SceneContent()
     }
 
     /** What opens or closes the scene's portal. */
@@ -1103,17 +1154,13 @@ extension DriveScreen {
      * The music's ambience from the bottom (the Canvas, else the blurred cover) under the tilted map,
      * which melts into it: alone, the map fades into the black where it always did; with music, a
      * few of its lines stay faint over the Canvas lower down. Animated through [focus] (music mode),
-     * [withMusic], [portal] (the opening at the arrival, the fade at the stop) and [page] (landscape,
-     * the music's page: the Canvas takes the whole panel, the map and the weather fade out).
+     * [withMusic] and [page] (landscape, the music's page: the Canvas takes the whole panel, the map
+     * and the weather fade out). It opens and leaves as one picture ([PortalOpening]).
      */
     fileprivate struct SceneLayer: View, Animatable {
         var focus: Double
         var withMusic: Double
-        var portal: Double
         var page: Double
-        let running: Bool
-        /** The take-off animation is on: the scene opens like a portal, else it settles in as it fades. */
-        let flight: Bool
         let landscape: Bool
         let size: CGSize
         /** Where the scene is drawn: the whole screen upright, a panel right of the dock across. */
@@ -1127,22 +1174,19 @@ extension DriveScreen {
         let dim: Double
         /** The weather over the map (SkyWatch); clear when the setting is off. */
         let weather: SkyLook
+        /** The map is ready to be shown. */
+        let onReady: () -> Void
 
-        var animatableData: AnimatablePair<AnimatablePair<Double, Double>, AnimatablePair<Double, Double>> {
-            get { AnimatablePair(AnimatablePair(focus, withMusic), AnimatablePair(portal, page)) }
+        var animatableData: AnimatablePair<AnimatablePair<Double, Double>, Double> {
+            get { AnimatablePair(AnimatablePair(focus, withMusic), page) }
             set {
                 focus = newValue.first.first
                 withMusic = newValue.first.second
-                portal = newValue.second.first
-                page = newValue.second.second
+                page = newValue.second
             }
         }
 
         var body: some View {
-            let k = portal
-            // Opening: a portal from the heart. Leaving: the whole scene steps back and fades.
-            let scale = !running ? 0.94 + 0.06 * k : flight ? 1.35 - 0.35 * k : 1.05 - 0.05 * k
-            let alpha = running && flight ? (k <= 0 ? 0 : 1) : k
             // Landscape: the scene is a panel right of the dock, its corners round, as on a car's screen.
             let shape = RoundedRectangle(cornerRadius: landscape ? DriveScreen.panelRadius : 0, style: .continuous)
             ZStack(alignment: .topLeading) {
@@ -1155,9 +1199,6 @@ extension DriveScreen {
                     .offset(x: panel.minX, y: panel.minY)
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
-            .scaleEffect(CGFloat(scale))
-            .opacity(alpha)
-            .mask { portalMask(k) }
         }
 
         /** The Canvas, the map and the weather, in a room of [room]. */
@@ -1192,7 +1233,8 @@ extension DriveScreen {
                     zones: zones,
                     carAt: landscape ? 0.62 : 0.28 / Double(Fades.mapHeight),
                     carX: landscape ? DriveScreen.landCarX : 0.5,
-                    lastKnown: DriveModel.shared.lastKnown
+                    lastKnown: DriveModel.shared.lastKnown,
+                    onReady: onReady
                 )
                     .overlay {
                         LinearGradient(stops: shade, startPoint: .top, endPoint: .bottom)
@@ -1250,6 +1292,34 @@ extension DriveScreen {
                 .mask {
                     LinearGradient(stops: Fades.mask(across), startPoint: .leading, endPoint: .trailing)
                 }
+        }
+    }
+
+    /**
+     * The scene opens and leaves as one picture: at the arrival like a portal from the tunnel's heart,
+     * without the flight ([flight] off) settling in as it fades; at the stop it steps back and fades.
+     * Apart from [SceneLayer], whose map, video and masks need not be worked out again at each image.
+     */
+    fileprivate struct PortalOpening: ViewModifier, Animatable {
+        var portal: Double
+        let running: Bool
+        let flight: Bool
+        let size: CGSize
+
+        var animatableData: Double {
+            get { portal }
+            set { portal = newValue }
+        }
+
+        @ViewBuilder
+        func body(content: Content) -> some View {
+            let k = portal
+            let scale = !running ? 0.94 + 0.06 * k : flight ? 1.35 - 0.35 * k : 1.05 - 0.05 * k
+            // Never quite 0 while it loads: iOS draws nothing of a view at 0, not even the map's first picture.
+            let alpha = running && flight ? (k <= 0 ? 0.01 : 1) : max(k, 0.01)
+            let moved = content.scaleEffect(CGFloat(scale)).opacity(alpha)
+            // A mask is drawn aside for every image of the drive: only with the flight, which needs it.
+            if flight { moved.mask { portalMask(k) } } else { moved }
         }
 
         /** Shows the scene through a circle around the tunnel's heart, with a soft rim; open: no mask. */

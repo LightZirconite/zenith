@@ -43,7 +43,7 @@ class ReleaseNotesTest {
 
     @Test
     fun longReleaseIsCut() {
-        val text = "## Nouveautés\n" + (1..20).joinToString("\n") { "- point $it" }
+        val text = "## Nouveautés\n" + (1..ReleaseNotes.MAX_ITEMS + 8).joinToString("\n") { "- point $it" }
         val notes = ReleaseNotes.parse(text)
         val items = notes.single().items
         assertEquals(ReleaseNotes.MAX_ITEMS + 1, items.size)
@@ -57,5 +57,34 @@ class ReleaseNotesTest {
         val notes = ReleaseNotes.parse(text, max = 3)
         assertEquals(listOf("Nouveautés", "Corrections"), notes.map { it.title })
         assertEquals(listOf("Trois", "Et 1 autre changement"), notes.last().items)
+    }
+
+    @Test
+    fun severalVersionsReadAsOne() {
+        val texts = mapOf(
+            77L to "## Nouveautés\n- trop vieux",
+            78L to "## Nouveautés\n- entraînement au permis",
+            79L to "## Améliorations\n- Petites améliorations et corrections",
+            80L to "## Corrections\n- demi-tour\n## Améliorations\n- démarrage rapide",
+            81L to "texte sans titre\n## Nouveautés\n- page Musique\n- entraînement au permis",
+            82L to "## Nouveautés\n- pas encore là",
+        )
+        val notes = ReleaseNotes.parse(ReleaseNotes.between(texts, since = 77, upTo = 81))
+        assertEquals(
+            listOf(
+                ReleaseNotes.Section("Nouveautés", listOf("Texte sans titre", "Page Musique", "Entraînement au permis")),
+                ReleaseNotes.Section("Corrections", listOf("Demi-tour")),
+                ReleaseNotes.Section("Améliorations", listOf("Démarrage rapide")),
+            ),
+            notes,
+        )
+        assertEquals("", ReleaseNotes.between(texts, since = 82, upTo = 82))
+    }
+
+    @Test
+    fun aVersionWithNothingToTellStillSaysSo() {
+        val text = "## Améliorations\n- Petites améliorations et corrections"
+        assertEquals(1, ReleaseNotes.parse(text).single().items.size)
+        assertEquals(1, ReleaseNotes.parse("$text\n$text").single().items.size)
     }
 }

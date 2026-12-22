@@ -193,11 +193,12 @@ fun Starfield(
             withFrameNanos { now ->
                 if (inPhase == FlightPhase.SEARCH && searchingSince == 0L) searchingSince = now
                 if (inPhase == FlightPhase.IDLE) searchingSince = 0L
-                // The arrival's clock: from its sound once heard, never going back.
+                // The arrival's clock: from its sound once heard (on the phone's own clock), never going back.
+                val real = now + SteadyClock.behindNs
                 if (inPhase == FlightPhase.ARRIVE) {
-                    if (arriveFrom == 0L) arriveFrom = now
+                    if (arriveFrom == 0L) arriveFrom = real
                     val anchor = heard(FlightSound.ARRIVE)?.takeIf { abs(it - arriveFrom) < 700_000_000L } ?: arriveFrom
-                    arriveMs = max(arriveMs, ((now - anchor) / 1e6f).coerceAtLeast(0f))
+                    arriveMs = max(arriveMs, ((real - anchor) / 1e6f).coerceAtLeast(0f))
                     if (sent == 0 && arriveMs >= HOLD_MS) sent = 1.also { dive() }
                     if (sent == 1 && arriveMs >= JUMP_IMPACT_MS) sent = 2.also { landed() }
                     if (sent == 2 && arriveMs >= HOLD_MS + DIVE_MS) sent = 3.also { gone() }
@@ -207,9 +208,9 @@ fun Starfield(
                     sent = 0
                 }
                 if (backMs >= 0f) {
-                    if (backFrom == 0L) backFrom = now
+                    if (backFrom == 0L) backFrom = real
                     val anchor = heard(FlightSound.HOMECOMING)?.takeIf { abs(it - backFrom) < 700_000_000L } ?: backFrom
-                    backMs = max(backMs, ((now - anchor) / 1e6f).coerceAtLeast(0f))
+                    backMs = max(backMs, ((real - anchor) / 1e6f).coerceAtLeast(0f))
                     if (backMs >= HOMECOMING_MS) backMs = -1f
                 } else {
                     backFrom = 0L

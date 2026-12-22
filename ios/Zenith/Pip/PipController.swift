@@ -52,6 +52,10 @@ final class PipController: NSObject {
     private var overlayAt = Date.distantPast
     private var overlayContext: CGContext?
 
+    /** Light or dark, as the app; what the phone would have it be instead, and since when ([followLook]). */
+    private var look = PipLook.dark
+    private var nextLook: (look: PipLook, since: Date)?
+
     /** Frames a second of the Canvas in the window. */
     private static let canvasFps: Double = 24
 
@@ -63,7 +67,7 @@ final class PipController: NSObject {
     private override init() {
         super.init()
         displayLayer.videoGravity = .resizeAspect
-        displayLayer.backgroundColor = UIColor.black.cgColor
+        displayLayer.backgroundColor = look.groundColor
     }
 
     /** Starts it now (button), if possible. */
@@ -243,6 +247,37 @@ final class PipController: NSObject {
         schedule(after: interval)
     }
 
+    /**
+     * The look the driver picked, at once; as the phone (« Automatique »), only once it has held for
+     * two seconds: iOS shows an app both ways for a moment as it is left, for the app switcher's picture.
+     */
+    @MainActor
+    private func followLook(now: Date) {
+        let picked = Appearance(rawValue: UserDefaults.standard.string(forKey: Appearance.key) ?? "") ?? .system
+        // The scene's, not the window's: the app sets its own choice on the windows.
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let phone = scene?.traitCollection.userInterfaceStyle ?? .unspecified
+        let wanted: PipLook
+        switch picked.style == .unspecified ? phone : picked.style {
+        case .light: wanted = .light
+        case .dark: wanted = .dark
+        default: wanted = look
+        }
+        guard wanted != look else {
+            nextLook = nil
+            return
+        }
+        if picked == .system {
+            if nextLook?.look != wanted { nextLook = (wanted, now) }
+            // Nothing on screen yet: right from the first picture.
+            if let since = nextLook?.since, renderer != nil, now.timeIntervalSince(since) < 2 { return }
+        }
+        look = wanted
+        nextLook = nil
+        overlay = nil
+        displayLayer.backgroundColor = wanted.groundColor
+    }
+
     /** The window's content at [now]; [canvasBehind]: the Canvas is laid under it afterwards. */
     @MainActor
     private func screen(size: CGSize, now: Date, canvasFrame: CGImage?, canvasBehind: Bool) -> PipFrame {
@@ -250,6 +285,7 @@ final class PipController: NSObject {
         let music = MusicCenter.shared
         let settings = SettingsStore.shared
         let screen = PipScreen(
+            look: look,
             snapshot: model.snapshot,
             radars: model.nearbyRadars,
             zones: model.nearbyZones,
@@ -287,7 +323,9 @@ final class PipController: NSObject {
     @MainActor
     private func render() {
         let size = SettingsStore.shared.pipLarge ? Self.square : Self.strip
-        let content = screen(size: size, now: Date(), canvasFrame: isActive ? canvasPlayer.frame() : nil, canvasBehind: false)
+        let now = Date()
+        followLook(now: now)
+        let content = screen(size: size, now: now, canvasFrame: isActive ? canvasPlayer.frame() : nil, canvasBehind: false)
         let renderer = renderer(for: content, size: size)
         guard let buffer = pixelBuffer(width: Int(size.width * Self.scale), height: Int(size.height * Self.scale)),
               draw(renderer, into: buffer) else { return }
@@ -295,7 +333,7 @@ final class PipController: NSObject {
     }
 
     /**
-     * One frame with the Canvas playing: its newest video frame, dimmed like PipScreen dims it, then
+     * One frame with the Canvas playing: its newest video frame, veiled like PipScreen veils it, then
      * the rest of the window over it, redrawn only a few times a second (more while the red frame
      * pulses or snow falls).
      */
@@ -311,6 +349,7 @@ final class PipController: NSObject {
         let height = Int(size.height * Self.scale)
         let alert = DriveModel.shared.snapshot?.alerts.first
         let now = Date()
+        followLook(now: now)
         let falling = settings.weatherFx && SkyWatch.shared.look.kind == .snow
         let every: TimeInterval = alert?.overLimit == true ? 0.1 : falling ? 0.125 : 0.25
         if overlay == nil || overlay?.width != width || overlay?.height != height || now.timeIntervalSince(overlayAt) >= every {
@@ -331,7 +370,7 @@ final class PipController: NSObject {
                 bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
               ) else { return }
         let whole = CGRect(x: 0, y: 0, width: width, height: height)
-        ctx.setFillColor(gray: 0, alpha: 1)
+        ctx.setFillColor(look.groundColor)
         ctx.fill(whole)
         // The video fills the window, centred and cropped; calmer during an alert, under a light veil.
         let k = max(CGFloat(width) / CGFloat(video.width), CGFloat(height) / CGFloat(video.height))
@@ -340,9 +379,9 @@ final class PipController: NSObject {
         ctx.interpolationQuality = .medium
         ctx.setAlpha(alert != nil ? 0.6 : 1)
         ctx.draw(video, in: CGRect(x: (CGFloat(width) - w) / 2, y: (CGFloat(height) - h) / 2, width: w, height: h))
-        ctx.setAlpha(1)
-        ctx.setFillColor(gray: 0, alpha: 0.25)
+        ctx.setAlpha(PipLook.veil)
         ctx.fill(whole)
+        ctx.setAlpha(1)
         if let overlay { ctx.draw(overlay, in: whole) }
         enqueue(buffer)
     }
@@ -396,7 +435,7 @@ final class PipController: NSObject {
                 space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
               ) else { return false }
-        ctx.setFillColor(gray: 0, alpha: 1)
+        ctx.setFillColor(look.groundColor)
         ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
         ctx.scaleBy(x: Self.scale, y: Self.scale)
         renderer.render(rasterizationScale: Self.scale) { _, drawView in drawView(ctx) }
@@ -507,9 +546,8 @@ private struct PipFrame: View {
     let size: CGSize
 
     var body: some View {
-        // Always dark, whatever the app's appearance: a small window over Waze / Maps, read at a glance.
         screen.frame(width: size.width, height: size.height)
-            .environment(\.colorScheme, .dark)
+            .environment(\.colorScheme, screen.look == .dark ? .dark : .light)
     }
 }
 
@@ -603,11 +641,20 @@ private final class PipCanvasPlayer {
 
 /** Hosts the window's layer in the drive screen while driving: iOS needs it on screen to open the window. */
 struct PipAnchor: View {
+    /** Once Start's movement is over ([Moves.settleMs]): making the window's controller takes a moment. */
+    @State private var up = false
+
     var body: some View {
-        PipLayerHost()
-            .frame(width: 2, height: 2)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .ignoresSafeArea()
+        ZStack {
+            if up { PipLayerHost() }
+        }
+        .frame(width: 2, height: 2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .ignoresSafeArea()
+        .task {
+            try? await Task.sleep(nanoseconds: UInt64(Moves.settleMs) * 1_000_000)
+            if !Task.isCancelled { up = true }
+        }
     }
 }
 

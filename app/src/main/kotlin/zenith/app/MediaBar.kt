@@ -307,7 +307,6 @@ fun MediaBar(
             transitionSpec = { fadeIn(tween(Moves.FADE_IN_MS)) togetherWith fadeOut(tween(Moves.FADE_OUT_MS)) },
             label = "playerForm",
         ) { shown ->
-            Box(mist()) {
             when (shown) {
                 Cockpit.Player.BIG -> Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -349,7 +348,6 @@ fun MediaBar(
                     GlyphButton(if (media.playing) Glyph.PAUSE else Glyph.PLAY, if (media.playing) "Pause" else "Lecture", control, onPlayPause, sound = if (media.playing) UiSound.Kind.PAUSE else UiSound.Kind.PLAY)
                     forward()
                 }
-            }
             }
         }
         // The thin line along the bottom edge; the big player has its own bar.
@@ -402,7 +400,7 @@ fun MusicPage(
                 color = speedColor(speed, limit, zen.text),
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
-                style = TextStyle(fontFeatureSettings = "tnum"),
+                fontFamily = Digits,
             )
             Text(" km/h", color = zen.dim, fontSize = 12.sp)
             if (limit != null) {

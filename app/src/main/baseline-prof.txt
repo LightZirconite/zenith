@@ -1,0 +1,6 @@
+# Zenith's own code, compiled by Android when it installs or tidies up the app rather than interpreted
+# at the first use of each screen (Compose and the other libraries bring their own list).
+HSPLzenith/app/**;->**(**)**
+HSPLzenith/core/**;->**(**)**
+Lzenith/app/**;
+Lzenith/core/**;

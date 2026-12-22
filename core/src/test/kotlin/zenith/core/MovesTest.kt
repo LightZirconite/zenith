@@ -49,11 +49,23 @@ class MovesTest {
     }
 
     @Test
+    fun `a thing is sharp before it is whole`() {
+        assertTrue(Moves.MIST_MS < Moves.FADE_IN_MS)
+        assertTrue(Moves.MIST_MIN < Moves.MIST / 10)
+    }
+
+    @Test
     fun `a screen's parts follow one another, the late ones together`() {
         assertEquals(0, Moves.turnMs(0))
         assertEquals(40, Moves.turnMs(1))
         assertEquals(Moves.turnMs(7), Moves.turnMs(30))
         assertTrue(Moves.turnMs(30) <= 300)
         assertTrue(Moves.FADE_OUT_MS < Moves.FADE_IN_MS)
+    }
+
+    @Test
+    fun `what is heavy waits for the end of a change of screen`() {
+        for (s in listOf(Moves.GLIDE, Moves.ARRIVE)) assertTrue(settledMs(s) < Moves.SETTLE_MS)
+        assertTrue(Moves.FADE_OUT_MS < Moves.SETTLE_MS)
     }
 }

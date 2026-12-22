@@ -211,6 +211,8 @@ private struct LiquidTap<S: Shape>: ViewModifier {
 
     func body(content: Content) -> some View {
         Button {
+            // The end of a slide over the page, not a touch.
+            if PageSlide.quiet { return }
             taps += 1
             if memo.longFired {
                 memo.longFired = false
@@ -296,6 +298,7 @@ private struct LiquidPressSurface<S: Shape>: View {
     @State private var light: Double = 0
     @State private var onGlass = false
     @State private var downAt = Date.distantPast
+    @Environment(\.pageHeld) private var pageHeld
 
     var body: some View {
         label
@@ -317,7 +320,7 @@ private struct LiquidPressSurface<S: Shape>: View {
             }
             .onPreferenceChange(GlassBeneathKey.self) { beneath in onGlass = beneath }
             .scaleEffect(swell)
-            .onChange(of: pressed) { _, down in
+            .onChange(of: pressed && !pageHeld) { _, down in
                 if down { pressDown() } else { letGo() }
             }
             .onChange(of: taps) { _, _ in
