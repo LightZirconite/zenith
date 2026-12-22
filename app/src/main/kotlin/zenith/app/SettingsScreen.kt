@@ -651,7 +651,7 @@ private fun AppearanceRows(current: Appearance, onPick: (Appearance) -> Unit) {
     Section(
         null,
         footer = "Automatique : Zenith suit le réglage clair ou sombre du téléphone, et change avec lui (le soir par exemple). " +
-            "Le décollage dans les étoiles et la petite fenêtre restent sombres.",
+            "La petite fenêtre par-dessus Waze ou Maps aussi. Seul le décollage dans les étoiles reste sombre.",
     ) {
         Appearance.entries.forEachIndexed { i, appearance ->
             if (i > 0) Divider()

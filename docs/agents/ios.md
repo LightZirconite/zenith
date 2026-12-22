@@ -161,7 +161,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 - **Météo** : la pluie qui tombe sautait à ce rythme ; elle n'y est que des gouttes posées sur la vitre, sans glisser (`WeatherCanvas.still`). La neige garde 8 images/s.
 - **Pas d'allure de lecteur vidéo** : la clé non documentée `controlsStyle` = 1 d'AVKit retire lecture / pause, barre de progression et sauts ; restent la croix et le retour à Zenith. La valeur 2 les retirerait aussi : on ne pourrait plus fermer. Posée seulement si le contrôleur répond à `setControlsStyle:`.
 - Revenir dans Zenith par son icône ferme la petite fenêtre (`didBecomeActive` → `stopPictureInPicture`).
-- Elle reste sombre quel que soit le thème (`.environment(\.colorScheme, .dark)`).
+- Elle suit le thème de l'appli (`PipLook`, donné à `PipScreen` ; `PipController.followLook`). En « Automatique », un changement du téléphone ne compte qu'après 2 s : iOS montre l'appli claire puis sombre un instant quand on la quitte.
 - L'auteur veut la garder (« mieux que rien ») : ne pas la retirer.
 
 ## Activité en direct et Dynamic Island

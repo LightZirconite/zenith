@@ -289,9 +289,7 @@ class MainActivity : ComponentActivity() {
             val playStore = remember(resumeCount) { runCatching { packageManager.getPackageInfo(PLAY_STORE, 0) }.isSuccess }
             val silenceAccess = remember(resumeCount) { PracticeSilence.policyAccess(context) }
             if (pip || smallSoon) {
-                // The small window stays dark whatever the appearance: over Waze or Maps, a light
-                // square would glare, and its map and Canvas are made for the dark.
-                WithPalette(DarkPalette) {
+                ZenithTheme(settings.appearance) {
                     PipScreen(snapshot, radars, zones, media = media, canvas = settings.spotifyCanvas, canvasFirst = settings.canvasFirst)
                 }
             } else ZenithTheme(settings.appearance) { Box(Modifier.fillMaxSize()) {

@@ -88,7 +88,7 @@ Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tourn
 - Dangers de la route sur ta route : passages à niveau, virages dangereux et enfants signalés dans OpenStreetMap
 - Tu choisis ce qui est annoncé : les radars toujours, le reste à la carte (excès de vitesse, bips de danger, résultat au passage, itinéraires de contrôle, dangers de la route, radars autonomes possibles, voitures radar) ; « trop vite » à partir de la vitesse où un radar flashe, marge déduite (ou dès 3 km/h si tu préfères)
 - Petite carte pour te situer ; si tu l'actives, un décollage dans les étoiles vers la Terre le temps de trouver le GPS
-- Petite fenêtre par-dessus Waze ou Maps ; sur iPhone aussi l'Activité en direct (écran verrouillé, Dynamic Island)
+- Petite fenêtre par-dessus Waze ou Maps, claire ou sombre comme l'appli ; sur iPhone aussi l'Activité en direct (écran verrouillé, Dynamic Island)
 - Musique à l'écran (Android : Spotify, YouTube, Deezer… ; iPhone : Spotify et Apple Music), avec le Canvas Spotify en grand derrière la carte (« Musique en avant » : la carte reprend tout dès qu'un radar arrive) ; glisse pour changer de titre, touche pour ouvrir le lecteur, « Lance ta musique » quand rien ne joue
 - Démarre seul quand tu roules (et sur Android quand l'une de tes voitures se connecte, ou dès que l'autoradio s'allume), s'arrête seul une fois garé
 - Mode pluie automatique, et la météo à l'écran (pluie, neige, orage, brouillard) dès l'ouverture, avec une goutte sur le panneau quand la pluie baisse la limite

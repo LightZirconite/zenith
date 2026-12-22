@@ -78,7 +78,7 @@ Ce qu'il a refusé (ne pas y revenir) :
 
 - Réglage « Apparence » (clé `appearance`) : **Automatique** par défaut (suit le téléphone, en direct), Clair, Sombre. Android : `Palette`, `zen`, `ZenithTheme`, icônes de la barre suivies. iPhone : couleurs dynamiques `Zen` (mécanisme dans `docs/agents/ios.md`).
 - Clair : fond gris clair iOS (#F2F2F7), verre blanc, textes noirs, ciel de l'accueil pâle (`drawSky(day)` / `drawDaySky`), carte claire (style OpenFreeMap `positron` retouché), logo encre (`ic_logo_ink`), « Démarrer » noir.
-- **Restent sombres** : le décollage, le tunnel et la Terre, la petite fenêtre (`WithPalette(DarkPalette)` / `.environment(\.colorScheme, .dark)`), l'île d'alerte (noire comme la Dynamic Island), l'écran de lancement. Les panneaux de limite restent blancs.
+- **Restent sombres** : le décollage, le tunnel et la Terre (`WithPalette(DarkPalette)` / `.environment(\.colorScheme, .dark)`), l'île d'alerte (noire comme la Dynamic Island), l'écran de lancement. Les panneaux de limite restent blancs.
 - **Nuit** (`core/Daylight`, soleil sous −6°, vérifié chaque minute) : carte et Canvas assombris (× 0,78).
 
 ## Écran de conduite, portrait (`DriveScreen`)
@@ -196,7 +196,7 @@ Réglage « Animations de départ et d'arrivée » (section Écran, clé `flight
 
 ## Petite fenêtre, Android (`PipScreen`)
 
-- Zenith en miniature : la carte remplit toute la fenêtre, voiture au milieu (assombrie, plus sombre vers le bas), pastille du prochain radar en haut, grosse vitesse et panneau de limite en bas, cadre rouge qui pulse si trop vite près d'un radar (la fenêtre a des coins connus : c'est le seul endroit où un cadre reste). Tailles proportionnelles à la fenêtre (unité = 1 % du petit côté). Toujours en thème sombre.
+- Zenith en miniature : la carte remplit toute la fenêtre, voiture au milieu (voilée, plus vers le bas), pastille du prochain radar en haut, grosse vitesse et panneau de limite en bas, cadre rouge qui pulse si trop vite près d'un radar (la fenêtre a des coins connus : c'est le seul endroit où un cadre reste). Tailles proportionnelles à la fenêtre (unité = 1 % du petit côté). Claire ou sombre comme l'appli (`ZenithTheme`), sur les deux téléphones ; en clair, la pastille a un liseré.
 - **Taille** : Android la déduit de la forme seule. Par défaut un bandeau 16:9 ; réglage « Petite fenêtre carrée » pour la grande (clé `pip_large`).
 - **Canvas** : il remplit la fenêtre **derrière** la carte, qui reste entière en haut et devient à peine transparente vers le bas (`MeltStops` ; plus à basse vitesse, `MeltStopsSlow`). Il n'apparaît qu'à sa première image, plus discret pendant une alerte, sans jamais couvrir une route.
 - **Un seul lecteur vidéo à la fois** : passer en petite fenêtre retire l'écran de conduite (lecteur libéré) avant de créer celui de la fenêtre.
@@ -226,4 +226,4 @@ Rien ne tourne dans le conteneur ; le Swift n'est compilé que par `ios.yml`. À
 - Position fluide entre deux points (fluidité, batterie), caméra selon la vitesse, épingles des radars.
 - Point bleu et faisceau : son sens, téléphone debout sur un support, surtout sur iPhone.
 - Météo à l'écran et goutte sur le panneau ; île sur Android (coins, trou de caméra), lumière rouge.
-- « Musique en avant », aussi en petite fenêtre ; petite fenêtre 16:9 avec le Canvas en fond.
+- « Musique en avant », aussi en petite fenêtre ; petite fenêtre 16:9 avec le Canvas en fond, et en thème clair ; flou d'arrivée raccourci ; geste retour sur iPhone qui ne bascule plus un réglage.

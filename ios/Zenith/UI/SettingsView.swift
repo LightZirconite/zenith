@@ -242,7 +242,7 @@ struct SettingsView: View {
         SettingsGroup(
             nil,
             footer: "Automatique : Zenith suit le réglage clair ou sombre de l'iPhone, et change avec lui (le soir par exemple). " +
-                "Le décollage dans les étoiles, la petite fenêtre et l'île d'alerte restent sombres."
+                "La petite fenêtre par-dessus Waze ou Maps aussi. Seuls le décollage dans les étoiles et l'île d'alerte restent sombres."
         ) {
             ForEach(Array(Appearance.allCases.enumerated()), id: \.element) { i, choice in
                 if i > 0 { SettingsSeparator() }

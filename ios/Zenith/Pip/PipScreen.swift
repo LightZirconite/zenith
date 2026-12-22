@@ -10,11 +10,12 @@ import UIKit
  * pulses. While a Spotify Canvas plays ([canvas]: the setting), it fills the window behind the map
  * from its first frame on, the cover's glow otherwise; the map stays whole at the top and turns
  * barely see-through toward the bottom, more when slow or stopped (Cockpit, like the drive screen);
- * an alert gives the map back and calms the Canvas. Everything scales with the window: one unit is
+ * an alert gives the map back and calms the Canvas. Light or dark with the app ([look]). Everything scales with the window: one unit is
  * 1 % of its shorter side. Rendered offscreen for each frame (PipController): [now] drives what
  * moves between two fixes, the smoothing lives in PipCamera.
  */
 struct PipScreen: View {
+    let look: PipLook
     let snapshot: Snapshot?
     let radars: [RadarInfo]
     var zones: [ZoneInfo] = []
@@ -32,7 +33,7 @@ struct PipScreen: View {
     var canvasFrame: CGImage? = nil
     /**
      * The Canvas is laid under this picture afterwards (PipController, so it moves smoothly): no
-     * black ground, no video here, the map see-through as over a video.
+     * ground, no video here, the map see-through as over a video.
      */
     var canvasBehind: Bool = false
     /** Time of the frame: the pulse, the car carried on between two fixes, the eased camera. */
@@ -46,7 +47,7 @@ struct PipScreen: View {
         GeometryReader { geo in
             window(geo.size)
         }
-        .background(canvasBehind ? Color.clear : Color.black)
+        .background(canvasBehind ? Color.clear : look.ground)
     }
 
     @ViewBuilder
@@ -65,7 +66,7 @@ struct PipScreen: View {
         let blend = video == nil && glow == nil && !canvasBehind ? 0.0 : 1.0
         ZStack {
             if !canvasBehind {
-                Color.black
+                look.ground
             }
             Group {
                 if let video {
@@ -83,21 +84,13 @@ struct PipScreen: View {
             .frame(width: size.width, height: size.height)
             .clipped()
             .opacity(alert != nil ? 0.6 : 1)
-            .overlay(Color.black.opacity(canvasBehind ? 0 : blend * 0.25))
+            .overlay(look.ground.opacity(canvasBehind ? 0 : blend * PipLook.veil))
             ZStack {
-                Color.black
+                look.ground
                 if let snapshot, let pose {
-                    PipMap(snapshot: snapshot, pose: pose, roads: roads, radars: radars, zones: zones, patrols: patrols, unit: unit)
+                    PipMap(look: look, snapshot: snapshot, pose: pose, roads: roads, radars: radars, zones: zones, patrols: patrols, unit: unit)
                 }
-                LinearGradient(
-                    stops: [
-                        .init(color: .black.opacity(0.55), location: 0),
-                        .init(color: .black.opacity(0.2), location: 0.25),
-                        .init(color: .black.opacity(0.25), location: 1),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                LinearGradient(stops: look.mapShade, startPoint: .top, endPoint: .bottom)
             }
             .mask {
                 LinearGradient(
@@ -121,15 +114,7 @@ struct PipScreen: View {
                 }
             }
             // Over the map and the cover alike: the speed and the limit stay readable.
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0.45),
-                    .init(color: .black.opacity(0.45), location: 0.75),
-                    .init(color: .black.opacity(0.88), location: 1),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+            LinearGradient(stops: look.bottomShade, startPoint: .top, endPoint: .bottom)
             nextRadar(unit: unit, danger: danger)
             speedAndLimit(unit: unit, speed: speed, limit: limit)
             if danger {
@@ -153,12 +138,12 @@ struct PipScreen: View {
         if let outage {
             Text(outage)
                 .font(.system(size: unit * 9, weight: .bold))
-                .foregroundStyle(Color.white)
+                .foregroundStyle(look.text)
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, unit * 5)
                 .padding(.vertical, unit * 3)
-                .background(Capsule().fill(PipPalette.pill))
+                .background(Capsule().fill(look.pill).strokeBorder(look.pillRim, lineWidth: unit * 0.5))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .padding(.top, unit * 5)
         } else if let radar = alert?.radar ?? upcoming?.radar, let distance = alert?.distanceM ?? upcoming?.distanceM {
@@ -167,14 +152,14 @@ struct PipScreen: View {
                 Text(Self.distanceText(distance))
                     .font(.system(size: unit * 11, weight: .bold))
                     .monospacedDigit()
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(danger ? Color.white : look.text)
                     .lineLimit(1)
                     .fixedSize()
             }
             .padding(.leading, unit * 2)
             .padding(.trailing, unit * 4)
             .padding(.vertical, unit * 2)
-            .background(Capsule().fill(danger ? PipPalette.red : PipPalette.pill))
+            .background(Capsule().fill(danger ? PipPalette.red : look.pill).strokeBorder(danger ? Color.clear : look.pillRim, lineWidth: unit * 0.5))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding(.top, unit * 5)
         }
@@ -189,12 +174,12 @@ struct PipScreen: View {
                     Text(speed.map(String.init) ?? "--")
                         .font(.system(size: unit * 30, weight: .bold))
                         .monospacedDigit()
-                        .foregroundStyle(Self.speedColor(speed, limit))
+                        .foregroundStyle(speedColor(speed, limit))
                     Text("km/h")
                         .font(.system(size: unit * 7, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.6))
+                        .foregroundStyle(look.text.opacity(0.6))
                 }
-                .shadow(color: .black.opacity(0.9), radius: unit * 2.5)
+                .shadow(color: look.halo.opacity(0.9), radius: unit * 2.5)
                 Spacer(minLength: unit * 4)
                 if let limit {
                     PipLimitSign(limit: limit, guess: snapshot?.limitSource?.isGuess == true, size: unit * 26)
@@ -227,12 +212,12 @@ struct PipScreen: View {
     /** Slow or stopped: the map still whole at the top, the Canvas clearly through it lower down. */
     private static let meltSlow: [FadeStop] = [(at: 0, opacity: 0.95), (at: 0.35, opacity: 0.6), (at: 1, opacity: 0.3)]
 
-    /** Speed digits: white, orange just under the limit, red above it. */
-    private static func speedColor(_ speed: Int?, _ limit: Int?) -> Color {
-        guard let speed, let limit else { return .white }
+    /** Speed digits: plain, orange just under the limit, red above it. */
+    private func speedColor(_ speed: Int?, _ limit: Int?) -> Color {
+        guard let speed, let limit else { return look.text }
         if speed > limit { return PipPalette.red }
         if speed >= limit - 3 { return PipPalette.orange }
-        return .white
+        return look.text
     }
 
     /** "850 m", "1,2 km". */
@@ -242,14 +227,64 @@ struct PipScreen: View {
     }
 }
 
-/** Colours of the small window, the drive screen's. */
+/**
+ * The small window by night or by day, the drive screen's own colours. Given to PipScreen rather than
+ * read from the environment: PipController also paints the ground under the video with it.
+ */
+enum PipLook {
+    case dark, light
+
+    /** The page behind everything. */
+    var groundColor: CGColor {
+        self == .dark ? CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1) : CGColor(srgbRed: 0xF2 / 255, green: 0xF2 / 255, blue: 0xF7 / 255, alpha: 1)
+    }
+
+    var ground: Color { Color(cgColor: groundColor) }
+
+    /** How much of the ground lies over the Canvas. */
+    static let veil = 0.25
+
+    var text: Color { self == .dark ? .white : .black }
+
+    /** The soft shadow that keeps the speed readable. */
+    var halo: Color { self == .dark ? .black : .white }
+
+    /** The pill of the next radar, nearly opaque to be read over the map; light on a light map, it needs an edge. */
+    var pill: Color {
+        self == .dark
+            ? Color(.sRGB, red: 0x16 / 255, green: 0x16 / 255, blue: 0x1A / 255, opacity: 0xE6 / 255)
+            : Color(.sRGB, white: 1, opacity: 0.95)
+    }
+
+    var pillRim: Color { self == .dark ? .clear : Color(.sRGB, red: 0x3C / 255, green: 0x3C / 255, blue: 0x43 / 255, opacity: 0.29) }
+
+    /** The map, calmer than on the drive screen, more so under the radar pill; by day the roads are pale already: hardly veiled. */
+    var mapShade: [Gradient.Stop] {
+        let veils: (Double, Double, Double) = self == .dark ? (0.55, 0.2, 0.25) : (0.3, 0.05, 0.1)
+        return [
+            .init(color: ground.opacity(veils.0), location: 0),
+            .init(color: ground.opacity(veils.1), location: 0.25),
+            .init(color: ground.opacity(veils.2), location: 1),
+        ]
+    }
+
+    /** Under the speed and the limit. */
+    var bottomShade: [Gradient.Stop] {
+        [
+            .init(color: ground.opacity(0), location: 0.45),
+            .init(color: ground.opacity(self == .dark ? 0.45 : 0.6), location: 0.75),
+            .init(color: ground.opacity(self == .dark ? 0.88 : 0.92), location: 1),
+        ]
+    }
+}
+
+/** Colours of the small window that stay by night and by day, the drive screen's. */
 private enum PipPalette {
     static let red = Color(red: 1, green: 0x3B / 255, blue: 0x30 / 255)
     static let orange = Color(red: 1, green: 0x9F / 255, blue: 0x0A / 255)
     static let dim = Color(red: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255)
     static let accent = Color(red: 0x0A / 255, green: 0x84 / 255, blue: 1)
     static let zone = Color(red: 1, green: 0x9F / 255, blue: 0x0A / 255)
-    static let pill = Color(.sRGB, red: 0x16 / 255, green: 0x16 / 255, blue: 0x1A / 255, opacity: 0xE6 / 255)
 }
 
 /** Round limit sign: white disc, red ring (grey when the limit is only inferred). */
@@ -498,7 +533,7 @@ private struct PipProjection {
     }
 }
 
-/** Road classes of the map, drawn from the smallest up: grey and width of the drive screen's map. */
+/** Road classes of the map, drawn from the smallest up: colours and width of the drive screen's map. */
 private enum PipRoad: Int, CaseIterable {
     case minor, major, motorway
 
@@ -510,12 +545,26 @@ private enum PipRoad: Int, CaseIterable {
         }
     }
 
-    var color: Color {
+    func color(_ look: PipLook) -> Color {
         switch self {
-        case .minor: return Color(red: 0x24 / 255, green: 0x24 / 255, blue: 0x2A / 255)
-        case .major: return Color(red: 0x34 / 255, green: 0x34 / 255, blue: 0x3C / 255)
-        case .motorway: return Color(red: 0x45 / 255, green: 0x45 / 255, blue: 0x4F / 255)
+        case .minor: return look == .dark ? Self.rgb(0x24, 0x24, 0x2A) : Self.rgb(0xD7, 0xD7, 0xDE)
+        case .major: return look == .dark ? Self.rgb(0x34, 0x34, 0x3C) : .white
+        case .motorway: return look == .dark ? Self.rgb(0x45, 0x45, 0x4F) : .white
         }
+    }
+
+    /** By day the big roads are white: a grey edge draws them on the pale ground. */
+    func edge(_ look: PipLook) -> Color? {
+        guard look == .light else { return nil }
+        switch self {
+        case .minor: return nil
+        case .major: return Self.rgb(0xCD, 0xCD, 0xD5)
+        case .motorway: return Self.rgb(0xC2, 0xC2, 0xCC)
+        }
+    }
+
+    private static func rgb(_ r: Double, _ g: Double, _ b: Double) -> Color {
+        Color(red: r / 255, green: g / 255, blue: b / 255)
     }
 
     /** Units. */
@@ -530,6 +579,7 @@ private enum PipRoad: Int, CaseIterable {
 
 /** The mini-map, drawn with vectors (MapLibre cannot draw offscreen or in the background). */
 private struct PipMap: View {
+    let look: PipLook
     let snapshot: Snapshot
     let pose: PipPose
     let roads: [RoadLine]
@@ -551,7 +601,7 @@ private struct PipMap: View {
     }
 
     /**
-     * The roads around, in the drive screen's map greys, wider for the big ones and thinner zoomed
+     * The roads around, in the drive screen's map colours, wider for the big ones and thinner zoomed
      * out; they fade out before the edge of what is loaded (about 600 m).
      */
     private func drawRoads(_ ctx: inout GraphicsContext, _ p: PipProjection, _ size: CGSize) {
@@ -564,17 +614,18 @@ private struct PipMap: View {
         let fadeFrom = p.screen(SIMD2(0, 380)).y
         let fadeTo = p.screen(SIMD2(0, 600)).y
         let zoom = CGFloat(min(max((400 / pose.rangeM).squareRoot(), 0.6), 1.15))
-        for kind in PipRoad.allCases {
-            let fade = Gradient(stops: [
-                .init(color: kind.color.opacity(0), location: 0),
-                .init(color: kind.color, location: 1),
-            ])
+        func draw(_ kind: PipRoad, _ color: Color, width: CGFloat) {
+            let fade = Gradient(stops: [.init(color: color.opacity(0), location: 0), .init(color: color, location: 1)])
             ctx.stroke(
                 paths[kind.rawValue],
                 with: .linearGradient(fade, startPoint: CGPoint(x: 0, y: fadeTo), endPoint: CGPoint(x: 0, y: max(fadeFrom, fadeTo + 1))),
-                style: StrokeStyle(lineWidth: unit * kind.width * zoom, lineCap: .round, lineJoin: .round)
+                style: StrokeStyle(lineWidth: unit * width * zoom, lineCap: .round, lineJoin: .round)
             )
         }
+        for kind in PipRoad.allCases {
+            if let edge = kind.edge(look) { draw(kind, edge, width: kind.width + 0.8) }
+        }
+        for kind in PipRoad.allCases { draw(kind, kind.color(look), width: kind.width) }
     }
 
     /** Roads the radar cars keep driving at this hour: a soft solid orange. */
