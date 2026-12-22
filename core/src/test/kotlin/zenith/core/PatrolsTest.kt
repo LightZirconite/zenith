@@ -101,7 +101,7 @@ class PatrolsTest {
     @Test
     fun `the driver's choice silences it`() {
         val e = AlertEvent.PatrolEntered(0)
-        assertEquals(Cue.CHIME, Announcer.plan(e)?.cue)
+        assertEquals(AlertTone.CHIME, Announcer.plan(e)?.cue)
         assertEquals(false, Announcer.plan(e)?.urgent)
         assertNull(Announcer.plan(e, AnnouncePrefs(patrols = false)))
     }

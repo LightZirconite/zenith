@@ -36,6 +36,17 @@ targets:
       # The demo drive's road tile, the same file the Android app bundles.
       - path: ../core/src/main/resources/demo/roads_85_19.json
         buildPhase: resources
+      # Zenith's alerts and button sounds, the files the Android app bundles, and its voice in the
+      # container iPhones read (scripts/voice_caf.py, run before xcodegen).
+      - path: ../sounds/tones
+        type: folder
+        buildPhase: resources
+      - path: ../sounds/ui
+        type: folder
+        buildPhase: resources
+      - path: voice
+        type: folder
+        buildPhase: resources
     dependencies:
       - framework: ../core-ios/build/XCFrameworks/release/ZenithCore.xcframework
         embed: false

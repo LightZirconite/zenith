@@ -90,19 +90,22 @@ class AudioDucker(context: Context) {
 
     /**
      * A Bluetooth output wakes up on the first samples and swallows them: sounds then start after a
-     * short silence. Checked at each sound, the car can connect during the drive.
+     * short silence ([zenith.core.SmartSound.leadMs]). Checked at each sound, the car can connect during the drive.
      */
     fun bluetooth(): Boolean = runCatching {
         audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in BLUETOOTH }
     }.getOrDefault(false)
 
     /**
-     * The Bluetooth media output (car, headphones) when one is connected, null otherwise. Each of
-     * Zenith's sounds is pinned to it, so it plays there only, never on the phone's speaker too.
+     * The Bluetooth media output (car, headphones) when one is connected, null otherwise. A sound
+     * meant for it is pinned to it ([AlertSounds]), so it never plays on the phone's speaker too.
      */
     fun bluetoothMedia(): AudioDeviceInfo? = runCatching {
         audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type in BLUETOOTH_MEDIA }
     }.getOrNull()
+
+    /** The music is held down or paused for a sound of Zenith: what the phone plays cannot be told now. */
+    val holding: Boolean @Synchronized get() = held != null || holders > 0
 
     @Synchronized
     fun shutdown() {
@@ -175,9 +178,6 @@ class AudioDucker(context: Context) {
 
         /** Time for a paused player to start again, ducked, before the volume slides back up. */
         private const val RISE_MS = 700L
-
-        /** Silence played before a sound on Bluetooth. */
-        const val BLUETOOTH_LEAD_MS = 300
 
         private val BLUETOOTH_MEDIA = setOf(
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,

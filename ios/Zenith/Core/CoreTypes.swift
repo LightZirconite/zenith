@@ -129,8 +129,8 @@ struct DriveEvent: Equatable {
     let toKmh: Int?
     /** What the voice says, as the driver chose; nil for none. */
     let text: String?
-    /** Tone played first (core Cue name), nil when nothing is heard. */
-    let cue: String?
+    /** Sound played first, nil when nothing is heard. */
+    let cue: CoreTone?
     /** Said first, dropping older announcements still queued. */
     let urgent: Bool
 }

@@ -54,14 +54,15 @@ struct RootView: View {
             && !autoInviteOpen && !updateOpen
     }
 
-    private var showWelcome: Bool { !model.running && (!onboarded || !permissions.allGranted) }
+    /** Seen already, it comes back only once iOS has answered every reading: some answers come late, and the page would flash by. */
+    private var showWelcome: Bool { !model.running && (!onboarded || (permissions.known && !permissions.allGranted)) }
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
                 Zen.background.ignoresSafeArea()
                 if showWelcome {
-                    OnboardingView(returning: onboarded) {
+                    WelcomeView(returning: onboarded) {
                         onboarded = true
                     }
                     .transition(.asymmetric(insertion: Moves.fade(Moves.fadeIn), removal: Moves.leaving(to: 1.06)))

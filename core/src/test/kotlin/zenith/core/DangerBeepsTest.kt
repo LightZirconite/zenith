@@ -2,43 +2,46 @@ package zenith.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DangerBeepsTest {
-    /** Beep times over [ms], asked every tick, with one fix a second from [startM] at [speedMps]. */
-    private fun beeps(ms: Long, startM: Double, speedMps: Double, fixEveryMs: Long = 1_000): List<Long> {
-        val b = DangerBeeps()
-        val t0 = 1_000_000L
-        return (0..ms step DangerBeeps.TICK_MS).filter { t ->
-            val seen = t / fixEveryMs * fixEveryMs
-            b.due(t0 + t, t0 + seen, startM - speedMps * seen / 1000.0, speedMps)
+    /** Beeps over [ms], asked every tick, with one fix a second from [startM] at [speedMps]. */
+    private fun beeps(ms: Long, startM: Double, speedMps: Double, beeps: DangerBeeps = DangerBeeps(), t0: Long = 1_000_000L) =
+        (0..ms step DangerBeeps.TICK_MS).mapNotNull { t ->
+            val seen = t / 1_000 * 1_000
+            beeps.next(t0 + t, t0 + seen, startM - speedMps * seen / 1000.0, speedMps)?.let { t to it }
         }
+
+    @Test
+    fun `the rhythm quickens without steps as the radar comes nearer`() {
+        val gaps = beeps(20_000, startM = 500.0, speedMps = 25.0).map { it.first }.zipWithNext { a, b -> b - a }
+        assertTrue(gaps.zipWithNext().all { (a, b) -> b <= a }, "gaps only shrink: $gaps")
+        assertEquals(DangerBeeps.MAX_INTERVAL_MS, gaps.first())
+        assertEquals(400L, gaps.last())
+        assertTrue(gaps.toSet().size >= 8, "$gaps")
     }
 
     @Test
-    fun `two beeps a second under 200 m, with one fix a second`() {
-        val times = beeps(4_000, startM = 150.0, speedMps = 14.0)
-        assertEquals(listOf(0L, 500, 1_000, 1_500, 2_000, 2_500, 3_000, 3_500, 4_000), times)
+    fun `the sound clears up as the radar comes nearer`() {
+        val tones = beeps(12_000, startM = 300.0, speedMps = 25.0).map { it.second.tone }.distinct()
+        assertEquals(listOf(AlertTone.DANGER_FAR, AlertTone.DANGER_NEAR, AlertTone.DANGER), tones)
     }
 
     @Test
-    fun `the rhythm quickens as the radar comes nearer`() {
-        // 25 m/s from 700 m: every 2 s down to 500 m, every second down to 200 m, then twice a second.
-        val times = beeps(24_000, startM = 700.0, speedMps = 25.0)
-        val gaps = times.zipWithNext { a, b -> b - a }
-        assertEquals(gaps.sortedDescending(), gaps, "gaps only shrink: $gaps")
-        assertEquals(setOf(2_000L, 1_000L, 500L), gaps.toSet())
-        // Between two fixes the radar comes nearer: the fast rhythm starts when the car is at 200 m, not a fix later.
-        val firstFast = times[gaps.indexOf(500L)]
-        assertTrue(700.0 - 25.0 * firstFast / 1000.0 in 175.0..212.5, "fast from $firstFast ms")
+    fun `a series comes in softly, and again after a silence`() {
+        val b = DangerBeeps()
+        assertEquals(listOf(-6.0, -4.0, -2.0, 0.0, 0.0), beeps(8_000, 200.0, 14.0, b).take(5).map { it.second.softDb + 0.0 })
+        assertEquals(-6.0, beeps(1_000, 90.0, 14.0, b, t0 = 1_030_000L).first().second.softDb)
     }
 
     @Test
     fun `no beep once the alert has not been seen for a while`() {
         val b = DangerBeeps()
-        assertTrue(b.due(10_000, 10_000, 100.0, 10.0))
-        assertTrue(!b.due(10_000 + DangerBeeps.STALE_MS + 100, 10_000, 100.0, 10.0))
+        assertNotNull(b.next(10_000, 10_000, 100.0, 10.0))
+        assertNull(b.next(10_000 + DangerBeeps.STALE_MS + 100, 10_000, 100.0, 10.0))
         // A clock that jumped back does not beep either.
-        assertTrue(!b.due(5_000, 10_000, 100.0, 10.0))
+        assertNull(b.next(5_000, 10_000, 100.0, 10.0))
     }
 }

@@ -96,7 +96,7 @@ class HazardsTest {
     fun `said as the driver chose`() {
         val e = AlertEvent.Hazard(0, HazardKind.LEVEL_CROSSING, 310.0)
         assertEquals("Passage à niveau dans 300 mètres", Announcer.plan(e)?.text)
-        assertEquals(Cue.CHIME, Announcer.plan(e)?.cue)
+        assertEquals(AlertTone.CHIME, Announcer.plan(e)?.cue)
         assertNull(Announcer.plan(e, AnnouncePrefs(hazards = false)))
     }
 }

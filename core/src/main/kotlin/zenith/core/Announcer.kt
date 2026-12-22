@@ -19,27 +19,25 @@ data class AnnouncePrefs(
     val patrols: Boolean = true,
 )
 
-/** Sound played before the voice; each app has a tone of the same name. */
-enum class Cue { APPROACH, CHIME, BRAKE, OVERSPEED, PASSED }
+/** [cue]: the sound before the voice. [urgent]: changes the driver's speed now, so it goes first and older announcements still queued are dropped. */
+data class Announcement(val cue: AlertTone, val text: String?, val urgent: Boolean)
 
-/** [urgent]: changes the driver's speed now, so it goes first and older announcements still queued are dropped. */
-data class Announcement(val cue: Cue?, val text: String?, val urgent: Boolean)
-
-/** French spoken texts for alert events. Null for events that stay silent. */
+/** French spoken texts for alert events. Null for events that stay silent. All of them are recorded ([Speech]). */
 object Announcer {
+    const val PATROL = "Voiture radar possible sur cette route"
 
     /** Sound and text for [event] as the driver chose ([prefs]); null when nothing is heard. */
     fun plan(event: AlertEvent, prefs: AnnouncePrefs = AnnouncePrefs()): Announcement? {
         val cue = when (event) {
-            is AlertEvent.Approach -> if (event.radar.type.measuresSpeed) Cue.APPROACH else Cue.CHIME
-            is AlertEvent.SectionStarted -> Cue.APPROACH
-            is AlertEvent.Brake -> Cue.BRAKE
-            is AlertEvent.Overspeed -> Cue.OVERSPEED.takeIf { event.level == OverspeedLevel.WARN && prefs.speeding }
-            is AlertEvent.Passed -> Cue.PASSED.takeIf { event.wouldFlash && prefs.passResult }
-            is AlertEvent.SectionEnded -> Cue.PASSED.takeIf { prefs.passResult }
-            is AlertEvent.ZoneEntered -> Cue.CHIME.takeIf { prefs.zones }
-            is AlertEvent.Hazard -> Cue.CHIME.takeIf { prefs.hazards }
-            is AlertEvent.PatrolEntered -> Cue.CHIME.takeIf { prefs.patrols }
+            is AlertEvent.Approach -> if (event.radar.type.measuresSpeed) AlertTone.APPROACH else AlertTone.CHIME
+            is AlertEvent.SectionStarted -> AlertTone.APPROACH
+            is AlertEvent.Brake -> AlertTone.BRAKE
+            is AlertEvent.Overspeed -> AlertTone.OVERSPEED.takeIf { event.level == OverspeedLevel.WARN && prefs.speeding }
+            is AlertEvent.Passed -> AlertTone.PASSED.takeIf { event.wouldFlash && prefs.passResult }
+            is AlertEvent.SectionEnded -> AlertTone.PASSED.takeIf { prefs.passResult }
+            is AlertEvent.ZoneEntered -> AlertTone.CHIME.takeIf { prefs.zones }
+            is AlertEvent.Hazard -> AlertTone.CHIME.takeIf { prefs.hazards }
+            is AlertEvent.PatrolEntered -> AlertTone.CHIME.takeIf { prefs.patrols }
             is AlertEvent.LimitChanged, is AlertEvent.ZoneLeft -> null
         } ?: return null
         val urgent = event is AlertEvent.Brake || event is AlertEvent.Overspeed || (event is AlertEvent.Passed && event.wouldFlash)
@@ -69,16 +67,24 @@ object Announcer {
         is AlertEvent.ZoneEntered -> "Itinéraire de contrôle sur ${spokenDistance(event.remainingM)}, radar possible"
         is AlertEvent.ZoneLeft -> null
         is AlertEvent.Hazard -> "${event.kind.spoken} dans ${spokenDistance(event.distanceM)}"
-        is AlertEvent.PatrolEntered -> "Voiture radar possible sur cette route"
+        is AlertEvent.PatrolEntered -> PATROL
     }
 
-    /** Distance rounded the way it is said: 50 m steps under 1 km, then tenths of km. */
-    fun spokenDistance(m: Double): String = when {
-        m < 1_000 -> "${(m / 50).roundToInt().coerceAtLeast(1) * 50} mètres"
-        else -> {
-            val km = (m / 100).roundToInt() / 10.0
-            val text = if (km % 1.0 == 0.0) km.toInt().toString() else km.toString().replace('.', ',')
-            "$text kilomètre" + if (km >= 2) "s" else ""
+    /**
+     * Distance rounded the way it is said: 50 m steps up to 500 m, 100 m steps up to 1 km, tenths of
+     * km up to 2, halves up to 3, then whole kilometres, by 5 from 20 on ("sur 35 kilomètres").
+     */
+    fun spokenDistance(m: Double): String {
+        if (m < 525) return "${(m / 50).roundToInt().coerceAtLeast(1) * 50} mètres"
+        if (m < 950) return "${(m / 100).roundToInt() * 100} mètres"
+        val step = when {
+            m < 2_050 -> 100
+            m < 3_250 -> 500
+            m < 20_500 -> 1_000
+            else -> 5_000
         }
+        val tenths = (m / step).roundToInt() * step / 100
+        val km = "${tenths / 10}" + if (tenths % 10 == 0) "" else ",${tenths % 10}"
+        return "$km kilomètre" + if (tenths >= 20) "s" else ""
     }
 }

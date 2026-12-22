@@ -8,7 +8,7 @@ import kotlin.math.pow
  * which the driver raises to hear the alerts (80 % on a phone, near the top on a car head unit with
  * an amplifier): there they came out far louder than wanted. Above about half of the range they are
  * turned down by as much as the volume went up, so they sound as they do at half volume; below,
- * they play as made. Alerts and voice are not touched: they must always be heard.
+ * they play as made. Alerts and voice follow the speed instead ([SmartSound]).
  */
 object Loudness {
     /** Loudest output level, in dB, an interface sound may reach: the media volume at about half of its range. */

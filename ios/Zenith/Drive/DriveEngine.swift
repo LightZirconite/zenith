@@ -32,8 +32,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private var manager: CLLocationManager?
     private var backgroundActivity: CLBackgroundActivitySession?
     private var data: DriveData?
-    private var tones: TonePlayer?
-    private var speaker: Speaker?
+    private var sounds: AlertSounds?
     private var weatherTask: Task<Void, Never>?
     private var liveSpeed = Bridge.shared.speedStabilizer()
     private var lastPipelineFixMs: Int64 = 0
@@ -169,9 +168,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         // The phone silenced for the practice (not its simulated drive, tried at home); any other
         // drive first puts back what a practice that ended badly left silenced.
         if practice && !demo { PracticeSilence.apply() } else { PracticeSilence.restore() }
-        tones = TonePlayer()
-        speaker = Speaker()
-        Speaker.drive = speaker
+        sounds = AlertSounds()
+        AlertSounds.drive = sounds
         if !hidden { UIApplication.shared.isIdleTimerDisabled = true }
         // The practice keeps Zenith in front, the only way iOS lets it vibrate softly (Buzzer): in
         // the pocket, the proximity sensor turns the screen off and its touches with it.
@@ -192,12 +190,10 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         // iOS restarted its audio services: every player made before is dead, the alerts would stay silent.
         audioReset = NotificationCenter.default.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self, self.running else { return }
-            self.speaker?.shutdown()
-            self.tones?.release()
-            self.tones = TonePlayer()
-            self.tones?.prepare()
-            self.speaker = Speaker()
-            Speaker.drive = self.speaker
+            self.sounds?.shutdown()
+            self.sounds = AlertSounds()
+            self.sounds?.prepare()
+            AlertSounds.drive = self.sounds
         }
         // The rest once the screen has moved: done at once, it would freeze "Démarrer"'s movement.
         guard !hidden else { return }
@@ -213,7 +209,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     /** Volume, music and Live Activity of a drive that shows; none of them in the practice. */
     private func present() {
         guard !practice else { return }
-        tones?.prepare()
+        sounds?.prepare()
         VolumeRaiser.shared.raise()
         MusicCenter.shared.activate()
         if settings.liveActivity { LiveActivityManager.shared.start(demo: demo) }
@@ -252,16 +248,12 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 guard generation == gen, running else { return }
                 let s = model.snapshot
-                let alerting = speaker?.speaking == true || s == nil || s?.alerts.isEmpty == false || s?.section != nil
+                let alerting = sounds?.speaking == true || s == nil || s?.alerts.isEmpty == false || s?.section != nil
                 let shownMs = Int64(Date().timeIntervalSince(shownSince) * 1_000)
                 if Bridge.shared.updateCalm(shownMs: shownMs, speedKmh: Int32(s?.speedKmh ?? -1), alerting: alerting) { break }
             }
             Updater.shared.reminded()
-            guard settings.voice, let tones else { return }
-            tones.play(.chime, pauseMusic: settings.pauseMusic)
-            speaker?.say(
-                Bridge.shared.updateSpoken(late: Updater.shared.late), delayMs: tones.durationMs(.chime) + 80, pauseMusic: settings.pauseMusic
-            )
+            if settings.voice { sounds?.play(Bridge.shared.chime(), Bridge.shared.updateSpoken(late: Updater.shared.late)) }
         }
     }
 
@@ -400,10 +392,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         }
         data?.onStatus = nil
         data = nil
-        speaker?.shutdown()
-        speaker = nil
-        tones?.release()
-        tones = nil
+        sounds?.shutdown()
+        sounds = nil
         // No AudioFocus.shutdown(): the voice gave its hold back above and the tones' timed holds end
         // by themselves, while the take-off's hum may still be fading out (no hard ending).
         if practice && !simulated { PracticeSilence.restore() }
@@ -642,9 +632,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             lost: model.gpsOutage == .lost, off: model.gpsOutage == .off, never: model.gpsOutage == .never, nowMs: Self.nowMs()
         )
         // The practice says nothing: its screen shows the loss.
-        guard !say.isEmpty, settings.sayGps, !practice, let tones else { return }
-        tones.play(.chime, pauseMusic: settings.pauseMusic)
-        if settings.voice { speaker?.say(say, delayMs: tones.durationMs(.chime) + 80, pauseMusic: settings.pauseMusic) }
+        guard !say.isEmpty, settings.sayGps, !practice else { return }
+        sounds?.play(Bridge.shared.chime(), say)
     }
 
     private func setOutage(_ outage: GpsOutage?) {
@@ -835,23 +824,20 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
      */
     private func announce(_ e: DriveEvent) {
         // The practice: never a sound, its vibrations come from the snapshot.
-        guard !practice, let tones, let cue = e.cue else { return }
-        let tone = Tone(cue: cue)
-        if let tone { tones.play(tone, pauseMusic: settings.pauseMusic) }
-        guard settings.voice, let text = e.text else { return }
+        guard !practice, let cue = e.cue else { return }
         // What changes the driver's speed now goes first, dropping older announcements still queued.
-        speaker?.say(text, delayMs: tone.map { tones.durationMs($0) + 80 } ?? 0, urgent: e.urgent, pauseMusic: settings.pauseMusic)
+        sounds?.play(cue, e.text, urgent: e.urgent)
     }
 
     /**
-     * Like Coyote: while over the limit near a radar, beeps get faster as it gets closer. Asked ten
+     * Like Coyote: while over the limit near a radar, beeps get faster and clearer as it gets closer. Asked ten
      * times a second, so the rhythm does not hang on the GPS rate (core DangerBeeps).
      */
     private func dangerBeep() {
-        guard running, !practice, settings.dangerBeeps, let danger, let tones else { return }
-        if speaker?.speaking == true { return } // never over the voice
-        if Bridge.shared.dangerDue(beeps: dangerBeeps, nowMs: Self.nowMs(), seenMs: danger.seenMs, distanceM: danger.distanceM, speedMps: danger.speedMps) {
-            tones.play(.danger, pauseMusic: settings.pauseMusic)
+        guard running, !practice, settings.dangerBeeps, let danger, let sounds else { return }
+        if sounds.speaking { return } // never over the voice
+        if let beep = Bridge.shared.dangerNext(beeps: dangerBeeps, nowMs: Self.nowMs(), seenMs: danger.seenMs, distanceM: danger.distanceM, speedMps: danger.speedMps) {
+            sounds.beep(beep)
         }
     }
 
@@ -913,14 +899,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         settings.raining = raining
         // The practice says nothing: the lower limits are enough.
         guard !practice else { return }
-        tones?.play(.chime, pauseMusic: settings.pauseMusic)
-        if settings.voice, let tones {
-            speaker?.say(
-                raining ? "Pluie, limites abaissées" : "Fin de la pluie, limites normales",
-                delayMs: tones.durationMs(.chime) + 80,
-                pauseMusic: settings.pauseMusic
-            )
-        }
+        sounds?.play(Bridge.shared.chime(), Bridge.shared.rainSpoken(raining: raining))
     }
 
     // MARK: - Demo

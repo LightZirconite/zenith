@@ -11,9 +11,16 @@ class AnnouncerTest {
     fun `spoken distances`() {
         assertEquals("50 mètres", Announcer.spokenDistance(10.0))
         assertEquals("700 mètres", Announcer.spokenDistance(708.0))
+        assertEquals("450 mètres", Announcer.spokenDistance(460.0))
+        assertEquals("900 mètres", Announcer.spokenDistance(949.0))
+        assertEquals("1 kilomètre", Announcer.spokenDistance(951.0))
         assertEquals("1 kilomètre", Announcer.spokenDistance(1_020.0))
+        assertEquals("1,9 kilomètre", Announcer.spokenDistance(1_940.0))
+        assertEquals("2 kilomètres", Announcer.spokenDistance(2_000.0))
+        assertEquals("2,5 kilomètres", Announcer.spokenDistance(2_600.0))
         assertEquals("1,5 kilomètre", Announcer.spokenDistance(1_480.0))
         assertEquals("12 kilomètres", Announcer.spokenDistance(12_000.0))
+        assertEquals("35 kilomètres", Announcer.spokenDistance(33_800.0))
     }
 
     @Test
@@ -41,7 +48,7 @@ class AnnouncerTest {
         val flash = AlertEvent.Passed(0, radar, 104.0, 90, wouldFlash = true, points = 1)
         val ended = AlertEvent.SectionEnded(0, 87.0, 90, wouldFlash = false)
         val zone = AlertEvent.ZoneEntered(0, ControlZone("Z", listOf(LatLon(45.0, 5.0), LatLon(45.1, 5.0))), 12_000.0)
-        assertEquals(Cue.APPROACH, Announcer.plan(approach, only)?.cue)
+        assertEquals(AlertTone.APPROACH, Announcer.plan(approach, only)?.cue)
         assertEquals(true, Announcer.plan(brake, only)?.urgent)
         for (e in listOf(over, flash, ended, zone)) {
             assertNull(Announcer.plan(e, only), "$e")

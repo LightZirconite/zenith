@@ -2,6 +2,7 @@ package zenith.ios
 
 import zenith.core.ActiveAlert
 import zenith.core.AlertEvent
+import zenith.core.AlertTone
 import zenith.core.AnnouncePrefs
 import zenith.core.Announcer
 import zenith.core.ControlZone
@@ -79,8 +80,8 @@ class CoreZone(val zoneId: String, val points: List<Double>, val lengthM: Double
 
 /**
  * One alert event. [kind]: approach, brake, passed, sectionStarted, sectionEnded, overspeed,
- * limitChanged, zoneEntered, zoneLeft, hazard, patrolEntered. [cue]: tone played (Cue name: APPROACH, CHIME, BRAKE,
- * OVERSPEED, PASSED), nil when nothing is heard; [text]: what the voice says then, nil for none;
+ * limitChanged, zoneEntered, zoneLeft, hazard, patrolEntered. [cue]: tone played,
+ * nil when nothing is heard; [text]: what the voice says then, nil for none;
  * both as the driver chose (AnnouncePrefs). [urgent]: said first, older queued texts dropped.
  * [level]: overspeed level name (NONE, OVER, WARN).
  */
@@ -99,7 +100,7 @@ class CoreEvent(
     val fromKmh: Int,
     val toKmh: Int,
     val text: String?,
-    val cue: String?,
+    val cue: CoreTone?,
     val urgent: Boolean,
 ) {
     internal companion object {
@@ -120,7 +121,7 @@ class CoreEvent(
                 toKmh: Int? = null,
             ) = CoreEvent(
                 kind, e.timeMs, radar?.let(CoreRadar::of), distanceM, limitKmh ?: -1, speedKmh, wouldFlash, points,
-                averageKmh, level.name, resumed, fromKmh ?: -1, toKmh ?: -1, plan?.text, plan?.cue?.name, plan?.urgent == true,
+                averageKmh, level.name, resumed, fromKmh ?: -1, toKmh ?: -1, plan?.text, plan?.cue?.let(CoreTone::of), plan?.urgent == true,
             )
             return when (e) {
                 is AlertEvent.Approach -> v("approach", e.radar, e.distanceM, e.limitKmh)
@@ -227,8 +228,15 @@ class CoreSky(val kind: String, val intensity: Float) {
 /** The car arrow at one instant (Glide); [headingDeg] -1 unknown. */
 class CoreGlide(val lat: Double, val lon: Double, val headingDeg: Double)
 
-/** A French voice of the iPhone (Voices): [quality] 1 to 3, [france] not Canada's accent. */
-class CoreVoice(val id: String, val quality: Int, val france: Boolean)
+/** An alert sound (AlertTone): its [file] in sounds/tones, its length and when the voice comes in after it. */
+data class CoreTone(val file: String, val lengthMs: Int, val voiceAfterMs: Int) {
+    internal companion object {
+        fun of(t: AlertTone) = CoreTone(t.file, t.lengthMs, t.voiceAfterMs)
+    }
+}
+
+/** A danger beep to play now (DangerBeeps), [softDb] under its full strength. */
+class CoreBeep(val tone: CoreTone, val softDb: Double)
 
 /** One part of a version's notes ("Nouveautés", "Corrections"…) and its lines (ReleaseNotes). */
 class CoreNoteSection(val title: String, val items: List<String>)

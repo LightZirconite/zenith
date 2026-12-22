@@ -187,14 +187,15 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 | Voitures radar | `say_patrols` | activé |
 | GPS perdu | `say_gps` | activé |
 
+- Toute phrase dite est faite d'enregistrements : en ajouter une demande de l'enregistrer (`docs/agents/son-musique.md`, « La voix de Zenith »).
 - « Annonces vocales » coupé : les mêmes sons, sans la voix.
 - Urgent (`Announcement.urgent` : ralentis, limite, flash) : passe devant, les annonces plus vieilles en attente sautent.
 - Parler seulement quand c'est vraiment utile : des conducteurs se sont plaints que « ça parle alors qu'on est à peine au-dessus ».
 
 ## Bips de danger (`DangerBeeps`)
 
-- Trop vite près d'un radar : un bip toutes les 2 s, 1 s sous 500 m, 0,5 s sous 200 m.
-- Le rythme a sa propre horloge (`due` demandé toutes les 100 ms, `TICK_MS`) : décidé une fois par point GPS, il ne dépassait jamais un bip par seconde. Entre deux points, le radar se rapproche à la vitesse de la voiture.
+- Trop vite près d'un radar : plus il est près, plus les bips sont rapprochés (de 1,6 s à 0,38 s, en continu) et nets (trois couleurs : au-delà de 190 m, de 100 m, dessous). Les trois premiers d'une série arrivent en douceur (−6, −4, −2 dB) : ils préviennent sans faire sursauter.
+- Le rythme a sa propre horloge (`next` demandé toutes les 100 ms, `TICK_MS`) : décidé une fois par point GPS, il ne dépassait jamais un bip par seconde. Entre deux points, le radar se rapproche à la vitesse de la voiture.
 - Plus de bips si l'alerte n'a pas été revue depuis 3 s (`STALE_MS`).
 
 ## Démo (`DemoDrive.kt`)

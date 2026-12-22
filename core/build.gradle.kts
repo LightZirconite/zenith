@@ -69,3 +69,13 @@ tasks.register<JavaExec>("sweep") {
     classpath = sourceSets["main"].runtimeClasspath
     workingDir = rootDir
 }
+
+// ./gradlew -q :core:phrases : what the voice must have recorded (scripts/voice.py).
+tasks.register<JavaExec>("phrases") {
+    group = "zenith"
+    description = "Toutes les phrases que la voix de Zenith doit savoir dire."
+    mainClass = "zenith.core.PhrasesKt"
+    classpath = sourceSets["main"].runtimeClasspath
+    defaultCharacterEncoding = "UTF-8"
+    jvmArgs("-Dstdout.encoding=UTF-8")
+}

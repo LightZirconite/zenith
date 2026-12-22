@@ -36,9 +36,6 @@
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <queries>
-        <intent>
-            <action android:name="android.intent.action.TTS_SERVICE" />
-        </intent>
         <!-- Shortcuts to the navigation apps Zenith runs behind. -->
         <package android:name="com.waze" />
         <package android:name="com.google.android.apps.maps" />

@@ -69,7 +69,8 @@ import zenith.core.Buzz
 import zenith.core.BuzzStrength
 import zenith.core.Moves
 import zenith.core.UpdateReminder
-import zenith.core.Voices
+import zenith.core.SoundChoice
+import zenith.core.Speech
 
 /** Grouped lists the iOS way: the system's red and green, the rest from the palette ([zen]). */
 private val Destructive = Color(0xFFFF453A)
@@ -155,22 +156,20 @@ fun SettingsScreen(
             SettingsPage.SOUND -> {
                 Section(
                     null,
-                    footer = "Musique en pause désactivée : pendant une annonce, la musique baisse seulement, puis remonte toute seule.",
+                    footer = "Le son suit la voiture : plus discret en ville, plus fort quand tu roules vite. Musique en pause désactivée : " +
+                        "pendant une annonce, elle baisse seulement, puis remonte toute seule.",
                 ) {
-                    val noFrench by Speaker.frenchMissing.collectAsState()
                     ToggleRow(
                         "Annonces vocales",
-                        if (noFrench) {
-                            "Aucune voix française sur cet appareil : installe « Services vocaux Google » (ou une voix française) " +
-                                "dans les réglages de synthèse vocale. En attendant, seuls les bips sonnent."
-                        } else {
-                            "Une voix dit les alertes. Désactivé : seulement des bips"
-                        },
+                        "Une voix dit les alertes. Désactivé : seulement des bips",
                         settings.voice,
                         icon = Glyphs.voice,
                         tint = Color(0xFF5E5CE6),
                     ) { on -> onChange { it.copy(voice = on) } }
-                    if (settings.voice) VoiceRow(settings.voiceName) { name -> onChange { it.copy(voiceName = name) } }
+                    if (settings.voice) {
+                        Divider()
+                        VoiceRow()
+                    }
                     Divider()
                     ToggleRow(
                         "Monter le volume au départ",
@@ -188,6 +187,7 @@ fun SettingsScreen(
                         tint = Color(0xFFFF375F),
                     ) { on -> onChange { it.copy(pauseMusic = on) } }
                 }
+                if (!headUnit) SoundOutputRows(settings.soundChoice) { choice -> onChange { it.copy(soundChoice = choice) } }
             }
             SettingsPage.ANNOUNCED -> {
                 Section(
@@ -745,7 +745,7 @@ private fun StatusCard(data: DataStatus, update: UpdateState) {
 
 /** The way back the iOS way: a round glass button with a chevron. */
 @Composable
-private fun BackButton(onBack: () -> Unit) {
+fun BackButton(onBack: () -> Unit) {
     Box(
         Modifier.size(42.dp).tap(shape = CircleShape, sound = UiSound.Kind.CLOSE, lift = 1.12f, onClick = onBack).glass(CircleShape),
         contentAlignment = Alignment.Center,
@@ -855,38 +855,73 @@ private fun TryRow(title: String, text: String, pill: String, icon: ImageVector,
     }
 }
 
-/**
- * The voice of the alerts, chosen by ear: each touch goes to the phone's next French voice, which says
- * a sentence and stays. Nothing to show with a single voice.
- */
+/** Zenith's voice, the same on every phone, to be heard outside a drive. */
 @Composable
-private fun VoiceRow(chosen: String?, onPick: (String) -> Unit) {
+private fun VoiceRow() {
     val context = LocalContext.current
-    val voices by Speaker.offered.collectAsState()
     // Its own while the page is open, or the one of the drive under way.
-    var speaker by remember { mutableStateOf<Speaker?>(null) }
+    var own by remember { mutableStateOf<AlertSounds?>(null) }
     DisposableEffect(Unit) {
         val ducker = AudioDucker(context)
-        val own = Speaker(context, ducker)
-        speaker = own
+        own = AlertSounds(context, ducker)
         onDispose {
-            own.shutdown()
+            own?.shutdown()
             ducker.shutdown()
         }
     }
-    if (voices.size < 2) return
-    val current = Voices.pick(voices, chosen)
-    Divider()
-    TryRow(
-        "Choisir la voix",
-        "Voix ${voices.indexOf(current) + 1} sur ${voices.size}. Touche pour entendre la suivante : Zenith garde la dernière que tu as entendue",
-        "Suivante",
-        Glyphs.sound,
-        Color(0xFF5E5CE6),
+    TryRow("La voix de Zenith", "Claire, la même sur tous les téléphones, sans Internet", "Écouter", Glyphs.sound, Color(0xFF5E5CE6)) {
+        (AlertSounds.drive ?: own)?.play(null, Speech.SAMPLE, urgent = true)
+    }
+}
+
+/** Where the alerts go out while the phone is linked to the car by Bluetooth ([SoundRouter]). */
+@Composable
+private fun SoundOutputRows(chosen: SoundChoice, onChoose: (SoundChoice) -> Unit) {
+    Section(
+        "Sortie du son en Bluetooth",
+        footer = "Un seul endroit à la fois, bip et voix ensemble. Un casque ou un intercom de moto est reconnu à son nom : l'alerte " +
+            "va toujours dans tes oreilles. Sur le haut-parleur du téléphone, elle suit le volume des alarmes.",
     ) {
-        val next = Voices.next(voices, current) ?: return@TryRow
-        onPick(next)
-        (Speaker.drive ?: speaker)?.say(Voices.sample(voices.indexOf(next) + 1), urgent = true)
+        SoundChoice.entries.forEachIndexed { i, choice ->
+            if (i > 0) Divider()
+            ChoiceRow(
+                when (choice) {
+                    SoundChoice.AUTO -> "Automatique"
+                    SoundChoice.CAR -> "Voiture"
+                    SoundChoice.PHONE -> "Téléphone"
+                },
+                when (choice) {
+                    SoundChoice.AUTO -> "Dans la voiture quand le téléphone y joue de la musique, sinon sur le téléphone : l'alerte s'entend même si la voiture est sur la radio"
+                    SoundChoice.CAR -> "Toujours dans la voiture"
+                    SoundChoice.PHONE -> "Toujours sur le haut-parleur du téléphone"
+                },
+                chosen == choice,
+                UiSound.Kind.TAP,
+            ) { onChoose(choice) }
+        }
+    }
+}
+
+/** One of several choices, a check at the chosen one; [sound] null: the choice plays its own. */
+@Composable
+private fun ChoiceRow(title: String, text: String, chosen: Boolean, sound: UiSound.Kind?, onChoose: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().tap(sound = sound, lift = 1f, onClick = onChoose).padding(horizontal = 18.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RowIcon(null, zen.accent)
+        Column(Modifier.weight(1f)) {
+            Text(title, color = zen.text, fontSize = 17.sp)
+            Spacer(Modifier.height(2.dp))
+            Text(text, color = zen.secondary, fontSize = LocalRowText.current.text, lineHeight = LocalRowText.current.line)
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = chosen,
+            enter = fadeIn(tween(Moves.FADE_IN_MS)) + scaleIn(Moves.POP.spec(), initialScale = 0.4f),
+            exit = leaving(),
+        ) {
+            Text("✓", color = zen.accent, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp))
+        }
     }
 }
 
@@ -1082,35 +1117,18 @@ private fun PracticeRows(
         Section("Force des vibrations", footer = "Touche une force pour la sentir, puis essaie chaque vibration, le téléphone dans ta poche.") {
             BuzzStrength.entries.forEachIndexed { i, strength ->
                 if (i > 0) Divider()
-                Row(
-                    Modifier.fillMaxWidth().tap(sound = null, lift = 1f) {
-                        onStrength(strength)
-                        onTest(Buzz.INFO, strength)
-                    }.padding(horizontal = 18.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                ChoiceRow(
+                    strength.label,
+                    when (strength) {
+                        BuzzStrength.LIGHT -> "À peine sentie, presque sans bruit"
+                        BuzzStrength.MEDIUM -> "Bien sentie dans une poche de pantalon"
+                        BuzzStrength.STRONG -> "Pour une poche épaisse ou un manteau, un peu audible"
+                    },
+                    strength == settings.buzzStrength,
+                    sound = null,
                 ) {
-                    RowIcon(null, zen.accent)
-                    Column(Modifier.weight(1f)) {
-                        Text(strength.label, color = zen.text, fontSize = 17.sp)
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            when (strength) {
-                                BuzzStrength.LIGHT -> "À peine sentie, presque sans bruit"
-                                BuzzStrength.MEDIUM -> "Bien sentie dans une poche de pantalon"
-                                BuzzStrength.STRONG -> "Pour une poche épaisse ou un manteau, un peu audible"
-                            },
-                            color = zen.secondary,
-                            fontSize = LocalRowText.current.text,
-                            lineHeight = LocalRowText.current.line,
-                        )
-                    }
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = strength == settings.buzzStrength,
-                        enter = fadeIn(tween(Moves.FADE_IN_MS)) + scaleIn(Moves.POP.spec(), initialScale = 0.4f),
-                    exit = leaving(),
-                    ) {
-                        Text("✓", color = zen.accent, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp))
-                    }
+                    onStrength(strength)
+                    onTest(Buzz.INFO, strength)
                 }
             }
         }

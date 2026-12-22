@@ -1,6 +1,6 @@
 # Son des alertes et musique
 
-Fiche pour les agents : le son des alertes (focus audio, voix, bips, Bluetooth, niveaux) et la musique (carte Musique, lecteurs, Canvas, compte Spotify). Les règles valables pour toute tâche sont dans `AGENTS.md`.
+Fiche pour les agents : le son des alertes (focus audio, voix, bips, sortie du son, niveaux) et la musique (carte Musique, lecteurs, Canvas, compte Spotify). Les règles valables pour toute tâche sont dans `AGENTS.md`.
 
 Voisins : la mise en page du Canvas et de la carte, le mode musique selon la vitesse et les sons de boutons (`UiSound`) sont dans `docs/agents/interface.md` ; ce qui est annoncé et le rythme des bips (`Announcer`, `DangerBeeps`) dans `docs/agents/alertes.md` ; la session audio d'iOS, la musique sur iPhone et sa petite fenêtre dans `docs/agents/ios.md`.
 
@@ -10,8 +10,8 @@ Voisins : la mise en page du Canvas et de la carte, le mode musique selon la vit
 - **Jamais de coupure nette** : la musique est baissée d'abord, mise en pause 0,65 s plus tard, relancée encore basse, puis remontée en fondu.
 - **Au décollage, la musique est seulement baissée, jamais en pause.** Ne pas revenir à la pause : un lecteur mis en pause ne repart que s'il le veut bien (YouTube surtout ne repartait pas).
 - **Un seul propriétaire du focus audio** pour les bips et la voix (`AudioDucker` sur Android, `AudioFocus` sur iPhone) : deux propriétaires se rendent le focus l'un à l'autre.
-- **Sons originaux synthétisés** (`Tones.kt`), jamais ceux de Coyote (protégés). Doux : fondus d'entrée et de sortie, pas de fin nette, pas de clochette aiguë ni d'impact agressif.
-- **Les alertes et la voix ne sont jamais baissées par `Loudness`** : seuls les sons de boutons et du décollage le sont.
+- **Sons originaux, fabriqués par nous** (`scripts/sounds.py`), jamais ceux de Coyote ni de Tesla (protégés). Doux : fondus d'entrée et de sortie, pas de fin nette, pas de clochette aiguë ni d'impact agressif, jamais saturés.
+- **Les alertes et la voix ne sont jamais baissées par `Loudness`** : seuls les sons de boutons et du décollage le sont. Les alertes suivent la vitesse (`SmartSound`).
 - **Un geste sur la carte Musique est toujours volontaire et réversible** (voir « Gestes »).
 - **La carte Musique ne montre un lecteur qu'après qu'une musique a joué pendant ce trajet** (`MusicGate`) : pas de titre fantôme resté en pause depuis la veille.
 - **Canvas** : seul un MP4 HTTPS de `*.scdn.co` est accepté, téléchargé une fois puis joué en local, muet ; toute erreur est silencieuse (la pochette reste). Aucun cookie `sp_dc` ni compte dans les services Canvas.
@@ -25,33 +25,41 @@ Android : `AudioDucker.kt`. iPhone : `AudioFocus` (détail dans `docs/agents/ios
 
 - Baisse : `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` (Android descend la musique à environ 20 % et la remonte, en fondu). Pause : `AUDIOFOCUS_GAIN_TRANSIENT`, prise 0,65 s après la baisse (`FADE_MS`).
 - `AudioDucker.acquire(pause)`, `release(pause, holdMs)`, `duckFor(durationMs, holdMs, pause)`. La musique est rendue 0,9 s après le dernier son (`HOLD_MS` = 900 ; 1,5 s était jugé trop long : « il a fini de parler et ça ne remonte pas »).
-- Bips de danger : `Tones.play(DANGER, pauseMusic)`. Entre deux bips (jusqu'à 2 s d'écart) la musique reste baissée ou en pause au lieu de pomper : maintien de 2,6 s (`DANGER_HOLD_MS`), donc reprise 2,6 s après le dernier bip.
-- **Un bip seul met aussi en pause** (voix coupée, ou autoradio sans voix française) : ne pas revenir à la baisse seule, l'auteur trouvait que le réglage « ne marchait pas ».
+- Bips de danger (`AlertSounds.beep`) : entre deux bips (jusqu'à 1,6 s d'écart) la musique reste baissée ou en pause au lieu de pomper ; elle reprend 2,6 s après le dernier bip.
+- **Un bip seul met aussi en pause** (voix coupée) : ne pas revenir à la baisse seule, l'auteur trouvait que le réglage « ne marchait pas ».
 - **Retour progressif** : le focus de pause est rendu et repris aussitôt en baisse, le lecteur repart à 20 %, puis Android le remonte 0,7 s plus tard (`RISE_MS`, `riseMs` sur iPhone). Fin de conduite : rendu d'un coup.
 - **Lecteur qui n'obéit pas** (`NowPlaying.pauseForAlert` / `resumeAfterAlert`, règles dans `core/AlertPause`, accès aux notifications nécessaire) : ce qui jouait est noté avant la pause ; encore en lecture 0,6 s après, il est mis en pause par sa session ; encore en pause 0,8 s après le retour, il est relancé. Jamais relancé : ce qui ne jouait pas avant, si autre chose joue, pendant un appel, ou si le conducteur a touché lecture / pause sur la carte. Une vidéo envoyée sur une télé (lecture à distance hors Spotify) n'est pas touchée.
 - La voix finie, si des bips continuent avec le réglage désactivé, la musique rejoue baissée : il faut rendre le focus puis le reprendre en baisse (un lecteur en pause ne reprend qu'au retour du focus).
 - Bips de danger muets pendant que la voix parle.
 
-## Voix (`Speaker.kt`)
+## La voix de Zenith (`core/Speech`, `sounds/voice/`)
 
-- Synthèse vocale d'Android, en français. Alerte urgente (ralentis, limite, flash) : `QUEUE_FLUSH`, les annonces plus vieilles en attente sautent ; le reste en `QUEUE_ADD`.
-- **Quelle voix** (`core/Voices`, testé, les deux applis) : la meilleure voix française gardée dans le téléphone (qualité annoncée, puis accent de France, puis celle du téléphone), jamais une voix qui passe par Internet (retard, vie privée). Android n'annonce pas de différence entre les cinq voix de Google : c'est au conducteur de choisir à l'oreille, Réglages › Son et voix › « Choisir la voix » (clé `voice_name`, vide = la meilleure ; chaque appui passe à la suivante et la fait parler, par le `Speaker` de la conduite s'il y en a une ; ligne absente s'il n'y a qu'une voix). Une voix qui échoue est laissée de côté.
-- **Quel moteur** (`core/VoiceSearch`, testé) : celui de Google s'il est installé et que le téléphone est réglé sur celui de sa marque (Samsung, Huawei… : voix plus rude ; `Voices.engine`), sinon celui choisi dans le téléphone, puis les autres installés, jusqu'au premier qui a une voix française. Un moteur qui ne démarre pas (20 s au plus, `ENGINE_WAIT_MS`) est redemandé plus tard : 3 s, 10 s, 30 s, 1 min, 1 min, 2 min, 5 min. Avant, un seul échec au départ laissait tout le trajet sans voix.
-- Pas de voix française, ou aucun moteur de synthèse (autoradios) : seuls les bips, jamais du français lu par une voix étrangère. `Speaker.frenchMissing` : la ligne « Annonces vocales » des réglages dit d'installer « Services vocaux Google ».
-- Réglage « Annonces vocales » désactivé : les mêmes sons, sans la voix.
-- Moteur pas encore prêt : seule la dernière phrase attend, 3 s au plus (`PENDING_MAX_MS`), pour ne pas dire « radar dans 300 mètres » après le radar.
-- Moteur mort en pleine phrase : chaque phrase a une échéance (8 s + 0,15 s par caractère + 6 s par phrase en attente : `MIN_SPEECH_MS`, `MS_PER_CHAR`, `QUEUED_MS`), passée laquelle elle compte comme finie et le moteur est rouvert (sinon les alertes suivantes se perdraient de la même façon) ; une phrase que le moteur refuse est redite une fois rouvert, si elle a moins de 3 s. iPhone : même échéance, un nouveau synthétiseur. Sans elle, « en train de parler » restait vrai pour toujours : plus de bips de danger, musique basse jusqu'à « Arrêter ».
+- **La même pour tout le monde, dans l'appli** (décision de l'auteur) : « Claire », la voix `F3` de Supertonic 3, enregistrée d'avance. Ni synthèse du téléphone, ni Internet, ni moteur à installer. Ne pas revenir à la voix du téléphone : elle changeait d'un appareil à l'autre, manquait sur les autoradios et tombait en panne en route.
+- **Phrases en morceaux** : `Speech.clips(texte)` découpe une annonce en enregistrements (« Radar fixe dans 300 mètres, » puis « limité à 80 »), séparés de `Speech.GAP_MS`. Les nombres dits sont arrondis pour tenir dans la liste (`spokenDistance`, dans `Announcer`). `SpeechTest` refuse une phrase possible sans enregistrement, et un enregistrement qui ne sert plus.
+- **Ajouter ou changer une phrase** : modifier `Announcer` et `Phrases.kt`, `./gradlew -q :core:phrases > phrases.tsv`, puis `python3 scripts/voice.py phrases.tsv` (ne fait que ce qui manque ; une vingtaine par minute à trois processus, 4 Go de mémoire). Chaque enregistrement est réécouté par une reconnaissance vocale et redit jusqu'à être compris ; ce qui ne l'est jamais est affiché : à écouter. La voix lit le x de « dix », « six », « soixante » (« cent diks ») : `X` dans `voice.py` les écrit comme ils se disent.
+- Format : Ogg Opus mono, 16 kbit/s (environ 4 Mo en tout), décodé au moment de parler. iPhone : le même son, remis dans un fichier CAF par `scripts/voice_caf.py` pendant la compilation (`ios/voice/`, jamais dans git), vérifié par `scripts/check_voice.swift`.
+- Licence : OpenRAIL-M, dont l'auteur ne réclame aucun droit sur ce que la voix dit. Le modèle n'est pas dans l'appli, seulement les enregistrements.
+- Alerte urgente (ralentis, limite, flash) : elle coupe la phrase en cours et fait sauter celles qui attendent. Réglage « Annonces vocales » désactivé : les mêmes sons, sans la voix.
 
-## Bips (`Tones.kt`) et Bluetooth
+## Sons des alertes (`core/AlertTone`, `sounds/tones/`)
 
-- Sons synthétisés à 44 100 Hz, aucun fichier. Le rythme des bips de danger est décidé par le cœur (`DangerBeeps`, voir `docs/agents/alertes.md`).
-- Sortie Bluetooth (A2DP, SCO, BLE) : 300 ms de silence avant un son (`BLUETOOTH_LEAD_MS`), sinon la voiture avale le début.
-- Bips et sons du décollage (`WarpSound`, dans `Warp.kt`) sont épinglés sur la sortie Bluetooth média quand elle existe (`AudioDucker.bluetoothMedia`, `setPreferredDevice` ; A2DP ou LE Audio, pas SCO) : l'auteur entendait un son sur le téléphone puis, un peu après, sur le Bluetooth. Cause exacte pas trouvée. La voix (TTS) et les sons de boutons (`SoundPool`) ne peuvent pas être épinglés : si le double son reste, demander lequel.
-- Le volume des sons système (`USAGE_ASSISTANCE_SONIFICATION`) est muet en mode vibreur sur beaucoup de téléphones : un son qu'on doit entendre passe par le volume des médias.
+- **Famille « Cabine »**, choisie par l'auteur à l'écoute : sons ronds et feutrés, proches de ceux d'une voiture électrique. Tous (alertes, bips, boutons) sont fabriqués par `scripts/sounds.py` et embarqués en WAV stéréo 24 kHz, les mêmes sur les deux applis. Pour les changer : le script, puis faire écouter à l'auteur avant. Ne pas revenir aux sons calculés dans le téléphone.
+- Le son et la voix d'une alerte sont **un seul flux** (`AlertSounds`, les deux applis) : la voix entre pendant que la fin du son résonne (`AlertTone.voiceAfterMs`) et sort toujours au même endroit.
+- **Bips de danger** en trois couleurs selon la distance (`DANGER_FAR`, `DANGER_NEAR`, `DANGER`), les premiers plus doux ; rythme dans `docs/agents/alertes.md` (`DangerBeeps`).
+
+## Son intelligent (`core/SmartSound.kt`, testé)
+
+- **Où sort une alerte, en Bluetooth** (`SoundRouter`, Android) : une voiture ne joue le téléphone que si elle est réglée dessus ; qui écoute la radio n'entendrait pas une alerte envoyée là. L'alerte suit donc la musique : le téléphone en joue (ou vient d'en jouer, 5 s), elle part dans la voiture ; il n'en joue pas, elle sort de son haut-parleur. Une seule sortie à la fois, voix comprise. Casque, écouteurs, intercom de casque moto (reconnus à leur nom) : toujours dans les oreilles. Autoradio et prise jack : rien à choisir.
+- Réglage « Sortie du son en Bluetooth » (clé `sound_choice`) : **Automatique** par défaut, Voiture ou Téléphone pour forcer. Android seulement : iOS ne laisse pas une appli sortir du haut-parleur pendant qu'une sortie Bluetooth est branchée.
+- Haut-parleur : joué comme une alarme (`USAGE_ALARM`), le seul volume qu'Android garde à part de celui de la voiture ; monté à 60 % pour la conduite comme celui des médias (`DriveVolumes`). Volume des alarmes à zéro, ou pas de haut-parleur : la voiture.
+- **Force selon la vitesse** (`SmartSound.beepDb`) : pleine à partir de 110 km/h, jusqu'à 9 dB plus douce en ville, la voix baissée de moitié moins ; jamais plus douce si le volume est déjà bas. Pas de micro.
+- **Réveil du Bluetooth** (`leadMs`) : 300 ms de silence avant un son, 700 ms si rien ne jouait, rien si Zenith vient de parler ; sinon la voiture avale le début.
+- Sons du décollage épinglés sur la sortie Bluetooth média (`AudioDucker.bluetoothMedia`). Ceux des boutons (`SoundPool`) ne peuvent pas l'être.
+- Le volume des sons système (`USAGE_ASSISTANCE_SONIFICATION`) est muet en mode vibreur sur beaucoup de téléphones : un son qu'on doit entendre passe par le volume des médias ou des alarmes.
 
 ## Niveaux : `Loudness` et volume monté
 
-- **Volume monté en conduite** (`core/DriveVolume`, réglage « Volume monté en conduite », clé `raise_volume`, activé) : au départ d'une conduite, le volume des médias monte à 60 % (`FLOOR`) s'il est plus bas ; à l'arrêt il revient où il était, sauf si le conducteur l'a changé entre-temps (`restoreTo`). Une conduite démarrée en roulant et encore cachée ne touche pas au volume (voir `docs/agents/conduite.md`).
+- **Volume monté en conduite** (`core/DriveVolume`, `DriveVolumes` sur Android, réglage « Volume monté en conduite », clé `raise_volume`, activé) : au départ d'une conduite, le volume des médias monte à 60 % (`FLOOR`) s'il est plus bas ; à l'arrêt il revient où il était, sauf si le conducteur l'a changé entre-temps (`restoreTo`). Une conduite démarrée en roulant et encore cachée ne touche pas au volume (voir `docs/agents/conduite.md`).
 - **Sons de boutons et du décollage au même niveau partout** (`core/Loudness.kt`) : ils suivent le volume des médias, que le conducteur monte pour les alertes. `Loudness` modélise la sortie par la courbe média par défaut d'Android (1 % −56 dB, 20 % −34, 60 % −11, 100 % 0) et plafonne ces sons à −17 dB (`CAP_DB`), leur niveau vers 50 % de volume : au-dessus ils baissent d'autant (80 % : −11,5 dB ; maximum : −17 dB), en dessous ils sont inchangés. Impossible de jouer plus fort que le volume réglé.
 - Sons des boutons 6 dB plus bas que ceux du décollage : `Loudness.tapGain` = `uiGain` + `TAP_DB` (−6 dB).
 - Ne pas revenir à un plafond de −10 dB sur une courbe en carré : il ne baissait que de 6 dB à 80 %, trop peu.

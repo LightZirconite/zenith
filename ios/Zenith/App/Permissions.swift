@@ -30,6 +30,11 @@ final class Permissions: NSObject, CLLocationManagerDelegate {
     private(set) var appleMusic = false
     private(set) var appleMusicAsked = false
 
+    /** The two readings iOS answers later have come once: before that, nobody knows what is missing. */
+    var known: Bool { servicesRead && notificationsRead }
+    private var servicesRead = false
+    private var notificationsRead = false
+
     @ObservationIgnored private let manager = CLLocationManager()
     @ObservationIgnored private let activity = CMMotionActivityManager()
 
@@ -62,7 +67,10 @@ final class Permissions: NSObject, CLLocationManagerDelegate {
         // Apple: not on the main thread (it may wait on the location daemon).
         DispatchQueue.global(qos: .userInitiated).async {
             let on = CLLocationManager.locationServicesEnabled()
-            DispatchQueue.main.async { if self.servicesOn != on { self.servicesOn = on } }
+            DispatchQueue.main.async {
+                if self.servicesOn != on { self.servicesOn = on }
+                if !self.servicesRead { self.servicesRead = true }
+            }
         }
         let m = CMMotionActivityManager.authorizationStatus()
         motion = m == .authorized
@@ -74,6 +82,7 @@ final class Permissions: NSObject, CLLocationManagerDelegate {
             DispatchQueue.main.async {
                 self.notifications = s.authorizationStatus == .authorized || s.authorizationStatus == .provisional
                 self.notificationsAsked = s.authorizationStatus != .notDetermined
+                if !self.notificationsRead { self.notificationsRead = true }
             }
         }
     }

@@ -53,7 +53,7 @@ object Glyphs {
     val learner by lazy { line("learner", "M12 3l9 4-9 4-9-4zM7 9v5c0 2 2.5 3 5 3s5-1 5-3V9") }
     val rain by lazy { line("rain", "M7 15a4 4 0 1 1 1-7.9A5 5 0 0 1 18 9a3.5 3.5 0 0 1-1 6.8M8 19l-1 2M12 19l-1 2M16 19l-1 2") }
     val auto by lazy { line("auto", "M12 3v4M12 17v4M3 12h4M17 12h4M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6") }
-    val car by lazy { line("car", "M5 16h14M6 16l1.5-5h9L18 16M8 16v2M16 16v2") }
+    val car by lazy { line("car", "M3.5 12l1.9-5.1A2 2 0 0 1 7.3 5.6h9.4a2 2 0 0 1 1.9 1.3L20.5 12v5h-17zM3.5 12h17M6.2 17v2M17.8 17v2M7 14.6h1M16 14.6h1") }
     val park by lazy { line("park", "M7 21V3h6a4 4 0 0 1 0 8H7") }
     val link by lazy { line("link", "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1") }
     val navigate by lazy { line("navigate", "M12 3l7.5 17.5L12 16.5l-7.5 4z", 2.2f) }
@@ -71,6 +71,8 @@ object Glyphs {
     val moon by lazy { line("moon", "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z") }
     /** A phone shaking: the driving-test practice's vibrations. */
     val vibrate by lazy { line("vibrate", "M9 3h6a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 15 21H9a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 9 3zM4 9v6M20 9v6") }
+    val battery by lazy { line("battery", "M4 8h13a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 17 16H4a1.5 1.5 0 0 1-1.5-1.5v-5A1.5 1.5 0 0 1 4 8zM21.5 11v2M11 9.5l-2 2.7h3l-2 2.7") }
+    val touch by lazy { line("touch", "M9 12V5a1.8 1.8 0 0 1 3.6 0v5.5l5 1.2a2 2 0 0 1 1.5 2.3l-.8 4.3a3 3 0 0 1-3 2.7h-3a4 4 0 0 1-3.2-1.6L5.6 15a1.7 1.7 0 0 1 2.6-2.1z", 1.8f) }
     val bell by lazy { line("bell", "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0") }
 }
 
