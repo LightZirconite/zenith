@@ -130,7 +130,16 @@ class MainActivity : ComponentActivity() {
             val carStart = settings.autoStart && CarLink.supported && settings.cars.isNotEmpty()
             // Every permission is required (the music's notification access aside): the welcome screen
             // comes back whenever one is missing, a new one or one taken back (never during a drive).
-            val showWelcome = !running && (!onboarded || permissions.missing(settings.motionWanted, settings.autoStart, carStart, spotify.connected) > 0)
+            // Seen already, it comes back only once a second reading, a moment after the app opens, still
+            // finds one missing: a phone just waking up may answer wrongly, and the page would flash by.
+            var sure by remember { mutableStateOf(!onboarded) }
+            LaunchedEffect(Unit) {
+                if (sure) return@LaunchedEffect
+                delay(500)
+                permissionResults++
+                sure = true
+            }
+            val showWelcome = !running && sure && (!onboarded || permissions.missing(settings.motionWanted, settings.autoStart, carStart, spotify.connected) > 0)
             // "Car connected · tap to start" notification.
             LaunchedEffect(startNow, permissions.location) {
                 if (startNow && permissions.location) {

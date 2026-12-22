@@ -54,7 +54,8 @@ struct RootView: View {
             && !autoInviteOpen && !updateOpen
     }
 
-    private var showWelcome: Bool { !model.running && (!onboarded || !permissions.allGranted) }
+    /** Seen already, it comes back only once iOS has answered every reading: some answers come late, and the page would flash by. */
+    private var showWelcome: Bool { !model.running && (!onboarded || (permissions.known && !permissions.allGranted)) }
 
     var body: some View {
         GeometryReader { geo in
