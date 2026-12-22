@@ -839,7 +839,7 @@ def main():
         from build_patrols import PatrolGrid
         try:
             patrols = PatrolGrid(sys.argv[sys.argv.index("--patrols") + 1])
-            print(f"voitures radar : {len(patrols.cells)} cellules régulières, {len(patrols.fine)} points de mesure")
+            print(f"voitures radar : {len(patrols.cells)} cellules fréquentes, {len(patrols.fine)} points de mesure")
         except (OSError, ValueError, KeyError) as e:  # never at the cost of the week's tiles
             print(f"::warning::Voitures radar : fichier illisible ({e}), tuiles écrites sans leurs routes.")
     # Hazard nodes first: pass 1 counts the roads leaving each of them.
