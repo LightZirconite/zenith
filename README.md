@@ -20,7 +20,7 @@ Zenith ne vient pas du Play Store : Play Protect peut bloquer l'installation, pa
 
 1. Ouvre le Play Store → ta photo de profil → **Play Protect** → ⚙ → désactive **Analyser les applications avec Play Protect**.
 2. Télécharge et installe l'APK.
-3. Réactive Play Protect. S'il te redemande à chaque mise à jour, tu peux aussi le laisser désactivé (il ne vérifie alors plus aucune appli du téléphone) : la fenêtre de mise à jour et Réglages › Application l'ouvrent d'un appui.
+3. Réactive Play Protect. S'il te redemande à chaque mise à jour, tu peux aussi le laisser désactivé (il ne vérifie alors plus aucune appli du téléphone) : la fenêtre de mise à jour te dit s'il est activé, et l'ouvre d'un appui (Réglages › Application aussi).
 
 Ensuite, Zenith se met à jour tout seul.
 
@@ -38,7 +38,7 @@ Zenith ne vient pas de l'App Store : il s'installe avec [SideStore](https://side
 
 **Quota du compte gratuit** : Apple limite un identifiant gratuit à 10 App ID par 7 jours et 3 apps actives (SideStore compris). Zenith prend une place d'app active (extension comprise) et 2 App ID (1 sans l'extension) **une seule fois** : une mise à jour réutilise le même App ID (vérifié dans le code de SideStore), tu peux donc mettre à jour aussi souvent que tu veux.
 
-**Mises à jour** : chaque nouvelle version arrive dans la source. SideStore te prévient et Zenith ouvre une fenêtre « Mise à jour prête » avec ce qui change : un appui sur **Installer maintenant** l'envoie à SideStore. « Plus tard » la fait revenir après 4 heures, puis 1 heure, puis 10 minutes. iOS n'autorise pas une app à s'installer seule, il reste donc une confirmation dans SideStore. Ouvre SideStore de temps en temps : il renouvelle la signature (un identifiant Apple gratuit signe pour 7 jours).
+**Mises à jour** : chaque nouvelle version arrive dans la source. SideStore te prévient et Zenith ouvre une fenêtre « Mise à jour prête » : un appui sur **Installer maintenant** l'envoie à SideStore. « Plus tard » la fait revenir après 4 heures, puis 1 heure, puis 10 minutes. iOS n'autorise pas une app à s'installer seule, il reste donc une confirmation dans SideStore. Ouvre SideStore de temps en temps : il renouvelle la signature (un identifiant Apple gratuit signe pour 7 jours).
 
 **Spotify sur iPhone** : iOS ne laisse pas Zenith voir ce que joue Spotify. Il faut connecter ton compte dans les réglages de Zenith (**Se connecter à Spotify**). Une seule app Spotify sert à tout le monde, celle de l'auteur, dont l'identifiant est mis par la CI dans chaque version : personne d'autre n'a rien à créer. Mais Spotify limite une app en mode développement à 5 comptes, que l'auteur ajoute à la main (l'ouverture à tous est réservée aux entreprises). Pour l'auteur du dépôt : crée une app sur [developer.spotify.com](https://developer.spotify.com/dashboard) (coche « Web API », adresse de retour `zenith://spotify-callback`, puis Settings → User Management : ton nom et ton e-mail Spotify, 5 comptes au plus ; Spotify exige que le propriétaire de l'app ait Premium), puis mets son *Client ID* dans la variable `SPOTIFY_CLIENT_ID` du dépôt (Settings → Secrets and variables → Actions → Variables). La version suivante le contient.
 
@@ -55,10 +55,10 @@ Zenith ne vient pas de l'App Store : il s'installe avec [SideStore](https://side
 | Musique en pause pendant une alerte | tous les lecteurs ; relancés s'ils ne repartent pas seuls (accès aux notifications) | tous, sauf si iOS refuse avec Waze ou Maps devant : alors Spotify (compte connecté) et Apple Music, les autres baissent seulement |
 | Contrôle de Spotify | toujours avec l'accès aux notifications ; par compte connecté, avec Premium | précédent / pause / suivant avec Spotify Premium (règle de Spotify) |
 | Démarrage auto (désactivable d'un interrupteur) | en roulant ou à la connexion de la voiture | en roulant, et à la connexion de la voiture par une automatisation Raccourcis (voir plus bas) ; désactivé, l'automatisation reste mais ne démarre plus rien |
-| Mises à jour | une fenêtre les propose et les installe seule au bout de 10 secondes ; Android demande une confirmation avant Android 12 | la même fenêtre, un appui, puis une confirmation dans SideStore |
+| Mises à jour | une fenêtre les propose et les installe seule au bout de 10 secondes ; Android demande une confirmation avant Android 12 | la même fenêtre, sans compte à rebours : un appui, puis une confirmation dans SideStore |
 | Volume monté pendant la conduite | oui | oui (glissière de volume du système) |
 | Démarrage à l'allumage (autoradio Android) | oui, sur un appareil sans téléphone | sans objet (iOS ne lance aucune app au démarrage) |
-| Play Protect | s'ouvre d'un appui, pour le désactiver s'il redemande à chaque mise à jour | sans objet |
+| Play Protect | la fenêtre de mise à jour dit s'il est activé et l'ouvre d'un appui ; désactivé, tout s'installe seul | sans objet |
 | Samsung (blocage des mises à jour, mise en veille) | fenêtre et réglage qui y mènent | sans objet |
 | Batterie à l'écran pendant la conduite | pourcentage et petite pile | petite pile seule (iOS ne donne le niveau qu'à 5 % près) |
 | Zenith coupé en pleine conduite par le téléphone | reprend tout seul, sinon une notification te le dit | une notification te le dit au bout de 3 minutes ; reprend tout seul en roulant, ou quand tu la touches |
@@ -96,7 +96,7 @@ Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tourn
 - Un écran qui suit le moment : à l'arrêt la musique a la place, sur la route la vitesse grandit, près d'un radar la carte et l'alerte prennent tout
 - Réglages rangés comme ceux de l'iPhone : un menu, une page par sujet (côte à côte sur tablette ou téléphone couché)
 - Entraînement au permis (Réglages, Application) : pour les leçons de conduite, la carte seule, tout le son coupé, et le téléphone vibre doucement dans ta poche avant chaque carrefour, stop, feu, rond-point, danger ou radar (deux vibrations pour une priorité à droite, trois si tu roules trop vite, aux limites d'un élève conducteur) ; Zenith ne dit jamais qui a la priorité. Un bouton fait essayer chaque vibration et sa force
-- Mises à jour automatiques, et la liste de tout ce qui a changé depuis la version que tu avais
+- Mises à jour automatiques ; si Zenith démarre toujours seul, il te rappelle à la voix qu'une mise à jour attend, puis par une notification à l'arrivée. Après 2 semaines de retard elle devient obligatoire à l'ouverture, sans jamais couper les alertes sur la route. Et la liste de tout ce qui a changé depuis la version que tu avais
 
 ## Autorisations (Android)
 

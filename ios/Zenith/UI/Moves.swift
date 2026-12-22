@@ -304,8 +304,8 @@ extension View {
 // MARK: - Windows
 
 /**
- * A window over the dimmed home: at the bottom of a phone, in the middle of a tablet. It rises into
- * place by itself; whoever shows it fades the whole away ([Moves.fadeIn]).
+ * A window in the middle of the dimmed home. It grows as it rises a little into place by itself;
+ * whoever shows it fades the whole away ([Moves.fadeIn]).
  */
 struct GlassWindow<Content: View>: View {
     @ViewBuilder let content: () -> Content
@@ -313,8 +313,7 @@ struct GlassWindow<Content: View>: View {
 
     var body: some View {
         GeometryReader { geo in
-            let tablet = min(geo.size.width, geo.size.height) >= TABLET_MIN
-            ZStack(alignment: tablet ? .center : .bottom) {
+            ZStack {
                 Color.black.opacity(0.55).ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture {}
@@ -322,10 +321,9 @@ struct GlassWindow<Content: View>: View {
                     .padding(20)
                     .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
                     .frame(maxWidth: 520)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
+                    .padding(16)
                     .scaleEffect(shown || UIAccessibility.isReduceMotionEnabled ? 1 : Moves.appearScale)
-                    .offset(y: shown || UIAccessibility.isReduceMotionEnabled ? 0 : 60)
+                    .offset(y: shown || UIAccessibility.isReduceMotionEnabled ? 0 : 24)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }

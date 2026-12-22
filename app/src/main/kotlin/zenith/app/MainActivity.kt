@@ -55,6 +55,9 @@ class MainActivity : ComponentActivity() {
 
     /** "Car connected · tap to start" notification was tapped. */
     private val startRequested = MutableStateFlow(false)
+
+    /** The notification that asks for the update was touched ([UpdateNotice]). */
+    private val updateRequested = MutableStateFlow(false)
     private val inPip = MutableStateFlow(false)
 
     /** Driving: leaving Zenith (for Waze, Maps…) shrinks it into a picture-in-picture window. */
@@ -241,6 +244,13 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(offer, running, waiting, permissions.installs) {
                 if (offer?.asked == true && !running && !waiting && permissions.installs) Updater.install(context)
             }
+            // Asked for by the notification left at the arrival; on the road again, at the next stop.
+            val updateNow by updateRequested.collectAsStateWithLifecycle()
+            LaunchedEffect(updateNow, running, waiting) {
+                if (!updateNow || running || waiting) return@LaunchedEffect
+                updateRequested.value = false
+                scope.launch { Updater.installWaiting(context) }
+            }
             // Android's own "update?" screen, opened only while Zenith is in front (it would be
             // blocked otherwise), and never over a drive.
             LaunchedEffect(update, resumeCount, running) {
@@ -294,6 +304,22 @@ class MainActivity : ComponentActivity() {
             }
             // No Play Store (some head units): no Play Protect either.
             val playStore = remember(resumeCount) { runCatching { packageManager.getPackageInfo(PLAY_STORE, 0) }.isSuccess }
+            // Asked again at each return: the driver may just have turned it off.
+            val protects by PlayProtect.on.collectAsStateWithLifecycle()
+            val refusal = update as? UpdateState.Blocked
+            LaunchedEffect(playStore, resumeCount, offer != null, refusal != null, showSettings) {
+                if (playStore && (offer != null || refusal != null || showSettings)) PlayProtect.refresh(context)
+            }
+            // It had refused the update and has just been turned off: the update goes in by itself.
+            var refusedWhileOn by remember { mutableStateOf(false) }
+            LaunchedEffect(refusal, protects) {
+                if (refusal?.playProtect != true || protects == true) {
+                    refusedWhileOn = refusal?.playProtect == true
+                } else if (protects == false && refusedWhileOn) {
+                    refusedWhileOn = false
+                    Updater.retry()
+                }
+            }
             val silenceAccess = remember(resumeCount) { PracticeSilence.policyAccess(context) }
             if (pip || smallSoon) {
                 ZenithTheme(settings.appearance) {
@@ -347,6 +373,7 @@ class MainActivity : ComponentActivity() {
                     onCheckUpdate = { scope.launch { Updater.checkAndDownload(context, force = true) } },
                     onWhatsNew = { scope.launch { WhatsNew.open(context) } },
                     onSamsungSleep = if (Permissions.samsung) ::openSamsungSleep else null,
+                    playProtect = protects,
                     onPlayProtect = if (playStore) ::openPlayProtect else null,
                     onStartPractice = {
                         scope.launch {
@@ -468,8 +495,10 @@ class MainActivity : ComponentActivity() {
                     offer = offer,
                     installed = BuildConfig.VERSION_NAME,
                     putOffs = remember(offer) { Updater.putOffs(context) },
+                    late = remember(offer, resumeCount) { Updater.late(context) },
                     reopens = remember(resumeCount) { Updater.reopens(context) },
-                    onPlayProtect = if (playStore) ::openPlayProtect else null,
+                    playProtect = playStore && protects == true,
+                    onPlayProtect = ::openPlayProtect,
                     onInstall = { Updater.install(context) },
                     onLater = { Updater.putOff(context) },
                 )
@@ -511,6 +540,7 @@ class MainActivity : ComponentActivity() {
         intent?.data?.takeIf(SpotifyAuth::isCallback)?.let { SpotifyAuth.finish(this, it) }
         if (intent?.action == ACTION_START_DRIVE) startRequested.value = true
         if (intent?.action == ACTION_OPEN_SMALL_WINDOW) openingSmall.value = true
+        if (intent?.action == ACTION_UPDATE) updateRequested.value = true
     }
 
     override fun onStart() {
@@ -528,6 +558,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         inFront = true
         resumes.value++
+        UpdateNotice.cancel(this)
         // The sky over the home screen, from where the phone last was.
         SkyWatch.refreshAtHome(this)
         // Opened by an automatic start: straight into the small window, over what was in front.
@@ -681,6 +712,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_START_DRIVE = "zenith.app.START_DRIVE"
+        const val ACTION_UPDATE = "zenith.app.UPDATE"
         private const val ACTION_OPEN_SMALL_WINDOW = "zenith.app.OPEN_SMALL_WINDOW"
 
         /** An activity of Zenith is on screen (full or in its small window). */

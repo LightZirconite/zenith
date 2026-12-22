@@ -45,7 +45,7 @@ scripts/   release_assets.sh (liste des fichiers d'une release), release_upload.
 - `:core-ios` n'est inclus dans Gradle que sur macOS ou avec `-Pzenith.ios=true` (`settings.gradle.kts`).
 - Toute logique testable va dans `core` avec des tests ; `app` et `ios` restent des couches minces.
 - Android : `namespace` et `applicationId` `zenith.app`, `minSdk` 26, `targetSdk` 36, `compileSdk` 37. iOS : identifiant `io.github.lightzirconite.zenith` (extension `.LiveActivity`), iOS 26 minimum, Swift 5.
-- Google Play Services seulement pour la détection de conduite (`play-services-location`), facultative.
+- Google Play Services seulement pour la détection de conduite (`play-services-location`) et pour savoir si Play Protect est activé (`play-services-safetynet`, mêmes bibliothèques de base), facultatif.
 
 ## Les six workflows
 

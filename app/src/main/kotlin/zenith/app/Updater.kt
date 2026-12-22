@@ -12,6 +12,7 @@ import androidx.core.content.pm.PackageInfoCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.Json
@@ -35,13 +36,13 @@ sealed interface UpdateState {
     data class Downloading(val version: String, val progress: Float) : UpdateState
 
     /**
-     * Downloaded. The window on home offers it with its [notes] (UpdateWindow); [asked]: the driver
+     * Downloaded. The window on home offers it with its [summary] (UpdateWindow); [asked]: the driver
      * asked for it already (a button), it installs without the window.
      */
     data class Ready(
         val version: String,
         val file: File,
-        val notes: List<ReleaseNotes.Section> = emptyList(),
+        val summary: String = "",
         val asked: Boolean = false,
     ) : UpdateState
 
@@ -91,6 +92,10 @@ object Updater {
     private const val KEY_PUT_OFF_BUILD = "update_put_off_build"
     private const val KEY_PUT_OFF_AT = "update_put_off_at"
 
+    /** Since when a newer version has been waiting, and for which installed build. */
+    private const val KEY_BEHIND_SINCE = "update_behind_since"
+    private const val KEY_BEHIND_FROM = "update_behind_from"
+
     /** When an install was started with Zenith in front: the new version opens again by itself. */
     private const val KEY_REOPEN = "update_reopen"
 
@@ -106,15 +111,15 @@ object Updater {
     @Volatile
     private var refused: Refusal? = null
 
-    /** What the update found last brings, for its build: asked once, the checks come back every two minutes. */
+    /** What the update found last brings, in a sentence, for its build: asked once, the checks come back every two minutes. */
     @Volatile
-    private var found: Pair<Long, List<ReleaseNotes.Section>>? = null
+    private var found: Pair<Long, String>? = null
 
     /** All that changed since the [installed] build, the ones skipped included; offline meanwhile, only [latest], the last one's text. */
-    private fun notes(installed: Long, build: Long, latest: String): List<ReleaseNotes.Section> {
+    private fun summary(installed: Long, build: Long, latest: String): String {
         found?.takeIf { it.first == build }?.let { return it.second }
         val whole = (if (build > installed + 1) WhatsNew.textSince(installed, build) else null)?.takeIf { it.isNotBlank() }
-        return ReleaseNotes.parse(whole ?: latest, UpdateReminder.NOTES).also { found = build to it }
+        return ReleaseNotes.summary(whole ?: latest).also { found = build to it }
     }
 
     private fun dir(context: Context) = File(context.cacheDir, "update")
@@ -125,9 +130,36 @@ object Updater {
     fun putOffs(context: Context): Int =
         prefs(context).run { if (getInt(KEY_PUT_OFFS_FROM, -1) == BuildConfig.VERSION_CODE) getInt(KEY_PUT_OFFS, 0) else 0 }
 
+    /** Since when a newer version than this one has been known; 0: none is. */
+    private fun behindSinceMs(context: Context): Long =
+        prefs(context).run { if (getInt(KEY_BEHIND_FROM, -1) == BuildConfig.VERSION_CODE) getLong(KEY_BEHIND_SINCE, 0) else 0 }
+
+    private fun noteBehind(context: Context) {
+        if (behindSinceMs(context) == 0L) prefs(context).edit {
+            putInt(KEY_BEHIND_FROM, BuildConfig.VERSION_CODE)
+            putLong(KEY_BEHIND_SINCE, System.currentTimeMillis())
+        }
+    }
+
+    /** Behind for too long: at home, the update is no longer a choice ([UpdateReminder.late]). */
+    fun late(context: Context): Boolean = UpdateReminder.late(behindSinceMs(context), System.currentTimeMillis())
+
+    /**
+     * For a drive that started by itself, Zenith never opened: is a newer version waiting? Known, or
+     * asked of GitHub (a few kilobytes); nothing is downloaded on the road.
+     */
+    suspend fun waiting(context: Context): Boolean = withContext(Dispatchers.IO) {
+        if (behindSinceMs(context) == 0L) runCatching {
+            val release = Json.parseToJsonElement(get(LATEST)).jsonObject
+            val build = release.getValue("tag_name").jsonPrimitive.content.substringAfterLast('.').toLongOrNull() ?: 0
+            if (build > BuildConfig.VERSION_CODE) noteBehind(context)
+        }.onFailure { Log.w("Zenith", "update check on the road", it) }
+        behindSinceMs(context) > 0
+    }
+
     /** The last refusal; after a restart of Zenith, the driver's last "Plus tard" (a failed install is simply tried again). */
     private fun lastRefusal(context: Context): Refusal? = refused ?: putOffs(context).takeIf { it > 0 }?.let { count ->
-        prefs(context).run { Refusal(getLong(KEY_PUT_OFF_BUILD, 0), getLong(KEY_PUT_OFF_AT, 0), UpdateReminder.holdMs(count)) }
+        prefs(context).run { Refusal(getLong(KEY_PUT_OFF_BUILD, 0), getLong(KEY_PUT_OFF_AT, 0), UpdateReminder.holdMs(count, late(context))) }
     }
 
     /** Checks GitHub at most once a minute: at each return to the app, and every 2 minutes while it is open. */
@@ -159,14 +191,15 @@ object Updater {
             val tag = release.getValue("tag_name").jsonPrimitive.content // v0.1.N
             val build = tag.substringAfterLast('.').toLongOrNull() ?: return@runCatching
             val installed = PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0))
+            if (build > installed) noteBehind(context)
             val version = tag.removePrefix("v")
             val file = File(dir(context).apply { mkdirs() }, "zenith-$build.apk")
             // The APKs of other builds go; this one, whole, is not downloaded twice.
             cleanup(context, keep = file.takeIf { build > installed })
             val apk = release.getValue("assets").jsonArray.map { it.jsonObject }.firstOrNull { it["name"]?.jsonPrimitive?.content == "zenith.apk" }
             val kept = file.length() > 0 && file.length() == apk?.get("size")?.jsonPrimitive?.longOrNull
-            val notes = if (build > installed) notes(installed, build, release["body"]?.jsonPrimitive?.contentOrNull.orEmpty()) else emptyList()
-            val ready = UpdateState.Ready(version, file, notes, asked = force)
+            val summary = if (build > installed) summary(installed, build, release["body"]?.jsonPrimitive?.contentOrNull.orEmpty()) else ""
+            val ready = UpdateState.Ready(version, file, summary, asked = force)
             val last = lastRefusal(context)
             val step = UpdateStep.of(
                 build, installed, last?.build, System.currentTimeMillis() - (last?.atMs ?: 0), kept, force, last?.holdMs ?: 0,
@@ -193,6 +226,17 @@ object Updater {
         }
         // A release without an APK yet (still being published): nothing to say, the next check sees it.
         _state.compareAndSet(UpdateState.Checking, UpdateState.Idle)
+    }
+
+    /** The notification's tap ([UpdateNotice]): installs what waits, once a check already under way is over. */
+    suspend fun installWaiting(context: Context) {
+        suspend fun settled() = state.first { it !is UpdateState.Checking && it !is UpdateState.Downloading }
+        val now = settled()
+        if (now !is UpdateState.Ready && now !is UpdateState.PutOff) {
+            checkAndDownload(context, force = true)
+            settled()
+        }
+        installNow(context)
     }
 
     /** The banner's tap: installs what waits on the phone at once, or looks for it again. */
@@ -319,7 +363,7 @@ object Updater {
             putLong(KEY_PUT_OFF_BUILD, build)
             putLong(KEY_PUT_OFF_AT, now)
         }
-        refused = Refusal(build, now, UpdateReminder.holdMs(count))
+        refused = Refusal(build, now, UpdateReminder.holdMs(count, late(context)))
         _state.value = UpdateState.PutOff(version, File(dir(context), "zenith-$build.apk").takeIf { it.exists() })
     }
 

@@ -824,7 +824,7 @@ struct SettingsView: View {
     private var applicationFooter: String {
         var parts = ["Zenith cherche une nouvelle version à chaque ouverture, puis toutes les 2 minutes ; SideStore l'installe."]
         if case .available(_, let notes) = updater.state {
-            let what = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            let what = Bridge.shared.updateSummary(text: notes)
             if !what.isEmpty { parts.append(what) }
         }
         return parts.joined(separator: "\n\n")

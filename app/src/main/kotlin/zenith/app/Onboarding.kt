@@ -28,12 +28,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -70,10 +69,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
@@ -560,15 +563,14 @@ private fun NoteSections(sections: List<ReleaseNotes.Section>) {
     }
 }
 
-/** A full-width button of a window: filled with [fill], or glass when null; [progress] (0 to 1) lights it up from the left. */
+/** A full-width button of a window: filled with [fill], or glass when null. */
 @Composable
-private fun InviteButton(label: String, fill: Color?, textColor: Color, sound: UiSound.Kind, progress: () -> Float = { 0f }, onClick: () -> Unit) {
+private fun InviteButton(label: String, fill: Color?, textColor: Color, sound: UiSound.Kind, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Box(
-        Modifier.fillMaxWidth().padding(top = 10.dp)
+        modifier.fillMaxWidth().padding(top = 10.dp)
             .tap(shape = shape, sound = sound, lift = 1.04f, glow = if (fill == null) zen.press else if (fill == zen.prominent && !zen.dark) PressLight else PressShade, onClick = onClick)
             .glass(shape, fill)
-            .drawBehind { drawRect(Color.White.copy(alpha = 0.35f), size = Size(size.width * progress().coerceIn(0f, 1f), size.height)) }
             .padding(vertical = 15.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -576,32 +578,35 @@ private fun InviteButton(label: String, fill: Color?, textColor: Color, sound: U
     }
 }
 
+/** How far below its place a window starts. */
+private val WINDOW_RISE = 24.dp
+
 /**
- * A glass window over home: the screen behind dims, the window grows as it rises a little
- * into place, with the band of light of [sheen]; it leaves the same way, quicker. At the
- * bottom on a phone, under the thumb; in the middle of a tablet. The phone's back gesture is
- * [onBack]. Not [scroll]: the content scrolls by itself (its buttons stay in sight).
+ * A glass window in the middle of home: the screen behind dims, the window grows as it rises a
+ * little into place, nearly opaque (it covers the logo), with the band of light of [sheen]; it leaves the same way, quicker. The
+ * phone's back gesture is [onBack] (null: it leaves Zenith). Not [scroll]: the content scrolls by itself (its buttons stay in sight).
  */
 @Composable
-private fun GlassWindow(visible: Boolean, onBack: () -> Unit, scroll: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+private fun GlassWindow(visible: Boolean, onBack: (() -> Unit)?, scroll: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     val view = LocalView.current
     LaunchedEffect(visible) { if (visible) UiSound.play(UiSound.Kind.OPEN, view) }
-    BackHandler(enabled = visible) {
+    BackHandler(enabled = visible && onBack != null) {
         UiSound.play(UiSound.Kind.CLOSE, view)
-        onBack()
+        onBack?.invoke()
     }
     AnimatedVisibility(visible, enter = fadeIn(tween(Moves.FADE_IN_MS)), exit = fadeOut(tween(Moves.FADE_IN_MS))) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) { detectTapGestures { } })
     }
-    BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp)) {
+    Box(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp)) {
+        val rise = with(LocalDensity.current) { WINDOW_RISE.roundToPx() }
         AnimatedVisibility(
             visible,
-            Modifier.align(if (minOf(maxWidth, maxHeight) >= TABLET_MIN) Alignment.Center else Alignment.BottomCenter),
-            enter = arriving() + slideInVertically(Moves.ARRIVE.spec()) { it / 6 },
-            exit = leaving() + slideOutVertically(Moves.GLIDE.spec()) { it / 10 },
+            Modifier.align(Alignment.Center),
+            enter = arriving() + slideInVertically(Moves.ARRIVE.spec()) { rise },
+            exit = leaving(),
         ) {
             Column(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), zen.group).sheen()
+                Modifier.widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), zen.group.copy(alpha = 0.97f)).sheen()
                     .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(20.dp),
                 content = content,
             )
@@ -610,11 +615,14 @@ private fun GlassWindow(visible: Boolean, onBack: () -> Unit, scroll: Boolean = 
 }
 
 /**
- * A new version is on the phone: what it brings, and one tap to install it. Without an answer it
- * installs by itself after [UpdateReminder.COUNTDOWN_S] (only while Zenith is in front); "Plus tard"
- * says when the window comes back, and steps back to a plain line of text once the update has been
- * put off twice ([UpdateReminder.firm]). Never a wall: the way out, and so "Démarrer", stays one tap
- * away. The notes scroll; the buttons stay in sight on the smallest screen.
+ * A new version is on the phone: a popup in the middle of home, that sums it up in a sentence (the
+ * detail comes once it is in, [WhatsNewWindow]). Without an answer it installs by itself after
+ * [UpdateReminder.COUNTDOWN_S], counted down in large (only while Zenith is in front). [playProtect]
+ * on, Google may ask its own question on the way: said first, with the way to turn it off, and
+ * nothing starts without a tap; turned off, the countdown starts. "Plus tard" says when the window
+ * comes back, steps back to a plain line of text once the update has been put off twice
+ * ([UpdateReminder.firm]), and is gone when [late]. Never a dead end: an update that cannot go in
+ * (refused by the phone, cancelled on Android's screen) gives home back.
  */
 @Composable
 fun UpdateWindow(
@@ -622,18 +630,20 @@ fun UpdateWindow(
     offer: UpdateState.Ready?,
     installed: String,
     putOffs: Int,
+    /** Behind for two weeks ([UpdateReminder.late]): no "Plus tard" any more. */
+    late: Boolean,
     /** Android lets Zenith open again by itself afterwards. */
     reopens: Boolean,
-    /** Opens Play Protect's screen; null without the Play Store. */
-    onPlayProtect: (() -> Unit)?,
+    playProtect: Boolean,
+    onPlayProtect: () -> Unit,
     onInstall: () -> Unit,
     onLater: () -> Unit,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val install by rememberUpdatedState(onInstall)
     var left by remember { mutableIntStateOf(UpdateReminder.COUNTDOWN_S) }
-    LaunchedEffect(visible) {
-        if (!visible) return@LaunchedEffect
+    LaunchedEffect(visible, playProtect) {
+        if (!visible || playProtect) return@LaunchedEffect
         // From the start again at each return to Zenith: nothing installs while the driver is elsewhere.
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             left = UpdateReminder.COUNTDOWN_S
@@ -647,67 +657,110 @@ fun UpdateWindow(
     // Kept while the window leaves, so it does not empty before it is gone.
     var shown by remember { mutableStateOf(offer) }
     var asked by remember { mutableIntStateOf(putOffs) }
+    var must by remember { mutableStateOf(late) }
     if (visible && offer != null) {
         shown = offer
         asked = putOffs
+        must = late
     }
-    val progress by animateFloatAsState(
-        if (visible) 1f - (left - 1) / UpdateReminder.COUNTDOWN_S.toFloat() else 0f,
+    val ring by animateFloatAsState(
+        if (visible || left < UpdateReminder.COUNTDOWN_S) (left - 1) / UpdateReminder.COUNTDOWN_S.toFloat() else 1f,
         tween(1_000, easing = LinearEasing),
         label = "updateCountdown",
     )
-    GlassWindow(visible, onBack = onLater, scroll = false) {
+    // A phone lying down: smaller at the top, the buttons side by side.
+    val low = LocalConfiguration.current.screenHeightDp.dp < COLUMNS_LOW_HEIGHT
+    GlassWindow(visible, onBack = onLater.takeIf { !must }, scroll = false) {
         val update = shown ?: return@GlassWindow
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            GlyphTile(Glyphs.update, Color(0xFF30D158), size = 34.dp)
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text("Mise à jour prête", color = zen.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("Version ${update.version} · tu as la $installed", color = zen.dim, fontSize = 13.sp)
+        Column(
+            Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            AnimatedContent(playProtect, transitionSpec = { arriving() togetherWith leaving() }, contentAlignment = Alignment.Center, label = "updateTop") { guarded ->
+                val size = if (low) 60.dp else 104.dp
+                Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+                    if (guarded) GlyphTile(Glyphs.update, Color(0xFF30D158), size * 0.75f) else Countdown(left, { ring }, size)
+                }
             }
-        }
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            UpdateReminder.nudge(asked)?.let {
-                Spacer(Modifier.height(12.dp))
-                Text(it, color = Color(0xFFFF9F0A), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(if (low) 8.dp else 14.dp))
+            Text(UpdateReminder.title(must), color = zen.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("Version ${update.version} · tu as la $installed", color = zen.dim, fontSize = 13.sp)
+            if (update.summary.isNotEmpty()) {
+                Spacer(Modifier.height(if (low) 8.dp else 14.dp))
+                Text(update.summary, color = zen.text, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                if (!low || !playProtect) Text("Le détail s'affichera une fois la mise à jour faite.", color = zen.dim, fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
             }
-            NoteSections(update.notes)
-            onPlayProtect?.let { open ->
+            UpdateReminder.nudge(asked, must)?.let {
+                Spacer(Modifier.height(10.dp))
+                Text(it, color = Color(0xFFFF9F0A), fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            }
+            Spacer(Modifier.height(if (low) 8.dp else 14.dp))
+            AnimatedContent(playProtect, transitionSpec = { arriving() togetherWith leaving() }, contentAlignment = Alignment.TopCenter, label = "updateHow") { guarded ->
                 Text(
-                    "Play Protect te redemande à chaque mise à jour ? Touche ici pour l'ouvrir, puis désactive « Analyser les " +
-                        "applications avec Play Protect ». Il ne vérifiera alors plus aucune appli du téléphone.",
-                    color = zen.accent,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    modifier = Modifier.padding(top = 10.dp)
-                        .tap(shape = RoundedCornerShape(10.dp), sound = UiSound.Kind.OPEN, lift = 1.02f, onClick = open)
-                        .padding(vertical = 6.dp),
+                    if (guarded) {
+                        "Play Protect, de Google, est activé : il peut bloquer l'installation. Coupé (roue dentée), Zenith se met à " +
+                            "jour tout seul, mais Google ne vérifie plus tes autres applis."
+                    } else {
+                        "Sans réponse, elle s'installe toute seule. " +
+                            (if (Build.VERSION.SDK_INT < 31) "Android te demandera de confirmer. " else "") +
+                            (if (reopens) "Zenith se rouvre ensuite." else "Rouvre ensuite Zenith.")
+                    },
+                    color = zen.dim,
+                    fontSize = 14.sp,
+                    lineHeight = 19.sp,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
-        Spacer(Modifier.height(14.dp))
-        Text(
-            "Sans réponse, elle s'installe dans $left s. " +
-                (if (Build.VERSION.SDK_INT < 31) "Android te demandera de confirmer. " else "") +
-                (if (reopens) "Zenith se ferme un instant, puis se rouvre tout seul." else "Zenith se ferme un instant : rouvre-le ensuite."),
-            color = zen.dim,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
-        )
-        InviteButton("Installer maintenant", Color(0xFF30D158), Color.Black, UiSound.Kind.SUCCESS, progress = { progress }, onClick = onInstall)
-        if (UpdateReminder.firm(asked)) {
+        Spacer(Modifier.height(8.dp))
+        val now: @Composable (Modifier) -> Unit = {
+            InviteButton("Installer maintenant", Color(0xFF30D158), Color.Black, UiSound.Kind.SUCCESS, it, onClick = onInstall)
+        }
+        val protect: @Composable (Modifier) -> Unit = {
+            InviteButton("Ouvrir Play Protect", null, zen.text, UiSound.Kind.OPEN, it, onClick = onPlayProtect)
+        }
+        if (low && playProtect) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                now(Modifier.weight(1f))
+                protect(Modifier.weight(1f))
+            }
+        } else {
+            now(Modifier)
+            Appear(playProtect, room = true) { protect(Modifier) }
+        }
+        if (must) return@GlassWindow
+        if (low || UpdateReminder.firm(asked)) {
             Text(
                 UpdateReminder.laterLabel(asked),
                 color = zen.dim,
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp)
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = if (low) 2.dp else 8.dp)
                     .tap(shape = RoundedCornerShape(12.dp), sound = UiSound.Kind.CLOSE, lift = 1.03f, onClick = onLater)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
             )
         } else {
             InviteButton(UpdateReminder.laterLabel(asked), null, zen.text.copy(alpha = 0.85f), UiSound.Kind.CLOSE, onClick = onLater)
         }
+    }
+}
+
+/** The [seconds] left, in large, in a ring that empties ([left]: 1 full, 0 empty). */
+@Composable
+private fun Countdown(seconds: Int, left: () -> Float, size: Dp) {
+    val track = zen.text.copy(alpha = 0.12f)
+    Box(
+        Modifier.size(size).drawBehind {
+            val stroke = Stroke(6.dp.toPx(), cap = StrokeCap.Round)
+            val corner = Offset(stroke.width / 2, stroke.width / 2)
+            val round = Size(this.size.width - stroke.width, this.size.height - stroke.width)
+            drawArc(track, 0f, 360f, false, corner, round, style = stroke)
+            val share = left().coerceIn(0f, 1f)
+            if (share > 0f) drawArc(Color(0xFF30D158), -90f, 360f * share, false, corner, round, style = stroke)
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("$seconds", color = zen.text, fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.Bold, fontFamily = Digits)
     }
 }
 

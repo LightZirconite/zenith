@@ -7,6 +7,8 @@ Fiche pour les agents : ce qui reste ouvert. Les règles valables pour toute tâ
 - **Clips musicaux sur YouTube.** Piste simple : reconnaître un clip (« Artiste - Titre », chaîne VEVO / Topic / Officiel) et lui chercher le Canvas du titre, comme pour Deezer. Piste écartée : jouer le clip lui-même en fond (contraire aux conditions de YouTube, fragile, double les données).
 - **Idées d'immersion** : autres adaptations de l'écran à la situation (lieu, heure).
 - **Profil moto.**
+- **Vérification des développeurs Android** (developer.android.com/developer-verification) : Google l'étend en 2027 à toutes les applis installées sur un Android certifié, hors Play Store compris. Sans rien faire, une installation demandera au conducteur un « parcours avancé » une fois. Choix : compte gratuit « distribution limitée » (50 appareils au plus, sans pièce d'identité), compte complet (25 $ une fois et une pièce d'identité, contraire à « rien de payant »), ou laisser les conducteurs passer par le parcours avancé. À revoir quand Google donne la date pour la France.
+- **Recours auprès de Google contre l'avertissement de Play Protect** (formulaire gratuit, developers.google.com/android/play-protect/warning-dev-guidance) : seul l'auteur peut l'envoyer ; accepté, l'avertissement disparaîtrait pour tout le monde.
 - **Boîtier ESP32** : dans ce dépôt, sur une branche `esp32` que l'auteur créera (voir `contribuer.md`).
 
 ## Données, à reprendre quand la base grossit
@@ -23,6 +25,7 @@ Rien ne tourne sur un téléphone dans une session : chaque fiche finit par sa l
 
 - Décollage : saut au verrouillage, boum calé sur l'éclair (haut-parleur et Bluetooth), Terre calée sur la position sans tour en trop, fluidité du globe, retour dans les étoiles.
 - Fluidité de Démarrer, d'Arrêter et de l'ouverture des réglages (Android, autoradio, iPhone) ; chiffres et logos de Waze et Maps d'Android à côté de l'iPhone.
+- Mise à jour : fenêtre au milieu et ses secondes, détection de Play Protect (activé, puis coupé : l'installation part-elle seule ?), rappel à la voix sur une conduite partie seule, notification à l'arrivée (Android ; iPhone : ouvre-t-elle SideStore ?), fenêtre obligatoire après 2 semaines.
 - Voix sur Android : laquelle des voix françaises est la plus agréable (« Choisir la voix »), et si le passage d'une voix à l'autre s'entend bien.
 - Sons sur tous les boutons et leur niveau au volume des médias ; pression liquide ; interrupteur ; transitions de pile.
 - Musique seulement baissée pendant le vol, pause pendant les alertes et reprise, Canvas selon la vitesse, Canvas sur Deezer / YouTube Music / Apple Music, glissement et boutons ±10 s.
