@@ -9,32 +9,18 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
 import android.util.Rational
-import android.provider.Settings
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
@@ -48,15 +34,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.IntOffset
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -114,10 +99,6 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val pairLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { }
             val view = LocalView.current
-            BackHandler(enabled = showSettings) {
-                UiSound.play(UiSound.Kind.CLOSE, view)
-                showSettings = false
-            }
             val navApps = remember(resumeCount) { NavApp.installed(context) }
             var permissionResults by remember { mutableIntStateOf(0) }
             val permissions = remember(resumeCount, permissionResults) { Permissions.read(context) }
@@ -314,7 +295,15 @@ class MainActivity : ComponentActivity() {
                     PipScreen(snapshot, radars, zones, media = media, canvas = settings.spotifyCanvas, canvasFirst = settings.canvasFirst)
                 }
             } else ZenithTheme(settings.appearance) { Box(Modifier.fillMaxSize()) {
-                AnimatedContent(screen, transitionSpec = { screenTransition(initialState, targetState) }, label = "screen") { shown ->
+                PushedScreens(
+                    screen,
+                    depth = { it.depth },
+                    backTo = Screen.DRIVE.takeIf { screen == Screen.SETTINGS },
+                    onBack = {
+                        UiSound.play(UiSound.Kind.CLOSE, view)
+                        showSettings = false
+                    },
+                ) { shown ->
                 when (shown) {
                 Screen.SETTINGS -> SettingsScreen(
                     settings = settings,
@@ -685,29 +674,6 @@ class MainActivity : ComponentActivity() {
             }
     }
 
-    /**
-     * Between full screens, the iOS way: the settings are pushed in from the right over home, which
-     * slides a third of the way left, sinks a little and dims; back, the reverse, on the same spring.
-     * The welcome page lifts toward the viewer as home comes up.
-     */
-    private fun screenTransition(from: Screen, to: Screen): ContentTransform = when {
-        to == Screen.SETTINGS -> ContentTransform(
-            slideInHorizontally(PushSpring) { it },
-            slideOutHorizontally(PushSpring) { -it / 3 } + scaleOut(PushSpringFloat, targetScale = 0.94f) +
-                fadeOut(tween(380), targetAlpha = 0.25f),
-        )
-        from == Screen.SETTINGS -> ContentTransform(
-            slideInHorizontally(PushSpring) { -it / 3 } + scaleIn(PushSpringFloat, initialScale = 0.94f) + fadeIn(tween(380), initialAlpha = 0.25f),
-            slideOutHorizontally(PushSpring) { it },
-            // The page leaving stays on top while it slides away.
-            targetContentZIndex = -1f,
-        )
-        else -> ContentTransform(
-            scaleIn(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessVeryLow), initialScale = 0.85f) + fadeIn(tween(600, delayMillis = 150)),
-            scaleOut(tween(500), targetScale = 1.12f) + fadeOut(tween(400)),
-        )
-    }
-
     companion object {
         const val ACTION_START_DRIVE = "zenith.app.START_DRIVE"
         private const val ACTION_OPEN_SMALL_WINDOW = "zenith.app.OPEN_SMALL_WINDOW"
@@ -746,9 +712,5 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** iOS's push: a quick spring, no bounce. */
-private val PushSpring = spring(dampingRatio = 1f, stiffness = 420f, visibilityThreshold = IntOffset.VisibilityThreshold)
-private val PushSpringFloat = spring<Float>(dampingRatio = 1f, stiffness = 420f)
-
-/** The full screens, for the transitions between them (the small window has none). */
-private enum class Screen { DRIVE, SETTINGS, WELCOME, PRACTICE }
+/** The full screens, by [depth]: the settings are pushed over home, the others take each other's place. */
+private enum class Screen(val depth: Int) { DRIVE(0), SETTINGS(1), WELCOME(0), PRACTICE(0) }

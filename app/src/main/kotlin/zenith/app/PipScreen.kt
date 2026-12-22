@@ -1,18 +1,12 @@
 package zenith.app
 
-import zenith.core.Sky
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +15,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -51,7 +44,9 @@ import zenith.core.Cockpit
 import zenith.core.ControlZone
 import zenith.core.DriveSnapshot
 import zenith.core.Radar
+import zenith.core.Sky
 import java.io.File
+import zenith.core.Moves
 
 private val Red = Color(0xFFFF3B30)
 
@@ -77,7 +72,7 @@ fun PipScreen(
     val alert = s?.alerts?.firstOrNull()
     val focus by animateFloatAsState(
         Cockpit.music(s?.speedKmh, canvasFirst, Cockpit.alerting(s)),
-        spring(dampingRatio = 1f, stiffness = Spring.StiffnessVeryLow),
+        Moves.DRIFT.spec(),
         label = "pipMusic",
     )
     val limit = s?.limitKmh
@@ -86,7 +81,8 @@ fun PipScreen(
     val outage by DriveState.gpsOutage.collectAsState()
     val speed = if (outage != null) null else live ?: s?.speedKmh
     val danger = alert?.overLimit == true
-    val digitsColor by animateColorAsState(speedColor(speed, limit), label = "pipSpeed")
+    val digitsColor by animateColorAsState(speedColor(speed, limit), tween(Moves.FADE_IN_MS), label = "pipSpeed")
+    val pill by animateColorAsState(if (danger) Red else Color(0xE616161A), tween(Moves.FADE_IN_MS), label = "pipPill")
     val pulse = rememberInfiniteTransition(label = "pipPulse")
     val frame by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "pipFrame")
 
@@ -139,12 +135,13 @@ fun PipScreen(
         // Next radar: pill at the top, red while too fast for it. No position: why, in its place.
         val next = alert?.let { Triple(it.radar, it.limitKmh, it.distanceM) }
             ?: s?.upcoming?.let { Triple(it.radar, it.limitKmh, it.distanceM) }
+        // Kept while the pill leaves, so it does not empty before it is gone.
+        var nextShown by remember { mutableStateOf(next) }
+        if (next != null) nextShown = next
         var outageShown by remember { mutableStateOf(GpsOutage.LOST) }
         LaunchedEffect(outage) { outage?.let { outageShown = it } }
-        AnimatedVisibility(
+        Appear(
             visible = outage != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter).padding(top = (unit * 5).dp),
         ) {
             Text(
@@ -157,16 +154,14 @@ fun PipScreen(
                     .padding(horizontal = (unit * 5).dp, vertical = (unit * 3).dp),
             )
         }
-        AnimatedVisibility(
+        Appear(
             visible = next != null && outage == null,
-            enter = fadeIn(),
-            exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter).padding(top = (unit * 5).dp),
         ) {
-            next?.let { (radar, radarLimit, distance) ->
+            nextShown?.let { (radar, radarLimit, distance) ->
                 Row(
                     Modifier.clip(RoundedCornerShape(50))
-                        .background(if (danger) Red else Color(0xE616161A))
+                        .background(pill)
                         .padding(start = (unit * 2).dp, end = (unit * 4).dp, top = (unit * 2).dp, bottom = (unit * 2).dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

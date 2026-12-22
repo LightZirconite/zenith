@@ -10,7 +10,9 @@ package zenith.core
  *
  * The rest of the screen follows the moment too ([Scene]): stopped, the speed is small and the
  * player big; on the road the speed grows and the player thins; fast or near a radar, only the speed
- * and the alert count, the player is one line and the shortcuts fold into a small Stop.
+ * and the alert count, the player is one line and the shortcuts fold into a small Stop. Lying down
+ * it is the same story: the ring grows and comes toward the middle ([ringAcross]), the shortcuts of
+ * the dock fold away.
  */
 object Cockpit {
     /** The moment the drive screen is laid out for. */
@@ -20,12 +22,33 @@ object Cockpit {
         val player: Player,
         /** The whole bar (the apps round Stop), else a small Stop alone. */
         val fullActions: Boolean,
+        /** Lying down: the ring's width, as a share of the largest one the panel can hold. */
+        private val across: Float,
+        /** Lying down: the speed's room, as a share of the panel from its right edge; the ring sits in its middle. */
+        val roomAcross: Float,
     ) {
-        STOPPED(118, Player.BIG, true),
-        ROAD(164, Player.SLIM, true),
-        FAST(236, Player.MINI, false),
-        ALERT(208, Player.MINI, false),
+        STOPPED(118, Player.BIG, true, across = 0.55f, roomAcross = 0.46f),
+        ROAD(164, Player.SLIM, true, across = 0.76f, roomAcross = 0.56f),
+        FAST(236, Player.MINI, false, across = 1f, roomAcross = 0.68f),
+        ALERT(208, Player.MINI, false, across = 0.9f, roomAcross = 0.64f),
+        ;
+
+        /**
+         * Lying down: the speed ring's width in a panel this wide and this high. The road's name and
+         * the next limit keep their lines above and under it; on a very small screen it stays readable.
+         */
+        fun ringAcross(width: Float, height: Float): Float {
+            val largest = minOf(height - 70, width * FAST.roomAcross * 0.92f, 400f).coerceAtLeast(140f)
+            return (largest * across).coerceAtLeast(110f)
+        }
     }
+
+    /**
+     * Lying down: what the speed leaves free on the left of the panel during an alert, at its widest.
+     * The alert island sits in the middle of it, over the map: there is no height for it above the speed.
+     */
+    fun mapRoomAcross(width: Float, height: Float): Float =
+        width * (1 - Scene.ALERT.roomAcross / 2) - Scene.ALERT.ringAcross(width, height) / 2
 
     /** How much of the music player shows. */
     enum class Player {
@@ -74,12 +97,6 @@ object Cockpit {
     /** Canvas first: the music's share on the road, whatever the speed (map first: none). */
     const val MUSIC_ON_ROAD = 0.7f
 
-    /** The buttons step back from this speed… */
-    const val CRUISE_FROM_KMH = 30
-
-    /** …and come back under this one (apart, so they do not flicker in town). */
-    const val CRUISE_UNDER_KMH = 12
-
     /** The music's share of the screen by [speedKmh] alone, 0 to 1; unknown speed: as on the road. */
     fun musicBySpeed(speedKmh: Int?, canvasFirst: Boolean = true): Float {
         val floor = if (canvasFirst) MUSIC_ON_ROAD else 0f
@@ -94,12 +111,4 @@ object Cockpit {
 
     /** Something on the road ahead that the map must show: an alert, a section, a hazard. */
     fun alerting(s: DriveSnapshot?): Boolean = s != null && (s.alerts.isNotEmpty() || s.section != null || s.hazard != null)
-
-    /** Moving on: the buttons get smaller and the shortcuts fold away; [was] the state so far. */
-    fun cruising(speedKmh: Int?, was: Boolean): Boolean = when {
-        speedKmh == null -> was
-        speedKmh >= CRUISE_FROM_KMH -> true
-        speedKmh <= CRUISE_UNDER_KMH -> false
-        else -> was
-    }
 }

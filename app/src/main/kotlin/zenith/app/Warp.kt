@@ -7,25 +7,14 @@ import android.media.AudioManager
 import android.media.AudioTimestamp
 import android.media.AudioTrack
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,15 +36,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -76,6 +66,7 @@ import kotlin.random.Random
 import kotlin.math.cos
 import zenith.core.LatLon
 import zenith.core.Loudness
+import zenith.core.Moves
 
 /** Where the start of a drive stands: stars drifting at home, the tunnel while the GPS searches, the jump. */
 enum class FlightPhase { IDLE, SEARCH, ARRIVE }
@@ -412,10 +403,7 @@ fun FlightCaption(
         }
         AnimatedContent(
             status,
-            transitionSpec = {
-                (slideInVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(tween(300)))
-                    .togetherWith(slideOutVertically(tween(250)) { -it } + fadeOut(tween(200)))
-            },
+            transitionSpec = { rolling() },
             label = "flightStatus",
         ) { text ->
             Text(text, color = if (ready && !(roadsLoading && !locked)) Green else Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, style = halo)
@@ -441,7 +429,7 @@ fun FlightCaption(
 /** One of the four lock lights: it pops on with a glow, blue while searching, all green once locked. */
 @Composable
 private fun LockLight(on: Boolean, ready: Boolean) {
-    val k by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMediumLow), label = "lockLight")
+    val k by animateFloatAsState(if (on) 1f else 0f, Moves.POP.spec(), label = "lockLight")
     val color = if (ready) Green else Blue
     Canvas(Modifier.size(14.dp)) {
         val r = size.minDimension / 2
@@ -859,10 +847,11 @@ fun rememberWarpSound(): WarpSound {
 
 /**
  * Over the limit near a radar: a soft red light breathes out of the alert island at the top of the
- * screen, with no line nor frame (a frame along the edges broke on the phone's rounded corners).
+ * screen, with no line nor frame (a frame along the edges broke on the phone's rounded corners). [from]:
+ * the island's middle across; null: the middle of the screen.
  */
 @Composable
-fun DangerGlow(on: Boolean, modifier: Modifier = Modifier) {
+fun DangerGlow(on: Boolean, modifier: Modifier = Modifier, from: Dp? = null) {
     val level by animateFloatAsState(if (on) 1f else 0f, tween(400), label = "danger")
     if (level <= 0f) return
     val pulse = rememberInfiniteTransition(label = "dangerPulse")
@@ -875,7 +864,7 @@ fun DangerGlow(on: Boolean, modifier: Modifier = Modifier) {
                 0f to red.copy(alpha = 0.34f * a),
                 0.45f to red.copy(alpha = 0.12f * a),
                 1f to Color.Transparent,
-                center = Offset(size.width / 2, 40.dp.toPx()),
+                center = Offset(from?.toPx() ?: (size.width / 2), 40.dp.toPx()),
                 radius = max(size.width, size.height * 0.5f) * 0.85f,
             ),
         )

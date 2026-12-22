@@ -55,11 +55,11 @@ struct PracticeScreen: View {
                     )
                     if !model.demo, let outage = model.gpsOutage {
                         PracticeChip(text: outage.label, dots: [PracticeColors.orange])
-                            .transition(.opacity)
+                            .transition(Moves.appear())
                     }
                     if !model.demo && (model.data.loading || model.data.error != nil) {
                         PracticeChip(text: model.data.error ?? "Chargement des routes…", dots: [PracticeColors.gray])
-                            .transition(.opacity)
+                            .transition(Moves.appear())
                     }
                     // What comes next, with as many dots as its vibration has pulses.
                     if let practice, let label = practice.label, practice.pulses > 0 {
@@ -69,10 +69,7 @@ struct PracticeScreen: View {
                             big: true
                         )
                         .id("\(label)·\(practice.pulses)")
-                        .transition(.asymmetric(
-                            insertion: .scale(scale: 0.85).combined(with: .opacity),
-                            removal: .scale(scale: 0.9).combined(with: .opacity)
-                        ))
+                        .transition(Moves.appear())
                     }
                     if practice?.noJunctions == true {
                         PracticeNote(text: "Les carrefours de cette zone ne sont pas encore dans les données de Zenith : pour l'instant, " +
@@ -85,9 +82,9 @@ struct PracticeScreen: View {
                 }
                 .frame(maxWidth: 460, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .animation(.spring(response: 0.4, dampingFraction: 0.7), value: practice?.label)
-                .animation(.easeInOut(duration: 0.25), value: model.gpsOutage)
-                .animation(.easeInOut(duration: 0.25), value: model.data)
+                .animation(Moves.arrive, value: practice?.label)
+                .animation(Moves.glide, value: model.gpsOutage)
+                .animation(Moves.glide, value: model.data)
                 Spacer(minLength: 12)
                 Text("Une vibration : un carrefour, un stop, un feu, un rond-point, un danger ou un radar.\n" +
                     "Deux : une priorité à droite. Trois : trop vite.")

@@ -47,15 +47,6 @@ class CockpitTest {
     }
 
     @Test
-    fun `buttons step back on the road without flickering in town`() {
-        var cruising = false
-        val speeds = listOf(0, 10, 20, 29, 31, 25, 15, 13, 12, 20, 29, 30)
-        val seen = speeds.map { cruising = Cockpit.cruising(it, cruising); cruising }
-        assertEquals(listOf(false, false, false, false, true, true, true, true, false, false, false, true), seen)
-        assertTrue(Cockpit.cruising(null, true))
-    }
-
-    @Test
     fun `the screen follows the moment without shaking`() {
         var scene = Cockpit.Scene.STOPPED
         val speeds = listOf(0, 5, 10, 14, 15, 50, 99, 100, 90, 85, 84, 20, 10, 6, 5, 12)
@@ -85,5 +76,23 @@ class CockpitTest {
         // Fast or near a radar: nothing to touch by accident but a small Stop.
         assertEquals(listOf(true, true, false, false), Cockpit.Scene.entries.map { it.fullActions })
         assertEquals(Cockpit.Player.MINI, Cockpit.Scene.ALERT.player)
+    }
+
+    @Test
+    fun `lying down too, the speed grows with the moment and stays inside its panel`() {
+        // A car screen, a phone, a tablet: the panel beside the dock.
+        for ((w, h) in listOf(700f to 344f, 736f to 374f, 1076f to 784f)) {
+            val rings = listOf(Cockpit.Scene.STOPPED, Cockpit.Scene.ROAD, Cockpit.Scene.ALERT, Cockpit.Scene.FAST).map { it.ringAcross(w, h) }
+            assertEquals(rings.sorted().distinct(), rings, "$w x $h")
+            for (scene in Cockpit.Scene.entries) {
+                val ring = scene.ringAcross(w, h)
+                assertTrue(ring + 70 <= h, "$scene $w x $h")
+                assertTrue(ring <= w * scene.roomAcross, "$scene $w x $h")
+            }
+            // The alert island keeps a readable width beside the speed, a margin on both sides.
+            assertTrue(Cockpit.mapRoomAcross(w, h) - 24 >= 320f, "$w x $h")
+        }
+        // Too small for that: still readable.
+        assertTrue(Cockpit.Scene.STOPPED.ringAcross(400f, 220f) >= 110f)
     }
 }

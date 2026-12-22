@@ -14,6 +14,13 @@ let PAGE_MAX_WIDTH: CGFloat = 640
 let COLUMNS_MIN_WIDTH: CGFloat = 840
 let COLUMNS_MENU_WIDTH: CGFloat = 392
 
+/** Lower than this (a phone lying down), the menu is only [COLUMNS_MENU_LOW_WIDTH] wide and the margins are thin. */
+let COLUMNS_LOW_HEIGHT: CGFloat = 560
+let COLUMNS_MENU_LOW_WIDTH: CGFloat = 340
+
+/** A screen at least this wide on its short side is a tablet's: windows open in its middle. */
+let TABLET_MIN: CGFloat = 600
+
 /** (fraction of the height or width, opacity) stops of a fade mask. */
 typealias FadeStop = (at: CGFloat, opacity: Double)
 
@@ -47,7 +54,7 @@ extension View {
     /** A band of light crossing the surface once as it appears, like glass catching the sun. After [glass]. */
     func sheen() -> some View { modifier(SheenPass()) }
 
-    /** Arrives in turn with the rest of its screen: rises a little and fades in, [index] × 50 ms after the first. */
+    /** Arrives in turn with the rest of its screen ([Moves.turn]): rises a little and fades in. */
     func cascade(_ index: Int) -> some View { modifier(CascadeIn(index: index)) }
 
     /**
@@ -158,7 +165,7 @@ private struct SheenPass: ViewModifier {
     }
 }
 
-/** The arrival of [cascade]: up 36 pt, from 97 % and transparent, on a soft spring. */
+/** The arrival of [cascade]: up 20 pt, from transparent. */
 private struct CascadeIn: ViewModifier {
     let index: Int
     @State private var k: CGFloat = 0
@@ -166,11 +173,10 @@ private struct CascadeIn: ViewModifier {
     func body(content: Content) -> some View {
         content
             .opacity(Double(k))
-            .offset(y: (1 - k) * 36)
-            .scaleEffect(0.97 + 0.03 * k)
+            .offset(y: UIAccessibility.isReduceMotionEnabled ? 0 : (1 - k) * 20)
             .onAppear {
                 guard k == 0 else { return }
-                withAnimation(.spring(response: 0.44, dampingFraction: 0.8).delay(0.08 + 0.05 * Double(index))) { k = 1 }
+                withAnimation(Moves.glide.delay(Moves.turn(index))) { k = 1 }
             }
     }
 }
@@ -324,7 +330,7 @@ private struct LiquidPressSurface<S: Shape>: View {
         downAt = Date()
         memo.pressSeen = true
         memo.longFired = false
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.7)) { swell = lift }
+        withAnimation(Moves.touch) { swell = lift }
         withAnimation(.easeOut(duration: 0.12)) { light = 1 }
     }
 
@@ -343,18 +349,16 @@ private struct LiquidPressSurface<S: Shape>: View {
     }
 
     private func relax() {
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.42)) { swell = 1 }
+        withAnimation(Moves.pop) { swell = 1 }
         withAnimation(.easeOut(duration: 0.48)) { light = 0 }
     }
 }
 
 /**
- * A full page the iOS way over the sky of home: large title that shrinks into the bar. Not
- * [backdrop]: a column of a wider screen, which draws the sky once behind all of them.
+ * A full page the iOS way over the sky of home: large title that shrinks into the bar.
  */
 struct LargeTitlePage<Leading: View, Bottom: View, Content: View>: View {
     let title: String
-    let backdrop: Bool
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let bottom: () -> Bottom
     @ViewBuilder let content: () -> Content
@@ -364,13 +368,11 @@ struct LargeTitlePage<Leading: View, Bottom: View, Content: View>: View {
 
     init(
         title: String,
-        backdrop: Bool = true,
         @ViewBuilder leading: @escaping () -> Leading,
         @ViewBuilder bottom: @escaping () -> Bottom,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.title = title
-        self.backdrop = backdrop
         self.leading = leading
         self.bottom = bottom
         self.content = content
@@ -378,10 +380,8 @@ struct LargeTitlePage<Leading: View, Bottom: View, Content: View>: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            if backdrop {
-                SpaceBackdrop()
-                    .ignoresSafeArea()
-            }
+            SpaceBackdrop()
+                .ignoresSafeArea()
             // Tablet or car screen: a readable column in the middle rather than rows across the whole width.
             VStack(spacing: 0) {
                 ScrollView {
@@ -424,7 +424,7 @@ struct LargeTitlePage<Leading: View, Bottom: View, Content: View>: View {
                             if collapse > 0.5 { leading().transition(.opacity) }
                             Spacer(minLength: 0)
                         }
-                        .animation(.easeOut(duration: 0.2), value: collapse > 0.5)
+                        .animation(Moves.fadeIn, value: collapse > 0.5)
                     }
                     .frame(height: 44)
                     .padding(.horizontal, 20)
@@ -448,8 +448,8 @@ extension LargeTitlePage where Leading == EmptyView, Bottom == EmptyView {
 
 extension LargeTitlePage where Bottom == EmptyView {
     /** A page with a back button and nothing pinned under it. */
-    init(title: String, backdrop: Bool = true, @ViewBuilder leading: @escaping () -> Leading, @ViewBuilder content: @escaping () -> Content) {
-        self.init(title: title, backdrop: backdrop, leading: leading, bottom: { EmptyView() }, content: content)
+    init(title: String, @ViewBuilder leading: @escaping () -> Leading, @ViewBuilder content: @escaping () -> Content) {
+        self.init(title: title, leading: leading, bottom: { EmptyView() }, content: content)
     }
 }
 

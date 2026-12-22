@@ -674,10 +674,10 @@ struct FlightCaption: View {
                     .shadow(color: .black, radius: 6)
                     .fixedSize()
                     .id(status)
-                    .transition(FlightCaption.roll)
+                    .transition(Moves.roll)
             }
             .mask { Rectangle().padding(.horizontal, -24) }
-            .animation(.spring(response: 0.314, dampingFraction: 0.8), value: status)
+            .animation(Moves.touch, value: status)
             HStack(spacing: 12) {
                 ForEach(0..<4, id: \.self) { i in
                     FlightLockLight(on: locked || roadsLoading || i < gps.used, ready: ready)
@@ -691,15 +691,6 @@ struct FlightCaption: View {
                 .shadow(color: .black, radius: 6)
                 .padding(.top, 12)
         }
-    }
-
-    private static var roll: AnyTransition {
-        .asymmetric(
-            insertion: AnyTransition.move(edge: .bottom).combined(with: .opacity)
-                .animation(.spring(response: 0.314, dampingFraction: 0.8)),
-            removal: AnyTransition.move(edge: .top).combined(with: .opacity)
-                .animation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.25))
-        )
     }
 }
 
@@ -726,16 +717,17 @@ private struct FlightLockLight: View {
         }
         .frame(width: 14, height: 14)
         // A bouncy pop: it overshoots, then settles.
-        .animation(.spring(response: 0.314, dampingFraction: 0.4), value: on)
+        .animation(Moves.pop, value: on)
     }
 }
 
 /**
- * Over the limit near a radar: a thin red rim around the whole screen and a soft red glow inside
- * it, pulsing; the middle stays clear.
+ * Over the limit near a radar: a soft red light breathes out of the alert island. [from]: the
+ * island's middle across; nil: the middle of the screen.
  */
 struct DangerGlow: View {
     let on: Bool
+    var from: CGFloat?
 
     var body: some View {
         GeometryReader { geo in
@@ -749,7 +741,7 @@ struct DangerGlow: View {
                             .init(color: FlightPalette.red.opacity(0.12), location: 0.45),
                             .init(color: .clear, location: 1),
                         ],
-                        center: UnitPoint(x: 0.5, y: 40 / max(geo.size.height, 1)),
+                        center: UnitPoint(x: from.map { $0 / max(geo.size.width, 1) } ?? 0.5, y: 40 / max(geo.size.height, 1)),
                         startRadius: 0,
                         endRadius: max(geo.size.width, geo.size.height * 0.5) * 0.85
                     )
@@ -764,8 +756,7 @@ struct DangerGlow: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .ignoresSafeArea()
-        .animation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.4), value: on)
+        .animation(Moves.fadeIn, value: on)
         .allowsHitTesting(false)
     }
 }

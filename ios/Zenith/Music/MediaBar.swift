@@ -11,8 +11,6 @@ private enum MusicLook {
     static let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
     /** The big player's height: a little lower than first drawn (the author: "un poil trop gros"). */
     static let bigHeight: CGFloat = 148
-    /** One form of the player fades into the next. */
-    static let formFade = AnyTransition.opacity.animation(.easeInOut(duration: 0.26))
     /** How far the strip must travel for a swipe to change track (about 120 pt of finger). */
     static let swipeThreshold: CGFloat = 72
     /** The strip moves slower than the finger. */
@@ -92,9 +90,9 @@ struct MediaBar: View {
             // One form fades into the next while the strip changes height.
             ZStack {
                 switch form {
-                case .big: big.transition(MusicLook.formFade)
-                case .slim: slim.transition(MusicLook.formFade)
-                case .mini: mini.transition(MusicLook.formFade)
+                case .big: big.transition(Moves.mist(from: Moves.leaveScale))
+                case .slim: slim.transition(Moves.mist(from: Moves.leaveScale))
+                case .mini: mini.transition(Moves.mist(from: Moves.leaveScale))
                 }
             }
             .offset(x: swipe)
@@ -106,7 +104,7 @@ struct MediaBar: View {
         .overlay(alignment: .bottom) {
             if form == .slim {
                 MediaProgressLine(progress: media.progress, playing: media.playing)
-                    .transition(MusicLook.formFade)
+                    .transition(Moves.mist(from: Moves.leaveScale))
             }
         }
         .glass(shape)
@@ -123,7 +121,7 @@ struct MediaBar: View {
             // A swipe cut short by the system: the strip comes back all the same.
             if !now && swipe != 0 { settle() }
         }
-        .animation(DriveScreen.Moves.spring(0.85, 200), value: form)
+        .animation(Moves.glide, value: form)
         .padding(.bottom, 10)
     }
 
@@ -176,7 +174,7 @@ struct MediaBar: View {
                 .contentTransition(.opacity)
                 .shadow(color: Zen.halo.opacity(0.8), radius: 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .animation(.easeInOut(duration: 0.3), value: media.id)
+                .animation(Moves.fadeIn, value: media.id)
             MediaGlyphButton(
                 symbol: media.playing ? "pause.fill" : "play.fill",
                 label: media.playing ? "Pause" : "Lecture",
@@ -216,7 +214,7 @@ struct MediaBar: View {
         }
         .shadow(color: Zen.halo.opacity(0.8), radius: 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(.easeInOut(duration: 0.3), value: media.id)
+        .animation(Moves.fadeIn, value: media.id)
         .accessibilityElement(children: .combine)
     }
 
@@ -260,7 +258,7 @@ struct MediaBar: View {
     private func settle() {
         tracking = false
         armed = false
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) { swipe = 0 }
+        withAnimation(Moves.arrive) { swipe = 0 }
     }
 }
 
@@ -338,7 +336,7 @@ struct MusicPage: View {
                     }
                     .shadow(color: Zen.halo.opacity(0.8), radius: 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .animation(.easeInOut(duration: 0.3), value: media.id)
+                    .animation(Moves.fadeIn, value: media.id)
                     .contentShape(words)
                     .tap(shape: words, sound: nil, lift: 0.98) { MusicCenter.shared.open() }
                     .accessibilityElement(children: .combine)
@@ -519,7 +517,7 @@ private struct MediaPlayButton: View {
                     .offset(x: playing ? 0 : 1.5)
                     .contentTransition(.symbolEffect(.replace))
             }
-            .animation(.spring(response: 0.3, dampingFraction: 0.6), value: playing)
+            .animation(Moves.touch, value: playing)
             .frame(width: size, height: size)
             .opacity(enabled ? 1 : 0.35)
             .tap(
@@ -544,7 +542,7 @@ private struct MediaHeartButton: View {
             .foregroundStyle(liked ? MusicLook.liked : Zen.text)
             .contentTransition(.symbolEffect(.replace))
             .symbolEffect(.bounce, value: liked)
-            .animation(.spring(response: 0.3, dampingFraction: 0.5), value: liked)
+            .animation(Moves.pop, value: liked)
             .frame(width: 44, height: 44)
             .contentShape(Circle())
             .tap(
@@ -591,12 +589,12 @@ struct MusicBackdrop: View {
                     }
                     .blur(radius: 24, opaque: true)
                     .opacity(artAlpha)
-                    .animation(.easeInOut(duration: 0.6), value: calm)
+                    .animation(Moves.drift, value: calm)
             }
             if let file {
                 CanvasVideo(file: file, playing: media.playing) { shownFile = file }
                     .opacity(videoAlpha)
-                    .animation(.easeInOut(duration: 0.9), value: videoAlpha)
+                    .animation(Moves.drift, value: videoAlpha)
             }
             // Darkening for the speed and the buttons to stay readable, stronger at the bottom; lighter in music mode.
             LinearGradient(

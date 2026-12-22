@@ -1,0 +1,270 @@
+import SwiftUI
+import ZenithCore
+
+/**
+ * How everything moves (port of Appear.kt): the springs, the fades and the one way to appear are the
+ * core's (core/Moves.kt), the same on Android. A thing arrives by sharpening out of a light mist as
+ * it fades in and grows into place; it leaves the same way, quicker. With « Réduire les animations »
+ * on, it only fades.
+ */
+@MainActor
+enum Moves {
+    /** Under the finger: a switch, a word that turns into another, a small button. */
+    static let touch = spring(0)
+    /** What changes place or size: a page, a bar, the player, the speed. Never passes its place. */
+    static let glide = spring(1)
+    /** What arrives: a card, a window, a chip, the alert island. */
+    static let arrive = spring(2)
+    /** Something small to notice: a check, a heart, a new limit. */
+    static let pop = spring(3)
+    /** The scenery: the map giving way to the music's video, the light. */
+    static let drift = spring(4)
+
+    /** Fading in, fading out. */
+    static let fadeIn = tween(fadeInMs)
+    static let fadeOut = tween(Int(Bridge.shared.moveFadeOutMs()))
+
+    private static let fadeInMs = Int(Bridge.shared.moveFadeInMs())
+    static let appearScale = CGFloat(Bridge.shared.moveAppearScale())
+    static let leaveScale = CGFloat(Bridge.shared.moveLeaveScale())
+    private static let mistRadius = CGFloat(Bridge.shared.moveMist())
+
+    private static func spring(_ number: Int32) -> Animation {
+        .spring(response: Double(Bridge.shared.moveResponse(spring: number)), dampingFraction: Double(Bridge.shared.moveDamping(spring: number)))
+    }
+
+    /** When the part number [index] of a screen starts to appear, in seconds. */
+    static func turn(_ index: Int) -> Double {
+        Double(Bridge.shared.moveTurnMs(index: Int32(index))) / 1_000
+    }
+
+    // MARK: Transitions
+
+    /** Arrives [delay] seconds later, from [from] of its size; leaves at once, quicker. For glass: no mist, which would dull it. */
+    static func appear(delay: Double = 0, from: CGFloat = appearScale) -> AnyTransition {
+        .asymmetric(insertion: arriving(delay: delay, from: from, misty: false), removal: leaving(misty: false))
+    }
+
+    /** [appear], out of the mist: words, drawings, the speed. */
+    static func mist(delay: Double = 0, from: CGFloat = appearScale) -> AnyTransition {
+        .asymmetric(insertion: arriving(delay: delay, from: from, misty: true), removal: leaving(misty: true))
+    }
+
+    static func arriving(delay: Double = 0, from: CGFloat = appearScale, misty: Bool = true) -> AnyTransition {
+        fade(fadeIn.delay(delay)).combined(with: shaped(from, misty: misty).animation(arrive.delay(delay)))
+    }
+
+    static func leaving(to: CGFloat = leaveScale, misty: Bool = true) -> AnyTransition {
+        fade(fadeOut).combined(with: shaped(to, misty: misty).animation(touch))
+    }
+
+    /** A word rolls over into the next one: the old goes up, the new comes from below. */
+    static let roll = AnyTransition.asymmetric(
+        insertion: rise(0.66, touch).combined(with: fade(fadeIn)),
+        removal: rise(-0.66, touch).combined(with: fade(fadeOut))
+    )
+
+    /** A small mark to notice: a check, a pill. */
+    static let mark = AnyTransition.asymmetric(insertion: zoom(0.4, pop).combined(with: fade(fadeIn)), removal: leaving(to: 0.8, misty: false))
+
+    /** Home's buttons rise back into place; [late]: after the way back, once the Earth has drifted away. */
+    static func bottom(late: Bool) -> AnyTransition {
+        let wait = late ? 0.55 : turn(2)
+        return .asymmetric(
+            insertion: arriving(delay: wait, misty: false).combined(with: rise(0.33, arrive.delay(wait))),
+            removal: leaving(misty: false)
+        )
+    }
+
+    /** A card over the screen, as wide and as high as it: it rises into place, and sinks back as it fades. */
+    static let card = AnyTransition.asymmetric(
+        insertion: fade(fadeIn).combined(with: rise(0.1, arrive)),
+        removal: fade(fadeOut).combined(with: rise(0.06, glide))
+    )
+
+    private static func shaped(_ scale: CGFloat, misty: Bool) -> AnyTransition {
+        guard !UIAccessibility.isReduceMotionEnabled else { return .identity }
+        return .modifier(
+            active: Shaped(scale: scale, blur: misty ? mistRadius : 0),
+            identity: Shaped(scale: 1, blur: 0)
+        )
+    }
+
+    // MARK: The flight and what it needs
+
+    /** FastOutSlowIn, Compose's default tween. */
+    nonisolated static func tween(_ ms: Int, delay: Int = 0) -> Animation {
+        .timingCurve(0.4, 0, 0.2, 1, duration: Double(ms) / 1_000).delay(Double(delay) / 1_000)
+    }
+
+    nonisolated static func linearOutSlowIn(_ ms: Int) -> Animation {
+        .timingCurve(0, 0, 0.2, 1, duration: Double(ms) / 1_000)
+    }
+
+    nonisolated private static func easeOutBack(_ ms: Int, delay: Int) -> Animation {
+        .timingCurve(0.34, 1.56, 0.64, 1, duration: Double(ms) / 1_000).delay(Double(delay) / 1_000)
+    }
+
+    nonisolated static let fastOutSlowInCurve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.4, y: 0), endControlPoint: UnitPoint(x: 0.2, y: 1))
+    nonisolated static let linearOutSlowInCurve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0, y: 0), endControlPoint: UnitPoint(x: 0.2, y: 1))
+
+    static func fade(_ animation: Animation) -> AnyTransition { AnyTransition.opacity.animation(animation) }
+
+    static func zoom(_ from: CGFloat, _ animation: Animation) -> AnyTransition {
+        AnyTransition.scale(scale: from).animation(animation)
+    }
+
+    /** Slides in from (out to) [share] of its own height below. */
+    static func rise(_ share: CGFloat, _ animation: Animation) -> AnyTransition {
+        guard !UIAccessibility.isReduceMotionEnabled else { return .identity }
+        return AnyTransition.modifier(active: Rise(share: share), identity: Rise(share: 0)).animation(animation)
+    }
+
+    /** Start: home rushes past the viewer as the tunnel forms. */
+    static let rushPast = fade(tween(450)).combined(with: zoom(2.4, tween(600)))
+    /** The arrival of the flight: the speed lands from the viewer's side. */
+    static let landing = fade(fadeIn).combined(with: zoom(1.4, arrive))
+    /** The take-off backwards: home comes back from the viewer's side, the way it left, and lands with a little give. */
+    static let homecomingIn = fade(tween(300, delay: 450)).combined(with: zoom(2.4, easeOutBack(750, delay: 400)))
+    /** A flight cut short: home comes out of the distance as the stars slow down. */
+    static let cutShortIn = fade(tween(500, delay: 200)).combined(with: zoom(0.6, drift.delay(0.2)))
+}
+
+/** The size and the mist of something appearing or leaving. */
+private struct Shaped: ViewModifier, Animatable {
+    var scale: CGFloat
+    var blur: CGFloat
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(scale, blur) }
+        set {
+            scale = newValue.first
+            blur = newValue.second
+        }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(scale)
+            .blur(radius: max(blur, 0))
+    }
+}
+
+/** Offsets the content by a share of its own height. */
+private struct Rise: ViewModifier, Animatable {
+    var share: CGFloat
+    var animatableData: CGFloat {
+        get { share }
+        set { share = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let share = self.share
+        return content.visualEffect { effect, proxy in
+            effect.offset(y: proxy.size.height * share)
+        }
+    }
+}
+
+// MARK: - Pages
+
+/**
+ * The way back from a pushed page by a swipe from the left edge, as everywhere in iOS: the page stays
+ * under the finger ([pull], 0 in place to 1 gone) and comes back if it lets go too early.
+ */
+private struct EdgeBack: ViewModifier {
+    let enabled: Bool
+    let width: CGFloat
+    @Binding var pull: CGFloat
+    let onBack: () -> Void
+    @GestureState private var held = false
+
+    func body(content: Content) -> some View {
+        content
+            .simultaneousGesture(
+                // Measured on the screen: the page itself moves.
+                DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                    .updating($held) { drag, held, _ in held = drag.startLocation.x < Self.edge }
+                    .onChanged { drag in
+                        guard enabled && drag.startLocation.x < Self.edge else { return }
+                        // A scroll that starts near the edge stays a scroll.
+                        guard pull > 0 || drag.translation.width > abs(drag.translation.height) else { return }
+                        pull = min(max(drag.translation.width / max(width, 1), 0), 1)
+                    }
+                    .onEnded { drag in
+                        guard enabled && pull > 0 else { return }
+                        if drag.predictedEndTranslation.width > width / 2 {
+                            UiSound.play(.close)
+                            onBack()
+                        } else {
+                            letGo()
+                        }
+                    }
+            )
+            .onChange(of: held) { _, now in
+                // A swipe cut short by the system.
+                if !now && pull > 0 { letGo() }
+            }
+    }
+
+    private func letGo() {
+        withAnimation(Moves.glide) { pull = 0 }
+    }
+
+    private static let edge: CGFloat = 32
+}
+
+/** Under a pushed page: a third to the left and dimmed; [cover] 0 (nothing over it) to 1 (covered). */
+private struct Underneath: ViewModifier {
+    let cover: CGFloat
+    let width: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: -width / 3 * cover)
+            .overlay(Color.black.opacity(0.35 * Double(cover)).allowsHitTesting(false).ignoresSafeArea())
+            .allowsHitTesting(cover == 0)
+    }
+}
+
+extension View {
+    func edgeBack(enabled: Bool = true, width: CGFloat, pull: Binding<CGFloat>, onBack: @escaping () -> Void) -> some View {
+        modifier(EdgeBack(enabled: enabled, width: width, pull: pull, onBack: onBack))
+    }
+
+    func underneath(_ cover: CGFloat, width: CGFloat) -> some View { modifier(Underneath(cover: cover, width: width)) }
+}
+
+// MARK: - Windows
+
+/**
+ * A window over the dimmed home: at the bottom of a phone, in the middle of a tablet. It rises into
+ * place by itself; whoever shows it fades the whole away ([Moves.fadeIn]).
+ */
+struct GlassWindow<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @State private var shown = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let tablet = min(geo.size.width, geo.size.height) >= TABLET_MIN
+            ZStack(alignment: tablet ? .center : .bottom) {
+                Color.black.opacity(0.55).ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture {}
+                VStack(alignment: .leading, spacing: 0) { content() }
+                    .padding(20)
+                    .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .frame(maxWidth: 520)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+                    .scaleEffect(shown || UIAccessibility.isReduceMotionEnabled ? 1 : Moves.appearScale)
+                    .offset(y: shown || UIAccessibility.isReduceMotionEnabled ? 0 : 60)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .onAppear {
+            UiSound.play(.open)
+            withAnimation(Moves.arrive) { shown = true }
+        }
+    }
+}

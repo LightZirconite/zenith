@@ -175,7 +175,7 @@ struct DriveScreen: View {
                     corner(safeTop: safe.top)
                     batteryCorner(height: max(safe.top, 24))
                 }
-                island(safeTop: safe.top, landscape: landscape)
+                island(safeTop: safe.top, panel: landscape ? panelRect(geo.size, safe) : nil)
             }
             // The music's page lives across only: upright, the player is on the screen itself.
             .onChange(of: landscape) { _, across in
@@ -198,8 +198,6 @@ struct DriveScreen: View {
     fileprivate static let panelRadius: CGFloat = 28
     /** Landscape: where the car sits across the map view, in the middle of its whole part. */
     fileprivate static let landCarX = 0.3
-    /** Landscape: the speed's room, from the panel's right edge (its centre at 68 % of the panel). */
-    private static let landSpeedRoom: CGFloat = 0.64
     /** The widths of [Cockpit.Scene] are those of a phone this wide; a wider screen scales them, within reason. */
     private static let sceneWidth: CGFloat = 390
 
@@ -255,8 +253,8 @@ struct DriveScreen: View {
                 .frame(width: size.width, height: size.height)
                 // The way back starts under the fading scene at once.
                 .transition(.asymmetric(
-                    insertion: f.comingHome ? AnyTransition.identity : Moves.fade(Moves.tween(settings.flight ? 600 : 400)),
-                    removal: Moves.fade(Moves.tween(200))
+                    insertion: f.comingHome ? AnyTransition.identity : Moves.fade(settings.flight ? Moves.tween(600) : Moves.fadeIn),
+                    removal: Moves.fade(Moves.fadeIn)
                 ))
             }
             // The scene (Canvas and map) is built at Start: the map and the Canvas load during the
@@ -268,6 +266,7 @@ struct DriveScreen: View {
                     portal: portal,
                     page: landscape && musicPage ? 1 : 0,
                     running: model.running,
+                    flight: settings.flight,
                     landscape: landscape,
                     size: size,
                     panel: panel,
@@ -279,10 +278,10 @@ struct DriveScreen: View {
                     dim: night ? Cockpit.nightDim : 1,
                     weather: settings.weatherFx ? SkyWatch.shared.look : .clear
                 )
-                .animation(Moves.spring(1, 50), value: focusTarget)
-                .animation(Moves.tween(900), value: music.media == nil)
-                .animation(Moves.spring(1, 200), value: musicPage)
-                if model.running {
+                .animation(Moves.drift, value: focusTarget)
+                .animation(Moves.drift, value: music.media == nil)
+                .animation(Moves.glide, value: musicPage)
+                if model.running && settings.flight {
                     PortalRing(progress: portal)
                         .frame(width: size.width, height: size.height)
                         .allowsHitTesting(false)
@@ -309,8 +308,14 @@ struct DriveScreen: View {
                     ))
             }
             // Too fast near a radar: a soft red light breathes out of the Dynamic Island.
-            DangerGlow(on: f.landed && snapshot?.alerts.first?.overLimit == true)
-                .frame(width: size.width, height: size.height)
+            DangerGlow(
+                on: f.landed && snapshot?.alerts.first?.overLimit == true,
+                from: landscape ? Cockpit.mapRoomAcross(panel.size) / 2 : nil
+            )
+                .frame(width: panel.width, height: panel.height)
+                .clipShape(RoundedRectangle(cornerRadius: landscape ? Self.panelRadius : 0, style: .continuous))
+                .offset(x: panel.minX, y: panel.minY)
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
                 .allowsHitTesting(false)
             // Each radar (or section) passed: a band of light sweeps down the screen, as under a gantry.
             KeyframeAnimator(initialValue: 1.0, trigger: passes) { progress in
@@ -358,8 +363,8 @@ struct DriveScreen: View {
         .frame(maxWidth: PAGE_MAX_WIDTH)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         // The moment changes (stopped, on the road, fast, an alert): everything settles together, softly.
-        .animation(Moves.spring(0.85, 200), value: f.moment)
-        .animation(Moves.spring(0.85, 400), value: layoutCue)
+        .animation(Moves.glide, value: f.moment)
+        .animation(Moves.glide, value: layoutCue)
     }
 
     /**
@@ -371,7 +376,7 @@ struct DriveScreen: View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
             if model.running && flight.landed {
-                BatteryLabel().transition(.opacity)
+                BatteryLabel().transition(Moves.mist())
             }
         }
         .frame(height: height)
@@ -379,8 +384,8 @@ struct DriveScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea(edges: .top)
         .opacity(islandUp ? 0 : 1)
-        .animation(Moves.tween(250), value: islandUp)
-        .animation(Moves.tween(500, delay: model.running ? 300 : 0), value: model.running && flight.landed)
+        .animation(Moves.fadeIn, value: islandUp)
+        .animation(Moves.fadeIn, value: model.running && flight.landed)
         .allowsHitTesting(false)
     }
 
@@ -399,7 +404,7 @@ struct DriveScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ignoresSafeArea(edges: .top)
         .opacity(islandUp ? 0 : 1)
-        .animation(Moves.tween(250), value: islandUp)
+        .animation(Moves.fadeIn, value: islandUp)
         .allowsHitTesting(false)
     }
 
@@ -409,7 +414,7 @@ struct DriveScreen: View {
      * music (its cover, and "next" under it), and Start or Stop at the bottom; no player on the
      * scene: the cover opens the music's own page. The scene in a panel beside it, the map by the
      * dock melting into the music's video under the speed, as upright the map melts into it under
-     * the speed. Nothing in the dock moves when the car speeds up: Stop only steps back. [size] and
+     * the speed. Fast or near a radar, the apps fold away and Stop shrinks, as upright. [size] and
      * [safe]: the safe area's size and insets; drawn over the whole screen.
      */
     private func landscapeLayout(size: CGSize, safe: EdgeInsets) -> some View {
@@ -419,107 +424,106 @@ struct DriveScreen: View {
         let full = CGSize(width: size.width + safe.leading + safe.trailing, height: size.height + safe.top + safe.bottom)
         let panel = panelRect(size, safe)
         let tile = min(max((full.height - 200) / 3.6, 44), 64)
-        let ring = min(max(min(panel.height - 70, panel.width * Self.landSpeedRoom * 0.92), 140), 330)
+        let ring = f.moment.ringAcross(panel.size)
+        let room = panel.width * f.moment.roomAcross
+        let across = Cockpit.homeAcross(size)
         return ZStack(alignment: .topLeading) {
-            // Home's part, right of the dock: the banners, home, the last trip and the credits.
-            VStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    UpdateBanner(version: updateVersion)
-                    CrashBanner(report: running ? nil : crash.report)
-                }
-                .frame(maxWidth: 520)
-                homeArea(landscape: true, screen: full)
-                VStack(spacing: 0) {
-                    tripCard
-                    credits
-                }
-                .frame(maxWidth: 460)
-            }
-            .padding(.top, max(safe.top, 12))
-            .padding(.bottom, max(safe.bottom, 12))
-            .padding(.leading, safe.leading + Self.dockWidth)
-            .padding(.trailing, safe.trailing + 16)
-            .frame(width: full.width, height: full.height)
-            // The speed over the music's side of the panel, as big as the room allows.
+            // Home has the whole screen: no dock, its words and its buttons at the bottom left.
+            homeArea(landscape: true, screen: size)
+                .padding(EdgeInsets(top: safe.top, leading: safe.leading, bottom: safe.bottom, trailing: safe.trailing))
+                .frame(width: full.width, height: full.height)
+            // The speed over the music's side of the panel, as big as the moment asks.
             ZStack { landscapeSpeed(ring: ring) }
-                .frame(width: panel.width * Self.landSpeedRoom, height: panel.height)
-                .offset(x: panel.maxX - panel.width * Self.landSpeedRoom, y: panel.minY)
+                .frame(width: room, height: panel.height)
+                .offset(x: panel.maxX - room, y: panel.minY)
             // The music's page: the Canvas whole behind, the player, the speed kept in a corner.
             if musicPage, let media = music.media {
                 MusicPage(media: media, snapshot: model.snapshot, speed: model.shownSpeed) { musicPage = false }
                     .frame(width: panel.width, height: panel.height)
                     .clipShape(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous))
                     .offset(x: panel.minX, y: panel.minY)
-                    .transition(.asymmetric(
-                        insertion: Moves.fade(Moves.tween(350, delay: 120)).combined(with: Moves.zoom(0.96, Moves.spring(0.8, 400))),
-                        removal: Moves.fade(Moves.tween(200))
-                    ))
+                    .transition(Moves.appear(delay: Moves.turn(2), from: Moves.leaveScale))
             }
             // The chips at the top left of the panel, over the map; aside while the island is out
             // and on the music's page.
             StatusChips(running: driving, gps: model.gps, data: model.data, demo: model.demo, snapshot: model.snapshot)
                 .offset(x: panel.minX + 14, y: panel.minY + 12)
                 .opacity(islandUp || musicPage ? 0 : 1)
-                .animation(Moves.tween(250), value: islandUp)
-                .animation(Moves.spring(1, 200), value: musicPage)
+                .animation(Moves.fadeIn, value: islandUp)
+                .animation(Moves.glide, value: musicPage)
                 .allowsHitTesting(false)
             dock(tile: tile, driving: driving)
                 .padding(.top, max(safe.top, 6))
-                .padding(.bottom, max(safe.bottom, Self.panelGap + 4))
+                // Its foot is Stop's ([ActionBar]).
+                .padding(.bottom, max(safe.bottom, Self.panelGap + 4) + 60)
                 .frame(width: Self.dockWidth, height: full.height)
                 .offset(x: safe.leading)
+            // Start and the settings at home, wide, at the bottom of its column; driving, the same bar
+            // draws in to the foot of the dock and holds Stop.
+            ActionBar(
+                running: running,
+                driving: driving,
+                full: f.moment.fullActions,
+                navApps: [],
+                room: running ? Self.dockWidth - 16 : CGFloat(across.column),
+                comingHome: f.comingHome,
+                homeHeight: CGFloat(across.bar),
+                docked: true,
+                onOpenSettings: onOpenSettings
+            )
+            .padding(.leading, safe.leading + (running ? 8 : CGFloat(across.margin)))
+            .padding(.bottom, running ? max(safe.bottom, Self.panelGap + 4) : safe.bottom + Self.homeFoot(across))
+            .frame(width: full.width, height: full.height, alignment: .bottomLeading)
+            credits
+                .padding(.trailing, safe.trailing + CGFloat(across.margin))
+                .padding(.bottom, safe.bottom + Self.homeFoot(across))
+                .frame(width: full.width, height: full.height, alignment: .bottomTrailing)
         }
         .frame(width: full.width, height: full.height, alignment: .topLeading)
         .ignoresSafeArea()
-        .animation(Moves.spring(0.85, 400), value: layoutCue)
-        .animation(Moves.spring(0.9, 200), value: running)
-        .animation(Moves.spring(0.8, 400), value: musicPage)
+        .animation(Moves.glide, value: layoutCue)
+        .animation(Moves.glide, value: running)
+        .animation(Moves.glide, value: f.moment)
+        .animation(Moves.arrive, value: musicPage)
     }
+
+    /** From the bottom of the screen to home's buttons when lying down. */
+    private static func homeFoot(_ home: HomeSizes) -> CGFloat { home.low ? 12 : 36 }
+
+    /** The dock's tiles pop in from a little smaller than the rest. */
+    private static let dockFrom: CGFloat = 0.75
 
     /** The landscape dock's tiles, from the top: what to touch, the nearest the driver's hand. */
     private func dock(tile: CGFloat, driving: Bool) -> some View {
-        let running = model.running
         let alerting = Cockpit.alerting(model.snapshot)
-        let pop = AnyTransition.asymmetric(
-            insertion: Moves.fade(Moves.tween(400, delay: 300)).combined(with: Moves.zoom(0.6, Moves.spring(0.6, 400))),
-            removal: Moves.fade(Moves.tween(200)).combined(with: Moves.zoom(0.8, Moves.tween(250)))
-        )
         // One Liquid Glass for the dock, as CarPlay's: the tiles flow out of each other as they pop in.
         return GlassEffectContainer(spacing: 4) { VStack(spacing: 0) {
             // In the status bar's room, folded away while driving: the time, the battery under it.
             ZStack {
-                if driving { ClockLabel().transition(.opacity) }
+                if driving { ClockLabel().transition(Moves.mist()) }
             }
             .frame(height: 24)
             if driving {
-                BatteryLabel().padding(.top, 4).transition(.opacity)
+                BatteryLabel().padding(.top, 4).transition(Moves.mist(delay: Moves.turn(1)))
             }
             Color.clear.frame(height: 14)
-            // Home: the settings.
-            if !running {
-                DockTile(label: "Réglages", size: tile, sound: .open, action: onOpenSettings) {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: tile * 0.38, weight: .medium))
-                        .foregroundStyle(Zen.text)
+            // Driving: the apps, then the music, popping in after the arrival; the apps fold away fast
+            // or near a radar, the music moves up.
+            if driving && flight.moment.fullActions {
+                ForEach(Array(navApps.prefix(2).enumerated()), id: \.element.id) { i, app in
+                    AppTile(app: app, size: tile).transition(Moves.appear(delay: Moves.turn(2 + i), from: Self.dockFrom))
                 }
-                .transition(pop)
             }
-            // Driving: the apps, then the music, popping in after the arrival.
             if driving {
-                ForEach(Array(navApps.prefix(2))) { app in
-                    AppTile(app: app, size: tile).transition(pop)
-                }
                 if music.media != nil || music.canFollow {
                     MusicTile(media: music.media, size: tile, open: musicPage) {
                         // Not while the map is needed: the cover says no (silent, a short buzz).
                         if alerting && !musicPage { UiSound.failed() } else { musicPage.toggle() }
                     }
-                    .transition(pop)
+                    .transition(Moves.appear(delay: Moves.turn(4), from: Self.dockFrom))
                 }
             }
             Spacer(minLength: 0)
-            StartStop(running: running, compact: running && flight.cruising, height: running ? 52 : 58, fontSize: 15)
-                .frame(width: Self.dockWidth - 16)
         } }
     }
 
@@ -531,7 +535,6 @@ struct DriveScreen: View {
             view: homeView,
             media: running && f.landed && music.media != nil,
             shortcuts: shortcutsShown,
-            compact: running && f.cruising,
             update: updateVersion != nil,
             crash: !running && crash.report != nil,
             trip: !running && trip != nil
@@ -540,10 +543,11 @@ struct DriveScreen: View {
 
     /**
      * The alert island, drawn over everything from the very top of the screen: on an iPhone with a
-     * Dynamic Island it rests exactly over the camera and grows out of it.
+     * Dynamic Island it rests exactly over the camera and grows out of it. Across, in the [panel],
+     * over the map.
      */
     @ViewBuilder
-    private func island(safeTop: CGFloat, landscape: Bool) -> some View {
+    private func island(safeTop: CGFloat, panel: CGRect?) -> some View {
         if model.running && flight.landed {
             let snapshot = model.snapshot
             let progress = snapshot?.alerts.first.map { model.progress($0) } ?? 0
@@ -557,14 +561,14 @@ struct DriveScreen: View {
                     passFlash: passFlash,
                     screenWidth: full.size.width,
                     safeTop: safeTop,
-                    landscape: landscape
+                    panel: panel
                 )
                 // Black like the Dynamic Island it grows out of, by day too.
                 .environment(\.colorScheme, .dark)
             }
             .ignoresSafeArea()
             .allowsHitTesting(false)
-            .transition(Moves.fade(Moves.tween(300)))
+            .transition(Moves.fade(Moves.fadeIn))
         }
     }
 
@@ -575,14 +579,14 @@ struct DriveScreen: View {
         ZStack {
             switch homeView {
             case .idle:
-                IdleHome(data: model.data, logo: min(232, screen.width * 0.6, screen.height * 0.42))
+                home(landscape: landscape, screen: screen)
                     .transition(.asymmetric(
                         // Back from a drive, home comes out of the distance as the Earth drifts
                         // away; after a flight cut short, as the stars slow down.
-                        // Without the animations, home is simply back at once.
-                        insertion: comingHome ? Moves.homecomingIn : settings.flight ? Moves.cutShortIn : Moves.quickIn,
+                        // Without the flight, home and the speed simply give way to each other.
+                        insertion: comingHome ? Moves.homecomingIn : settings.flight ? Moves.cutShortIn : Moves.arriving(delay: Moves.turn(1)),
                         // Start: home rushes past the viewer as the tunnel forms.
-                        removal: Moves.rushPast
+                        removal: settings.flight ? Moves.rushPast : Moves.leaving()
                     ))
             case .flight:
                 // The flight's words sit under the globe, drawn over the whole screen.
@@ -596,20 +600,63 @@ struct DriveScreen: View {
                     let moment = flight.moment
                     let ring = moment.ring * min(max(screen.width / Self.sceneWidth, 0.85), 1.35)
                     Dashboard(snapshot: model.snapshot, speed: model.shownSpeed, ring: ring, shade: moment == .alert)
-                        .animation(Moves.spring(0.8, 200), value: ring)
+                        .animation(Moves.glide, value: ring)
                         .padding(.top, showMap ? 72 : 0)
-                        .transition(.asymmetric(insertion: Moves.landing, removal: Moves.stepBack))
+                        .transition(speedMove)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /** The speed lands out of the flight; without it, it simply takes home's place. */
+    private var speedMove: AnyTransition {
+        .asymmetric(insertion: settings.flight ? Moves.landing : Moves.arriving(delay: Moves.turn(1)), removal: Moves.leaving())
+    }
+
+    /** Home itself: in the middle upright; across, its words at the bottom left and the logo on the right. */
+    @ViewBuilder
+    private func home(landscape: Bool, screen: CGSize) -> some View {
+        if landscape {
+            let sizes = Cockpit.homeAcross(screen)
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    UpdateBanner(version: updateVersion)
+                    CrashBanner(report: model.running ? nil : crash.report)
+                    Spacer(minLength: 0)
+                    HomeName(size: CGFloat(sizes.title))
+                    // Too low for both: after a drive, the trip takes the radars line's place.
+                    if trip == nil || !sizes.low {
+                        RadarsLine(data: model.data)
+                            .padding(.top, 4)
+                            .padding(.bottom, 6)
+                            .transition(Moves.mist())
+                    }
+                    tripCard
+                }
+                .frame(width: CGFloat(sizes.column), alignment: .leading)
+                .padding(.leading, CGFloat(sizes.margin))
+                // Above the bar, drawn by the screen.
+                .padding(.bottom, Self.homeFoot(sizes) + CGFloat(sizes.bar) + 14)
+                // Over an empty place: its square is larger than the room, only its arc shows.
+                Color.clear.overlay { HomeLogo(size: CGFloat(sizes.logo)) }
+            }
+        } else {
+            let sizes = Cockpit.homeUpright(screen)
+            VStack(spacing: 0) {
+                HomeLogo(size: CGFloat(sizes.logo))
+                HomeName(size: CGFloat(sizes.title))
+                Color.clear.frame(height: 10)
+                RadarsLine(data: model.data)
+            }
+        }
+    }
+
     @ViewBuilder
     private func landscapeSpeed(ring: CGFloat) -> some View {
         if homeView == .drive && !musicPage {
-            Dashboard(snapshot: model.snapshot, speed: model.shownSpeed, ring: ring)
-                .transition(.asymmetric(insertion: Moves.landing, removal: Moves.stepBack))
+            Dashboard(snapshot: model.snapshot, speed: model.shownSpeed, ring: ring, shade: flight.moment == .alert)
+                .transition(speedMove)
         }
     }
 
@@ -620,15 +667,15 @@ struct DriveScreen: View {
             // Nothing plays yet: the same strip says to start the music, then gives way to the player.
             ZStack {
                 if let media = music.media {
-                    MediaBar(media: media, form: flight.moment.player).transition(.opacity)
+                    MediaBar(media: media, form: flight.moment.player).transition(Moves.appear())
                 } else {
-                    MusicPrompt(compact: flight.moment.player != .big).transition(.opacity)
+                    MusicPrompt(compact: flight.moment.player != .big).transition(Moves.appear())
                 }
             }
-            .animation(.easeInOut(duration: 0.35), value: music.media == nil)
+            .animation(Moves.glide, value: music.media == nil)
             .transition(.asymmetric(
-                insertion: Moves.fade(Moves.tween(400, delay: 200)).combined(with: Moves.rise(0.5, Moves.spring(0.75, 400))),
-                removal: Moves.driveOut
+                insertion: Moves.arriving(delay: Moves.turn(3), misty: false).combined(with: Moves.rise(0.33, Moves.arrive.delay(Moves.turn(3)))),
+                removal: Moves.leaving(misty: false)
             ))
         }
     }
@@ -639,11 +686,7 @@ struct DriveScreen: View {
         if !model.running, let trip {
             TripCard(trip: trip) { self.trip = nil }
                 .padding(.bottom, 10)
-                .transition(.asymmetric(
-                    insertion: Moves.fade(Moves.tween(500, delay: flight.comingHome ? 800 : 300))
-                        .combined(with: Moves.zoom(0.9, Moves.spring(0.7, 200).delay(flight.comingHome ? 0.8 : 0.3))),
-                    removal: Moves.fade(Moves.tween(300)).combined(with: Moves.zoom(0.95, Moves.tween(300)))
-                ))
+                .transition(Moves.appear(delay: flight.comingHome ? 0.8 : Moves.turn(3)))
         }
     }
 
@@ -655,7 +698,6 @@ struct DriveScreen: View {
                 .font(.system(size: 11))
                 .foregroundStyle(Ink.mist.opacity(0.55))
                 .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.top, 10)
                 .transition(Moves.bottom(late: flight.comingHome))
         }
@@ -733,6 +775,8 @@ struct DriveScreen: View {
         let sound = SoundCue(phase: phase, flightOver: flight.flightOver)
         return content
             .onChange(of: model.running) { _, running in
+                // Home wakes up again after each drive.
+                if running { DriveScreen.homeAwake = false }
                 let f = flight
                 stored = f
                 if !running { openedMidDrive = false }
@@ -750,12 +794,12 @@ struct DriveScreen: View {
             .onChange(of: model.snapshot?.position, initial: true) { _, position in
                 if let position { home = position }
             }
-            // Upright, the whole screen follows the moment ([Cockpit.Scene]): stopped, a small speed
+            // The whole screen follows the moment ([Cockpit.Scene]). Upright: stopped, a small speed
             // and a big player; on the road, the speed grows and the player thins; fast or near a
-            // radar, the speed, one line of music and a small Stop. Across, Stop steps back on the road.
+            // radar, the speed, one line of music and a small Stop. Across: the speed grows and comes
+            // toward the middle, then the dock keeps only the music and a small Stop.
             .onChange(of: MomentCue(speed: model.snapshot?.speedKmh, alerting: Cockpit.alerting(model.snapshot)), initial: true) { _, cue in
                 change {
-                    $0.cruising = Cockpit.cruising(speedKmh: cue.speed, was: $0.cruising)
                     $0.moment = Cockpit.scene(speedKmh: cue.speed, alerting: cue.alerting, was: $0.moment)
                 }
             }
@@ -815,18 +859,19 @@ struct DriveScreen: View {
     /**
      * The arrival: the whole scene opens like a portal from the heart of the tunnel at the flash,
      * rushing in from a zoom, with a shock ring. At the stop it steps back and fades into the stars.
+     * Without the flight there is no tunnel to open from: the scene settles into place as it fades in.
      */
     private func movePortal(_ cue: PortalCue) {
         if cue.showMap {
             sceneUp = true
-            withAnimation(Moves.tween(PORTAL_MS)) { portal = 1 }
+            withAnimation(settings.flight ? Moves.tween(PORTAL_MS) : Moves.drift) { portal = 1 }
         } else if cue.running {
             sceneUp = true
             var still = Transaction()
             still.disablesAnimations = true
             withTransaction(still) { portal = 0 }
         } else if portal > 0 {
-            withAnimation(Moves.tween(CLOSE_MS)) {
+            withAnimation(settings.flight ? Moves.tween(CLOSE_MS) : Moves.glide) {
                 portal = 0
             } completion: {
                 if !model.running { sceneUp = false }
@@ -864,8 +909,7 @@ extension DriveScreen {
         var roadsWaited = false
         var demoLocked = 0
         var heardLocks = 0
-        var cruising = false
-        /** The moment the upright screen is laid out for. */
+        /** The moment the screen is laid out for. */
         var moment = Cockpit.Scene.stopped
         /** A drive that had reached the map just ended, with the animations on: the way back, the arrival backwards. */
         var comingHome = false
@@ -912,7 +956,6 @@ extension DriveScreen {
         let view: HomeView
         let media: Bool
         let shortcuts: Bool
-        let compact: Bool
         let update: Bool
         let crash: Bool
         let trip: Bool
@@ -1051,102 +1094,6 @@ extension DriveScreen {
             stops.map { Gradient.Stop(color: Color.black.opacity(min(max($0.opacity, 0), 1)), location: $0.at) }
         }
     }
-
-    /** Compose's springs and easings, and the screen's transitions. */
-    enum Moves {
-        /** Compose's spring(dampingRatio, stiffness), unit mass. */
-        static func spring(_ damping: Double, _ stiffness: Double) -> Animation {
-            .spring(response: 2 * .pi / stiffness.squareRoot(), dampingFraction: damping)
-        }
-
-        /** FastOutSlowIn, Compose's default tween. */
-        static func tween(_ ms: Int, delay: Int = 0) -> Animation {
-            .timingCurve(0.4, 0, 0.2, 1, duration: Double(ms) / 1_000).delay(Double(delay) / 1_000)
-        }
-
-        static func linearOutSlowIn(_ ms: Int) -> Animation {
-            .timingCurve(0, 0, 0.2, 1, duration: Double(ms) / 1_000)
-        }
-
-        static func easeOutBack(_ ms: Int, delay: Int) -> Animation {
-            .timingCurve(0.34, 1.56, 0.64, 1, duration: Double(ms) / 1_000).delay(Double(delay) / 1_000)
-        }
-
-        static let fastOutSlowInCurve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.4, y: 0), endControlPoint: UnitPoint(x: 0.2, y: 1))
-        static let linearOutSlowInCurve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0, y: 0), endControlPoint: UnitPoint(x: 0.2, y: 1))
-
-        static func fade(_ animation: Animation) -> AnyTransition { AnyTransition.opacity.animation(animation) }
-
-        static func zoom(_ from: CGFloat, _ animation: Animation) -> AnyTransition {
-            AnyTransition.scale(scale: from).animation(animation)
-        }
-
-        /** Slides in from (out to) [share] of its own height below. */
-        static func rise(_ share: CGFloat, _ animation: Animation) -> AnyTransition {
-            AnyTransition.modifier(active: Rise(share: share), identity: Rise(share: 0)).animation(animation)
-        }
-
-        /** Unveiled from the bottom up (Compose's expandVertically). */
-        static func reveal(_ animation: Animation) -> AnyTransition {
-            AnyTransition.modifier(active: Reveal(shown: 0), identity: Reveal(shown: 1)).animation(animation)
-        }
-
-        static let rushPast = fade(tween(450)).combined(with: zoom(2.4, tween(600)))
-        static let landing = fade(tween(250, delay: 50)).combined(with: zoom(1.5, spring(0.65, 400)))
-        static let stepBack = fade(tween(250)).combined(with: zoom(0.85, tween(400)))
-        /** The take-off backwards: home comes back from the viewer's side, the way it left, and lands with a little give. */
-        static let homecomingIn = fade(tween(300, delay: 450)).combined(with: zoom(2.4, easeOutBack(750, delay: 400)))
-        /** Without the animations: home simply back, at once. */
-        static let quickIn = fade(tween(300, delay: 100)).combined(with: zoom(0.92, spring(0.8, 400)))
-        static let cutShortIn = fade(tween(700, delay: 350)).combined(with: zoom(0.55, spring(0.75, 50)))
-        /** The drive's cards step back and fade with the scene. */
-        static let driveOut = fade(tween(220)).combined(with: zoom(0.9, tween(320)))
-        /** Chips pop in with a spring and shrink away. */
-        static let chip = AnyTransition.asymmetric(
-            insertion: fade(tween(300)).combined(with: zoom(0.7, spring(0.6, 1_500))),
-            removal: fade(tween(200)).combined(with: zoom(0.85, tween(200)))
-        )
-        static let banner = fade(tween(300)).combined(with: reveal(spring(1, 400)))
-
-        /** Home's buttons rise back into place (after a drive, once the Earth has drifted away) and sink away at Start. */
-        static func bottom(late: Bool) -> AnyTransition {
-            let insertion = late
-                ? fade(tween(400, delay: 650)).combined(with: AnyTransition.move(edge: .bottom).animation(easeOutBack(600, delay: 550)))
-                : fade(tween(500, delay: 400)).combined(with: AnyTransition.move(edge: .bottom).animation(spring(0.8, 200)))
-            return .asymmetric(insertion: insertion, removal: fade(tween(200)).combined(with: rise(0.5, tween(300))))
-        }
-    }
-
-    /** Offsets the content by a share of its own height. */
-    fileprivate struct Rise: ViewModifier, Animatable {
-        var share: CGFloat
-        var animatableData: CGFloat {
-            get { share }
-            set { share = newValue }
-        }
-
-        func body(content: Content) -> some View {
-            let share = self.share
-            return content.visualEffect { effect, proxy in
-                effect.offset(y: proxy.size.height * share)
-            }
-        }
-    }
-
-    /** Shows the bottom [shown] share of the content. */
-    fileprivate struct Reveal: ViewModifier, Animatable {
-        var shown: CGFloat
-        var animatableData: CGFloat {
-            get { shown }
-            set { shown = newValue }
-        }
-
-        func body(content: Content) -> some View {
-            content.mask(alignment: .bottom) {
-                Rectangle().scaleEffect(x: 1, y: max(shown, 0.001), anchor: .bottom)
-            }
-        }
-    }
 }
 
 // MARK: - Scene
@@ -1165,6 +1112,8 @@ extension DriveScreen {
         var portal: Double
         var page: Double
         let running: Bool
+        /** The take-off animation is on: the scene opens like a portal, else it settles in as it fades. */
+        let flight: Bool
         let landscape: Bool
         let size: CGSize
         /** Where the scene is drawn: the whole screen upright, a panel right of the dock across. */
@@ -1192,8 +1141,8 @@ extension DriveScreen {
         var body: some View {
             let k = portal
             // Opening: a portal from the heart. Leaving: the whole scene steps back and fades.
-            let scale = running ? 1.35 - 0.35 * k : 0.88 + 0.12 * k
-            let alpha = running ? (k <= 0 ? 0 : 1) : k
+            let scale = !running ? 0.94 + 0.06 * k : flight ? 1.35 - 0.35 * k : 1.05 - 0.05 * k
+            let alpha = running && flight ? (k <= 0 ? 0 : 1) : k
             // Landscape: the scene is a panel right of the dock, its corners round, as on a car's screen.
             let shape = RoundedRectangle(cornerRadius: landscape ? DriveScreen.panelRadius : 0, style: .continuous)
             ZStack(alignment: .topLeading) {
@@ -1306,7 +1255,7 @@ extension DriveScreen {
         /** Shows the scene through a circle around the tunnel's heart, with a soft rim; open: no mask. */
         @ViewBuilder
         private func portalMask(_ progress: Double) -> some View {
-            if running && progress < 1 {
+            if running && flight && progress < 1 {
                 let r = CGFloat(min(max(progress * 1.15, 0.001), 1.15))
                 RadialGradient(
                     stops: [
@@ -1339,54 +1288,76 @@ extension DriveScreen {
 // MARK: - Home
 
 extension DriveScreen {
-    /** Home: the logo, big, breathing with a red glow, the name, one quiet line on the radars in memory (counting up). */
-    fileprivate struct IdleHome: View {
-        let data: DataStatus
-        /** The logo's side, by the screen. */
-        let logo: CGFloat
-        @State private var counted = 0.0
-        /** Each time home appears (opening, back from a drive), the red glow blooms wide and settles. */
-        @State private var bloom = 1.0
+    /** Home has already woken up (its glow bloomed, its radars counted) since the app opened or the last drive. */
+    nonisolated(unsafe) private static var homeAwake = false
+
+    /** Home's logo, big, breathing with a red glow. */
+    fileprivate struct HomeLogo: View {
+        let size: CGFloat
+        /** Home wakes up (the app opens, a drive ends): the red glow blooms wide and settles. */
+        @State private var bloom = DriveScreen.homeAwake ? 0.0 : 1.0
 
         var body: some View {
-            VStack(spacing: 0) {
-                PhaseAnimator([false, true]) { up in
-                    // The drawing leaves a margin for the icon's masks: the box is lower than the
-                    // picture, which spills over it evenly, so the name sits close under the arc.
-                    ZStack {
-                        Circle()
-                            .fill(RadialGradient(colors: [Ink.red, Ink.red.opacity(0)], center: .center, startRadius: 0, endRadius: logo * 0.4))
-                            .frame(width: logo * 0.8, height: logo * 0.8)
-                            .opacity((up ? 0.28 : 0.10) + 0.35 * bloom)
-                            .scaleEffect((up ? 1.04 : 0.96) * (1 + 0.7 * bloom))
-                        ZenithLogo()
-                            .frame(width: logo, height: logo)
-                            .scaleEffect(up ? 1.04 : 0.96)
-                    }
-                    .frame(height: logo * 0.72)
-                } animation: { _ in
-                    Moves.tween(2_200)
+            PhaseAnimator([false, true]) { up in
+                // The drawing leaves a margin for the icon's masks: the box is lower than the
+                // picture, which spills over it evenly, so the name sits close under the arc.
+                ZStack {
+                    Circle()
+                        .fill(RadialGradient(colors: [Ink.red, Ink.red.opacity(0)], center: .center, startRadius: 0, endRadius: size * 0.4))
+                        .frame(width: size * 0.8, height: size * 0.8)
+                        .opacity((up ? 0.28 : 0.10) + 0.35 * bloom)
+                        .scaleEffect((up ? 1.04 : 0.96) * (1 + 0.7 * bloom))
+                    ZenithLogo()
+                        .frame(width: size, height: size)
+                        .scaleEffect(up ? 1.04 : 0.96)
                 }
-                .contentShape(Rectangle())
-                // Hidden: a long press on the logo starts the simulated drive.
-                .onLongPressGesture {
-                    UiSound.play(.success, long: true)
-                    DriveEngine.shared.start(origin: .demo)
-                }
-                Text("Zenith")
-                    .font(.system(size: 44, weight: .bold))
-                    .tracking(-1)
-                    .foregroundStyle(Zen.text)
-                Color.clear.frame(height: 10)
-                // The radars in memory count up as the screen opens, like a dashboard waking up.
-                RadarCount(value: counted, total: data.radarCount, updated: data.radarsUpdated)
-                    .animation(Moves.tween(1_400), value: counted)
+                .frame(height: size * 0.72)
+            } animation: { _ in
+                Moves.tween(2_200)
+            }
+            // The arc alone, not the empty square round it.
+            .contentShape(Circle().inset(by: size * 0.06))
+            // Hidden: a long press on the logo starts the simulated drive.
+            .onLongPressGesture {
+                UiSound.play(.success, long: true)
+                DriveEngine.shared.start(origin: .demo)
             }
             .onAppear {
-                counted = Double(data.radarCount)
-                withAnimation(Moves.tween(1_600).delay(0.9)) { bloom = 0 }
+                withAnimation(Moves.tween(1_600).delay(0.6)) { bloom = 0 }
             }
-            .onChange(of: data.radarCount) { _, n in counted = Double(n) }
+        }
+    }
+
+    fileprivate struct HomeName: View {
+        let size: CGFloat
+
+        var body: some View {
+            Text("Zenith")
+                .font(.system(size: size, weight: .bold))
+                .tracking(-size / 44)
+                .foregroundStyle(Zen.text)
+                .lineLimit(1)
+        }
+    }
+
+    /** One quiet line on the radars in memory; they count up as home wakes, like a dashboard. */
+    fileprivate struct RadarsLine: View {
+        let data: DataStatus
+        @State private var counted = 0.0
+
+        var body: some View {
+            RadarCount(value: counted, total: data.radarCount, updated: data.radarsUpdated)
+                .onAppear {
+                    if DriveScreen.homeAwake {
+                        counted = Double(data.radarCount)
+                    } else {
+                        withAnimation(Moves.tween(1_400)) { counted = Double(data.radarCount) }
+                        DriveScreen.homeAwake = true
+                    }
+                }
+                .onChange(of: data.radarCount) { _, n in
+                    withAnimation(Moves.tween(1_400)) { counted = Double(n) }
+                }
         }
     }
 
@@ -1488,30 +1459,30 @@ extension DriveScreen {
             let dataChip = data.loading || data.error != nil
             VStack(alignment: .leading, spacing: 6) {
                 if demoChip {
-                    Chip(text: "Démo · trajet simulé", dot: Ink.blue).transition(Moves.chip)
+                    Chip(text: "Démo · trajet simulé", dot: Ink.blue).transition(Moves.appear())
                 }
                 if tunnelChip {
-                    Chip(text: "Tunnel · position estimée", dot: Ink.orange).transition(Moves.chip)
+                    Chip(text: "Tunnel · position estimée", dot: Ink.orange).transition(Moves.appear())
                 }
                 if lostChip, let outage {
-                    Chip(text: outage.label, dot: Ink.orange).transition(Moves.chip)
+                    Chip(text: outage.label, dot: Ink.orange).transition(Moves.appear())
                 }
                 if patrolChip {
-                    Chip(text: "Voiture radar possible", dot: Ink.orange).transition(Moves.chip)
+                    Chip(text: "Voiture radar possible", dot: Ink.orange).transition(Moves.appear())
                 }
                 if zoneChip {
                     let km = max(1, Int(((zone?.remainingM ?? 0) / 1_000).rounded()))
-                    Chip(text: "Itinéraire de contrôle · \(km) km", dot: Ink.orange).transition(Moves.chip)
+                    Chip(text: "Itinéraire de contrôle · \(km) km", dot: Ink.orange).transition(Moves.appear())
                 }
                 if gpsChip {
-                    Chip(text: gpsText(good: gpsGood), dot: gpsGood ? Ink.green : Ink.orange).transition(Moves.chip)
+                    Chip(text: gpsText(good: gpsGood), dot: gpsGood ? Ink.green : Ink.orange).transition(Moves.appear())
                 }
                 if dataChip {
                     Chip(text: data.error ?? "Chargement des routes…", dot: data.error != nil ? Ink.orange : Ink.dim)
-                        .transition(Moves.chip)
+                        .transition(Moves.appear())
                 }
             }
-            .animation(Moves.spring(0.6, 1_500), value: [demoChip, tunnelChip, lostChip, patrolChip, zoneChip, gpsChip, dataChip])
+            .animation(Moves.glide, value: [demoChip, tunnelChip, lostChip, patrolChip, zoneChip, gpsChip, dataChip])
             .task(id: [gpsGood, running]) {
                 if gpsGood {
                     if await DriveScreen.pause(3_000) { showGps = false }
@@ -1563,7 +1534,7 @@ extension DriveScreen {
                     .glass(shape)
                     .tap(shape: shape, lift: 1.03) { Updater.shared.install() }
                     .padding(.top, 8)
-                    .transition(Moves.banner)
+                    .transition(Moves.appear())
             }
         }
     }
@@ -1587,7 +1558,7 @@ extension DriveScreen {
                         CrashGuard.shared.clear()
                     }
                     .padding(.top, 8)
-                    .transition(Moves.banner)
+                    .transition(Moves.appear())
             }
         }
 
@@ -1626,6 +1597,9 @@ extension DriveScreen {
         /** The width the column gives it. */
         let room: CGFloat
         let comingHome: Bool
+        var homeHeight: CGFloat = 68
+        /** At the foot of the landscape dock while driving: its width is the dock's. */
+        var docked = false
         let onOpenSettings: () -> Void
 
         /** The bar is never wider than this (a tablet upright). */
@@ -1635,7 +1609,7 @@ extension DriveScreen {
             let home = !running
             let small = driving && !full
             let shortcuts = driving && full && !navApps.isEmpty
-            let height: CGFloat = home ? 68 : small ? 42 : 56
+            let height: CGFloat = home ? homeHeight : small ? 42 : docked ? 52 : 56
             let inset: CGFloat = home ? 6 : 0
             HStack(spacing: 0) {
                 if shortcuts, let first = navApps.first {
@@ -1645,7 +1619,7 @@ extension DriveScreen {
                     }
                     .transition(Self.appFold)
                 }
-                StartStop(running: running, compact: small, fontSize: small ? 15 : 18, inBar: true)
+                StartStop(running: running, compact: small, fontSize: small || docked && running ? 15 : 18)
                 if shortcuts, navApps.count > 1 {
                     HStack(spacing: 0) {
                         BarHairline()
@@ -1663,25 +1637,18 @@ extension DriveScreen {
                         .tap(shape: Circle(), sound: .open, lift: 1.1, action: onOpenSettings)
                         .accessibilityLabel("Réglages")
                         .padding(.leading, 6)
-                        .transition(.asymmetric(
-                            insertion: Moves.fade(Moves.tween(400, delay: comingHome ? 650 : 300))
-                                .combined(with: Moves.zoom(0.7, Moves.spring(0.8, 400).delay(comingHome ? 0.65 : 0.3))),
-                            removal: Moves.fade(Moves.tween(150)).combined(with: Moves.zoom(0.8, Moves.tween(300)))
-                        ))
+                        .transition(Moves.appear(delay: comingHome ? 0.65 : Moves.turn(3), from: 0.75))
                 }
             }
             .padding(inset)
-            .frame(width: min(room, Self.maxWidth) * (small ? 0.42 : 1), height: height)
+            .frame(width: min(room, Self.maxWidth) * (small && !docked ? 0.42 : 1), height: height)
             // The bar's glass lies behind, unclipped: Start's ring of light may leave it.
             .background { Color.clear.glass(Capsule()) }
-            .animation(Moves.spring(0.85, 200), value: height)
+            .animation(Moves.glide, value: height)
         }
 
         /** The shortcuts arrive after the speed and the music, and fold away on a fast road or near a radar. */
-        private static let appFold = AnyTransition.asymmetric(
-            insertion: Moves.fade(Moves.tween(400, delay: 350)).combined(with: Moves.zoom(0.9, Moves.spring(0.8, 400))),
-            removal: Moves.fade(Moves.tween(200)).combined(with: Moves.zoom(0.85, Moves.tween(350)))
-        )
+        private static let appFold = Moves.appear(delay: Moves.turn(3))
     }
 
     /** Between two parts of the bottom bar (46 % of its height). */
@@ -1731,72 +1698,44 @@ extension DriveScreen {
     fileprivate struct StartStop: View {
         let running: Bool
         let compact: Bool
-        /** In the landscape dock: one height whatever the speed (nothing moves under the finger). Nil: its room's. */
-        var height: CGFloat? = nil
-        /** Smaller in the landscape dock. */
-        var fontSize: CGFloat = 18
-        /** Part of the bottom bar: a pill, white at home, and no glass of its own while driving (the bar's). */
-        var inBar = false
+        let fontSize: CGFloat
 
         var body: some View {
-            let shape = inBar ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            surface(shape) {
-                ZStack {
-                    // The word rolls over, like a switch flipping.
-                    if running {
-                        Text("Arrêter").foregroundStyle(Ink.stopRed).transition(Self.roll)
-                    } else {
-                        Text("Démarrer").foregroundStyle(Zen.onProminent).transition(Self.roll)
-                    }
+            ZStack {
+                // The word rolls over, like a switch flipping.
+                if running {
+                    Text("Arrêter").foregroundStyle(Ink.stopRed).transition(Moves.roll)
+                } else {
+                    Text("Démarrer").foregroundStyle(Zen.onProminent).transition(Moves.roll)
                 }
-                .font(.system(size: fontSize, weight: .semibold))
-                .clipped()
-                .opacity(compact ? 0.7 : 1)
-                .animation(Moves.tween(500), value: compact)
-                .frame(maxWidth: .infinity)
-                .frame(height: height)
-                .frame(maxHeight: height == nil ? .infinity : nil)
             }
-            .animation(Moves.spring(1, 1_500), value: running)
+            .font(.system(size: fontSize, weight: .semibold))
+            .opacity(compact ? 0.7 : 1)
+            .animation(Moves.fadeIn, value: compact)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // The white of Start alone; clear while driving, the glass is the bar's.
+            .background(Zen.prominent.opacity(running ? 0 : 1))
+            .clipShape(Capsule())
+            .contentShape(Capsule())
+            .animation(Moves.touch, value: running)
             // Only the touch: the flight and the way back are the sound. Without them, Start and Stop have their own.
-            .tap(shape: shape, sound: SettingsStore.shared.flight ? .silent : running ? .off : .on, lift: 1.04, glow: running ? PressLight : PressShade) {
+            .tap(shape: Capsule(), sound: SettingsStore.shared.flight ? .silent : running ? .off : .on, lift: 1.04, glow: running ? PressLight : PressShade) {
                 if running { DriveEngine.shared.stopByHand() } else { DriveEngine.shared.start() }
             }
             // At home, the button sends out a soft ring of light now and then: the one thing to touch.
             .background {
-                if !running { StartRing(pill: inBar) }
+                if !running { StartRing() }
             }
         }
-
-        /** Its own glass; in the bar, the white of Start alone, clear while driving. */
-        @ViewBuilder
-        private func surface<Content: View>(_ shape: AnyShape, @ViewBuilder label: () -> Content) -> some View {
-            if inBar {
-                label()
-                    .background(Zen.prominent.opacity(running ? 0 : 1))
-                    .clipShape(shape)
-                    .contentShape(shape)
-            } else {
-                label().glass(shape, color: running ? Glass : Zen.prominent)
-            }
-        }
-
-        private static let roll = AnyTransition.asymmetric(
-            insertion: AnyTransition.move(edge: .bottom).animation(Moves.spring(0.75, 400)).combined(with: Moves.fade(Moves.tween(250))),
-            removal: AnyTransition.move(edge: .top).animation(Moves.tween(250)).combined(with: Moves.fade(Moves.tween(200)))
-        )
     }
 
-    /** The ring of light leaving the Start button every 2.6 s; [pill]: round the bar's pill. */
+    /** The ring of light leaving the Start button every 2.6 s. */
     fileprivate struct StartRing: View {
-        let pill: Bool
-
         var body: some View {
             KeyframeAnimator(initialValue: 0.0, repeating: true) { wave in
                 let k = min(wave / 0.7, 1)
                 let grow = CGFloat(10 * k)
-                let ring = pill ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: 18 + grow, style: .continuous))
-                ring.stroke(Zen.prominent.opacity(wave > 0.7 ? 0 : 0.35 * (1 - k)), lineWidth: 1.5)
+                Capsule().stroke(Zen.prominent.opacity(wave > 0.7 ? 0 : 0.35 * (1 - k)), lineWidth: 1.5)
                     .padding(-grow)
             } keyframes: { _ in
                 KeyframeTrack(\.self) {
@@ -1820,11 +1759,10 @@ private struct TopStrip: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if visible { ClockLabel() }
+            if visible { ClockLabel().transition(Moves.mist()) }
         }
         .frame(maxHeight: .infinity, alignment: .center)
-        .transition(.opacity)
-        .animation(DriveScreen.Moves.tween(500, delay: visible ? 300 : 0), value: visible)
+        .animation(Moves.fadeIn, value: visible)
         .allowsHitTesting(false)
     }
 }
@@ -1901,7 +1839,7 @@ extension DriveScreen {
         let snapshot: Snapshot?
         /** Straight from each GPS fix, ahead of the rest of the drive (the demo has only its snapshot). */
         let speed: Int?
-        /** The ring's size: upright, as big as the moment asks; across, as big as the room allows. It glides to a new one. */
+        /** The ring's size: as big as the moment asks. It glides to a new one. */
         var ring: CGFloat = 260
         /** A soft shadow behind the ring: near a radar the map is whole and bright under the speed. */
         var shade = false
@@ -1931,21 +1869,21 @@ extension DriveScreen {
                         .stroke(Zen.text.opacity(0.1), style: StrokeStyle(lineWidth: 6 * k, lineCap: .round))
                     RingArc(to: fill)
                         .stroke(color, style: StrokeStyle(lineWidth: 6 * k, lineCap: .round))
-                        .animation(Moves.spring(0.9, 300), value: fill)
-                        .animation(Moves.spring(1, 1_500), value: color)
+                        .animation(Moves.glide, value: fill)
+                        .animation(Moves.fadeIn, value: color)
                     if let tick = Cockpit.gaugeTick(limitKmh: limit) {
                         RingTick(at: tick, reach: 11 * k)
                             .stroke(over ? Zen.text : Ink.red, style: StrokeStyle(lineWidth: 3 * k, lineCap: .round))
-                            .animation(Moves.spring(0.55, 200), value: tick)
-                            .animation(Moves.spring(1, 1_500), value: over)
-                            .transition(Moves.fade(Moves.tween(300)))
+                            .animation(Moves.arrive, value: tick)
+                            .animation(Moves.fadeIn, value: over)
+                            .transition(Moves.fade(Moves.fadeIn))
                     }
                     VStack(spacing: 2 * k) {
                         // Short roll between two fixes: the number glides but keeps up with the car.
                         SpeedDigits(value: Double(speed ?? 0), known: speed != nil, size: 108 * k)
                             .animation(Moves.linearOutSlowIn(250), value: speed)
                             .foregroundStyle(color)
-                            .animation(Moves.spring(1, 1_500), value: color)
+                            .animation(Moves.fadeIn, value: color)
                             // Waiting for the GPS: the dashes breathe instead of sitting still.
                             .phaseAnimator([0.35, 1.0]) { content, alpha in
                                 content.opacity(speed == nil ? alpha : 1)
@@ -1964,7 +1902,7 @@ extension DriveScreen {
                         LimitSign(limit: limit, uncertain: snapshot?.limitSource?.isGuess == true, size: 60 * k, rain: RainBadge.kind(snapshot))
                             .shadow(color: .black.opacity(0.5), radius: 12, y: 8)
                             .position(x: ring / 2, y: ring * 0.885)
-                            .transition(Moves.fade(Moves.spring(1, 400)))
+                            .transition(Moves.appear(from: 0.6))
                     }
                 }
                 .frame(width: ring, height: ring)
@@ -1991,7 +1929,7 @@ extension DriveScreen {
                     .position(x: geo.size.width / 2, y: geo.size.height / 2)
                 }
                 .opacity(shade ? 1 : 0)
-                .animation(Moves.tween(500), value: shade)
+                .animation(Moves.drift, value: shade)
                 .allowsHitTesting(false)
             }
         }
@@ -2106,10 +2044,10 @@ extension DriveScreen {
                 if rain != nil {
                     PrecipBadge(kind: lastRain, size: size * 0.4)
                         .offset(x: size * 0.12, y: -size * 0.08)
-                        .transition(.scale(scale: 0.3).combined(with: .opacity))
+                        .transition(Moves.mark)
                 }
             }
-            .animation(.spring(response: 0.55, dampingFraction: 0.45), value: rain != nil)
+            .animation(Moves.pop, value: rain != nil)
             .onAppear {
                 pops += 1
                 if let rain { lastRain = rain }
@@ -2194,27 +2132,6 @@ private struct TileLabel: View {
     }
 }
 
-/** A square glass tile of the landscape dock, its name under it (DockTile in DriveScreen.kt). */
-private struct DockTile<Content: View>: View {
-    let label: String
-    let size: CGFloat
-    let sound: UiSound.Kind?
-    let action: () -> Void
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
-        VStack(spacing: 0) {
-            content()
-                .frame(width: size, height: size)
-                .glass(shape)
-                .tap(shape: shape, sound: sound, lift: 1.1, action: action)
-                .accessibilityLabel(label)
-            TileLabel(text: label)
-        }
-    }
-}
-
 /**
  * A navigation app in the landscape dock: its own icon ([NavAppIcons]), else a coloured tile with
  * an arrow (our own drawing); its name under it.
@@ -2282,7 +2199,7 @@ private struct MusicTile: View {
             .frame(width: size, height: size)
             .glass(shape)
             .overlay { shape.strokeBorder(Zen.text.opacity(open ? 0.85 : 0), lineWidth: 2) }
-            .animation(DriveScreen.Moves.tween(250), value: open)
+            .animation(Moves.fadeIn, value: open)
             .tap(shape: shape, sound: sound, lift: 1.1) {
                 if media == nil { MusicCenter.shared.openMusicApp() } else { onToggle() }
             }

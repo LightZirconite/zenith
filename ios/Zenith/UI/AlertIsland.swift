@@ -13,8 +13,8 @@ extension DriveScreen {
      * On an iPhone with a Dynamic Island it rests as a black pill exactly over the hardware island
      * (so it cannot be seen) and grows out of it: iOS hides an app's own Live Activity from the
      * Dynamic Island while the app is in front, so the drive screen draws it there itself. On an
-     * iPhone with a notch (or none) and across, it sits just under the top of the safe area and is
-     * hidden at rest. The shape springs to each size; its content fades in just after the shape
+     * iPhone with a notch (or none), it sits just under the top of the safe area and is hidden at
+     * rest. Across, it sits in the panel, over the map, beside the speed ([Cockpit.mapRoomAcross]). The shape springs to each size; its content fades in just after the shape
      * starts growing and fades out first when it shrinks.
      */
     struct AlertIsland: View {
@@ -30,7 +30,17 @@ extension DriveScreen {
         /** The whole screen's width, safe area included. */
         let screenWidth: CGFloat
         let safeTop: CGFloat
-        let landscape: Bool
+        /** Landscape: the scene's panel on the whole screen; nil upright. */
+        let panel: CGRect?
+
+        private var landscape: Bool { panel != nil }
+
+        /** The width the island may take, and its middle: the map's side of the panel across. */
+        private var room: (width: CGFloat, middle: CGFloat) {
+            guard let panel else { return (screenWidth, screenWidth / 2) }
+            let width = Cockpit.mapRoomAcross(panel.size)
+            return (width, panel.minX + width / 2)
+        }
 
         /** The hardware Dynamic Island, from the top of the screen. */
         private static let hardware = CGSize(width: 126, height: 37)
@@ -55,13 +65,14 @@ extension DriveScreen {
             .background(outline.fill(Color.black))
             .clipShape(outline)
             .opacity(look.alpha)
-            .animation(Moves.spring(0.75, 400), value: mode)
+            .animation(Moves.arrive, value: mode)
             // VoiceOver reads what the island says, and hears it when it changes.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken(mode, alert: alert))
             .accessibilityAddTraits(.updatesFrequently)
             .accessibilityHidden(mode == .idle)
-            .padding(.top, island ? Self.hardwareTop : safeTop + 6)
+            .padding(.top, panel.map { $0.minY + 8 } ?? (island ? Self.hardwareTop : safeTop + 6))
+            .offset(x: room.middle - screenWidth / 2)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .onChange(of: mode) { _, now in
                 guard now != .idle, UIAccessibility.isVoiceOverRunning else { return }
@@ -76,7 +87,7 @@ extension DriveScreen {
 
         /** Size, corner and opacity of the island in [mode]. */
         private func shape(_ mode: IslandMode, island: Bool) -> (size: CGSize, radius: CGFloat, alpha: Double) {
-            let wide = max(0, min(screenWidth - 24, landscape ? 420 : 370))
+            let wide = max(0, min(room.width - 24, landscape ? 420 : 370))
             switch mode {
             case .idle:
                 if island { return (Self.hardware, 19, 1) }
@@ -134,10 +145,7 @@ extension DriveScreen {
         }
 
         /** In just after the shape starts growing; out at once, before it shrinks. */
-        private static let contentFade = AnyTransition.asymmetric(
-            insertion: AnyTransition.opacity.animation(.easeOut(duration: 0.2).delay(0.12)),
-            removal: AnyTransition.opacity.animation(.easeOut(duration: 0.1))
-        )
+        private static let contentFade = Moves.mist(delay: 0.08)
 
         /** A radar ahead: what and how far, then where, the countdown and its limit. */
         private func approach(_ alert: AlertInfo, island: Bool, width: CGFloat) -> some View {

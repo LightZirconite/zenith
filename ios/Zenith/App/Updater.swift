@@ -187,71 +187,59 @@ struct UpdateWindow: View {
 
     var body: some View {
         let button = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        ZStack(alignment: .bottom) {
-            Color.black.opacity(0.55).ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture {}
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 12) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Self.green))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Mise à jour prête")
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(Zen.text)
-                        Text("Version \(version) · tu as la \(updater.currentVersion)")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Zen.dim)
-                    }
-                }
-                // On a small or lying screen the notes scroll, the buttons stay in sight.
-                ViewThatFits(in: .vertical) {
-                    changes
-                    ScrollView { changes }
-                }
-                Text(updater.sideStoreMissing
-                    ? "SideStore ne s'est pas ouvert. Ouvre-le toi-même : la mise à jour t'y attend."
-                    : "SideStore s'ouvre et te demande de confirmer. Zenith se ferme un instant : rouvre-le ensuite.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(updater.sideStoreMissing ? Self.orange : Zen.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 14)
-                Text("Installer maintenant")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .glass(button, color: Self.green)
-                    .tap(shape: button, sound: .open, glow: PressShade, action: onInstall)
-                    .padding(.top, 12)
-                if Bridge.shared.updateFirm(putOffs: putOffs) {
-                    Text(Bridge.shared.updateLaterLabel(putOffs: putOffs))
-                        .font(.system(size: 14))
+        GlassWindow {
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Self.green))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Mise à jour prête")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(Zen.text)
+                    Text("Version \(version) · tu as la \(updater.currentVersion)")
+                        .font(.system(size: 13))
                         .foregroundStyle(Zen.dim)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(Rectangle())
-                        .tap(shape: button, sound: .close, lift: 1.03, action: onLater)
-                        .padding(.top, 8)
-                } else {
-                    Text(Bridge.shared.updateLaterLabel(putOffs: putOffs))
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(Zen.text.opacity(0.85))
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .glass(button)
-                        .tap(shape: button, sound: .close, action: onLater)
-                        .padding(.top, 10)
                 }
             }
-            .padding(20)
-            .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .frame(maxWidth: 520)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
-            .transition(.move(edge: .bottom).combined(with: .scale(scale: 0.9)).combined(with: .opacity))
+            // On a small or lying screen the notes scroll, the buttons stay in sight.
+            ViewThatFits(in: .vertical) {
+                changes
+                ScrollView { changes }
+            }
+            Text(updater.sideStoreMissing
+                ? "SideStore ne s'est pas ouvert. Ouvre-le toi-même : la mise à jour t'y attend."
+                : "SideStore s'ouvre et te demande de confirmer. Zenith se ferme un instant : rouvre-le ensuite.")
+                .font(.system(size: 13))
+                .foregroundStyle(updater.sideStoreMissing ? Self.orange : Zen.dim)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 14)
+            Text("Installer maintenant")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.black)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .glass(button, color: Self.green)
+                .tap(shape: button, sound: .open, glow: PressShade, action: onInstall)
+                .padding(.top, 12)
+            if Bridge.shared.updateFirm(putOffs: putOffs) {
+                Text(Bridge.shared.updateLaterLabel(putOffs: putOffs))
+                    .font(.system(size: 14))
+                    .foregroundStyle(Zen.dim)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                    .tap(shape: button, sound: .close, lift: 1.03, action: onLater)
+                    .padding(.top, 8)
+            } else {
+                Text(Bridge.shared.updateLaterLabel(putOffs: putOffs))
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(Zen.text.opacity(0.85))
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .glass(button)
+                    .tap(shape: button, sound: .close, action: onLater)
+                    .padding(.top, 10)
+            }
         }
-        .onAppear { UiSound.play(.open) }
     }
 
     /** What it brings, and a word more once it has been put off twice. */

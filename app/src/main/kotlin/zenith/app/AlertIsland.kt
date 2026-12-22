@@ -4,13 +4,9 @@ import android.os.Build
 import android.view.RoundedCorner
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,12 +59,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import zenith.core.ActiveAlert
+import zenith.core.Cockpit
 import zenith.core.DriveSnapshot
 import zenith.core.HazardAhead
 import zenith.core.Island
 import zenith.core.SectionStatus
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import zenith.core.Moves
 
 private val IslandRed = Color(0xFFFF453A)
 private val IslandOrange = Color(0xFFFF9F0A)
@@ -77,6 +75,12 @@ private val IslandBlue = Color(0xFF3D8BFF)
 private val IslandYellow = Color(0xFFFFD60A)
 private val IslandDim = Color(0xFFEBEBF5).copy(alpha = 0.6f)
 private val IslandPale = Color(0xFFFFE1DC).copy(alpha = 0.8f)
+
+/** The island opens first, its new words sharpen inside it just after. */
+private const val ISLAND_WORDS_MS = 80
+
+/** Across, the island from the top of the panel, level with the chips it replaces. */
+private val ACROSS_TOP = 10.dp
 
 /** What the island holds: the data is kept with it, so a shrinking island still shows its last words. */
 private sealed interface IslandContent {
@@ -92,7 +96,8 @@ private sealed interface IslandContent {
  * The alert island: radars, sections and passes are not cards on the drive screen any more, a black
  * island grows out of the camera's punch hole and says what matters now (the same as the
  * iPhone's, which grows out of its Dynamic Island). The rules are [Island]'s, shared with the iPhone.
- * Laid over the whole screen (edge to edge); [passedAtMs] changes at each radar or section passed.
+ * Upright, laid over the whole screen (edge to edge). Across, laid over the scene's panel: it sits
+ * over the map, beside the speed ([Cockpit.mapRoomAcross]). [passedAtMs] changes at each radar or section passed.
  */
 @Composable
 fun AlertIsland(
@@ -148,10 +153,10 @@ fun AlertIsland(
             32.dp
         }
     }
-    val wide = if (landscape) 420.dp else 370.dp
-
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val bigWidth = minOf(maxWidth - 24.dp, wide)
+        // Across, there is no height for it above the speed: the map's side of the panel is its room.
+        val room = if (landscape) Cockpit.mapRoomAcross(maxWidth.value, maxHeight.value).dp else maxWidth
+        val bigWidth = minOf(room - 24.dp, if (landscape) 420.dp else 370.dp)
         val (w, h, r) = when (state) {
             Island.State.NONE -> Triple(30.dp, 30.dp, 15.dp)
             Island.State.APPROACH -> Triple(bigWidth, 88.dp, 30.dp)
@@ -160,11 +165,11 @@ fun AlertIsland(
             Island.State.PASSED -> Triple(230.dp, 37.dp, 19.dp)
             Island.State.HAZARD -> Triple(minOf(bigWidth, 290.dp), 40.dp, 20.dp)
         }
-        val grow = spring<Dp>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
+        val grow = Moves.ARRIVE.spec<Dp>()
         val width by animateDpAsState(w, grow, label = "islandW")
         val height by animateDpAsState(h, grow, label = "islandH")
         val radius by animateDpAsState(r, grow, label = "islandR")
-        val shown by animateFloatAsState(if (state == Island.State.NONE) 0f else 1f, tween(if (state == Island.State.NONE) 450 else 120), label = "islandAlpha")
+        val shown by animateFloatAsState(if (state == Island.State.NONE) 0f else 1f, tween(if (state == Island.State.NONE) Moves.FADE_IN_MS else Moves.FADE_OUT_MS), label = "islandAlpha")
         val halo by animateColorAsState(
             when (state) {
                 Island.State.APPROACH -> IslandOrange
@@ -174,15 +179,15 @@ fun AlertIsland(
                 Island.State.HAZARD -> IslandYellow
                 Island.State.NONE -> Color.Transparent
             },
-            tween(400),
+            tween(Moves.FADE_IN_MS),
             label = "islandHalo",
         )
-        val top = maxOf((holeCenterY - 15.dp).coerceAtLeast(4.dp), cornerSafeTop(maxWidth, width, radius, screenCorner))
+        val top = if (landscape) ACROSS_TOP else maxOf((holeCenterY - 15.dp).coerceAtLeast(4.dp), cornerSafeTop(maxWidth, width, radius, screenCorner))
         val shape = RoundedCornerShape(radius)
         val glow = if (state == Island.State.SLOW_DOWN) 0.5f else 0.32f
         Box(
             Modifier
-                .offset { IntOffset(((maxWidth - width) / 2).roundToPx(), top.roundToPx()) }
+                .offset { IntOffset(((room - width) / 2).roundToPx(), top.roundToPx()) }
                 .size(width, height)
                 .alpha(shown)
                 // Its colour as a soft light under it, no outline: the island stays a clean black shape.
@@ -195,7 +200,7 @@ fun AlertIsland(
                             radius = size.width * 0.62f,
                         ),
                         topLeft = Offset(-size.width * 0.15f, 0f),
-                        size = Size(size.width * 1.3f, size.height + size.width * 0.35f),
+                        size = Size(size.width * 1.3f, size.height + size.width * 0.62f),
                     )
                 }
                 .background(Brush.verticalGradient(listOf(Color(0xFF111115), Color.Black)), shape)
@@ -209,9 +214,10 @@ fun AlertIsland(
             AnimatedContent(
                 content,
                 contentKey = { it::class },
-                transitionSpec = { fadeIn(tween(220, delayMillis = 140)) togetherWith fadeOut(tween(120)) },
+                transitionSpec = { arriving(ISLAND_WORDS_MS) togetherWith leaving() },
                 label = "islandContent",
             ) { shownContent ->
+                Box(mist(ISLAND_WORDS_MS)) {
                 when (shownContent) {
                     is IslandContent.Approach -> Approach(shownContent)
                     is IslandContent.SlowDown -> SlowDown(shownContent)
@@ -219,6 +225,7 @@ fun AlertIsland(
                     is IslandContent.Passed -> Passed(shownContent.flash)
                     is IslandContent.Hazard -> HazardRow(shownContent.hazard)
                     IslandContent.None -> Box(Modifier.fillMaxSize())
+                }
                 }
             }
         }
@@ -276,7 +283,7 @@ private fun Distance(m: Double) {
 
 @Composable
 private fun Bar(progress: Float, color: Color, modifier: Modifier) {
-    val p by animateFloatAsState(progress, tween(300), label = "islandBar")
+    val p by animateFloatAsState(progress, Moves.GLIDE.spec(), label = "islandBar")
     Box(modifier.height(5.dp).background(Color.White.copy(alpha = 0.14f), CircleShape)) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(p).background(color, CircleShape))
     }

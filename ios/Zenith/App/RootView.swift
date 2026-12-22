@@ -3,8 +3,8 @@ import SwiftUI
 /**
  * The app's screens and the way between them (MainActivity on Android): the welcome while an
  * authorization is missing (never during a drive), the drive screen, the settings pushed over it
- * like an iOS stack (home slides a third to the left, recedes a little and darkens; the reverse on
- * the way back, on a spring without bounce). Each return to the app reads the authorizations again
+ * like an iOS stack (home slides a third to the left and darkens; the reverse on the way back, by the
+ * button or by a swipe from the left edge that holds the page). Each return to the app reads the authorizations again
  * and checks for an update, then every 2 minutes while Zenith stays in front.
  */
 struct RootView: View {
@@ -12,6 +12,8 @@ struct RootView: View {
     @State private var model = DriveModel.shared
     @State private var permissions = Permissions.shared
     @State private var showSettings = false
+    /** How far the finger holds the settings away from home, 0 to 1 ([edgeBack]). */
+    @State private var settingsPull: CGFloat = 0
     @AppStorage("onboarded") private var onboarded = false
     /** "Pas de Spotify": the invitation is not shown again (the settings still connect). */
     @AppStorage("spotify_declined") private var spotifyDeclined = false
@@ -61,21 +63,18 @@ struct RootView: View {
                     OnboardingView(returning: onboarded) {
                         onboarded = true
                     }
-                    .transition(.asymmetric(insertion: .opacity, removal: .scale(scale: 1.08).combined(with: .opacity)))
+                    .transition(.asymmetric(insertion: Moves.fade(Moves.fadeIn), removal: Moves.leaving(to: 1.06, misty: false)))
                     .zIndex(2)
                 } else {
                     if model.practicing {
                         // The driving-test practice: its own screen, no small window.
                         PracticeScreen()
-                            .transition(.opacity.combined(with: .scale(scale: 1.04)))
+                            .transition(Moves.appear(from: 1.04))
                             .zIndex(0)
                     } else {
-                        DriveScreen(onOpenSettings: { withAnimation(Self.push) { showSettings = true } })
-                            .offset(x: showSettings ? -geo.size.width / 3 : 0)
-                            .scaleEffect(showSettings ? 0.94 : 1)
-                            .overlay(Color.black.opacity(showSettings ? 0.45 : 0).allowsHitTesting(false).ignoresSafeArea())
-                            .allowsHitTesting(!showSettings)
-                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        DriveScreen(onOpenSettings: { withAnimation(Moves.glide) { showSettings = true } })
+                            .underneath(showSettings ? 1 - settingsPull : 0, width: geo.size.width)
+                            .transition(Moves.appear(from: Moves.leaveScale))
                             .zIndex(0)
                     }
                     // The small window's layer must be on screen for iOS to open it over Waze / Maps.
@@ -83,24 +82,25 @@ struct RootView: View {
                     if askSpotify {
                         SpotifyInvite(
                             onConnect: { spotify.connect() },
-                            onDecline: { withAnimation(.smooth(duration: 0.4)) { spotifyDeclined = true } }
+                            onDecline: { withAnimation(Moves.glide) { spotifyDeclined = true } }
                         )
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .transition(Moves.card)
                         .zIndex(0.5)
                     }
                     if showSettings {
-                        SettingsView(onBack: { withAnimation(Self.push) { showSettings = false } })
+                        SettingsView(pull: $settingsPull, onBack: closeSettings)
+                            .offset(x: geo.size.width * settingsPull)
                             .transition(.move(edge: .trailing))
                             .zIndex(1)
                     }
                     if whatsNewOpen {
                         WhatsNewWindow(state: whatsNew.state) { whatsNew.close() }
-                        .transition(.opacity)
+                        .transition(Moves.fade(Moves.fadeIn))
                         .zIndex(3)
                     }
                     if updateOpen, case .available(let version, let notes) = updater.state {
                         UpdateWindow(version: version, notes: notes, onInstall: { updater.install() }, onLater: { updater.putOff() })
-                            .transition(.opacity)
+                            .transition(Moves.fade(Moves.fadeIn))
                             .zIndex(3)
                     }
                     if autoInviteOpen {
@@ -111,18 +111,18 @@ struct RootView: View {
                                 MotionStarter.shared.sync()
                             }
                         }
-                        .transition(.opacity)
+                        .transition(Moves.fade(Moves.fadeIn))
                         .zIndex(3)
                     }
                 }
             }
         }
-        .animation(.smooth(duration: 0.5), value: showWelcome)
-        .animation(.smooth(duration: 0.5), value: model.practicing)
-        .animation(.spring(response: 0.5, dampingFraction: 0.85), value: askSpotify)
-        .animation(.spring(response: 0.5, dampingFraction: 0.82), value: whatsNewOpen)
-        .animation(.spring(response: 0.5, dampingFraction: 0.82), value: autoInviteOpen)
-        .animation(.spring(response: 0.5, dampingFraction: 0.82), value: updateOpen)
+        .animation(Moves.glide, value: showWelcome)
+        .animation(Moves.glide, value: model.practicing)
+        .animation(Moves.arrive, value: askSpotify)
+        .animation(Moves.arrive, value: whatsNewOpen)
+        .animation(Moves.arrive, value: autoInviteOpen)
+        .animation(Moves.arrive, value: updateOpen)
         .task(id: updateWanted) {
             updateReady = false
             guard updateWanted else { return }
@@ -146,7 +146,7 @@ struct RootView: View {
         }
         // The practice started from the settings: they go, its screen shows.
         .onChange(of: model.practicing) { _, practicing in
-            if practicing { withAnimation(Self.push) { showSettings = false } }
+            if practicing { closeSettings() }
         }
         // On home, a moment after it settles (the welcome screen or the way back): the notes of an update.
         .task(id: WhatsNewCue(home: !showWelcome && !model.running && !showSettings && onboarded, active: scenePhase == .active)) {
@@ -175,8 +175,12 @@ struct RootView: View {
         }
     }
 
-    /** iOS's push: a spring without bounce. */
-    static let push = Animation.spring(response: 0.45, dampingFraction: 1)
+    private func closeSettings() {
+        withAnimation(Moves.glide) {
+            showSettings = false
+            settingsPull = 0
+        }
+    }
 
     /** When to look for an update's notes: home shown, Zenith in front. */
     private struct WhatsNewCue: Equatable {
@@ -241,53 +245,41 @@ private struct AutoStartInviteWindow: View {
     let onAnswer: (Bool) -> Void
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            Color.black.opacity(0.55).ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture {}
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 12) {
-                    Image(systemName: "car.fill")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color(.sRGB, red: 0x34 / 255, green: 0xC7 / 255, blue: 0x59 / 255, opacity: 1)))
-                    Text("Démarrage automatique")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(Zen.text)
-                }
-                Text("Zenith ne s'ouvre plus tout seul à la maison : quand le téléphone croit être en voiture, il attend maintenant que la voiture roule vraiment avant de se montrer.")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Zen.text.opacity(0.8))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 12)
-                Text("Tu l'avais désactivé. Le réactiver ? Zenith se lancera seul dès que tu roules, sans que tu aies à y penser.")
-                    .font(.system(size: 15, weight: .semibold))
+        GlassWindow {
+            HStack(spacing: 12) {
+                Image(systemName: "car.fill")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color(.sRGB, red: 0x34 / 255, green: 0xC7 / 255, blue: 0x59 / 255, opacity: 1)))
+                Text("Démarrage automatique")
+                    .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(Zen.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 10)
-                Text("Réactiver")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .glass(RoundedRectangle(cornerRadius: 18, style: .continuous), color: Color(.sRGB, red: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, opacity: 1))
-                    .tap(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), sound: .success, glow: PressShade) { onAnswer(true) }
-                    .padding(.top, 18)
-                Text("Laisser désactivé")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Zen.text.opacity(0.85))
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .tap(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), sound: .close) { onAnswer(false) }
-                    .padding(.top, 10)
             }
-            .padding(20)
-            .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .frame(maxWidth: 520)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
-            .transition(.move(edge: .bottom).combined(with: .scale(scale: 0.9)).combined(with: .opacity))
+            Text("Zenith ne s'ouvre plus tout seul à la maison : quand le téléphone croit être en voiture, il attend maintenant que la voiture roule vraiment avant de se montrer.")
+                .font(.system(size: 15))
+                .foregroundStyle(Zen.text.opacity(0.8))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 12)
+            Text("Tu l'avais désactivé. Le réactiver ? Zenith se lancera seul dès que tu roules, sans que tu aies à y penser.")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Zen.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 10)
+            Text("Réactiver")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.black)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .glass(RoundedRectangle(cornerRadius: 18, style: .continuous), color: Color(.sRGB, red: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, opacity: 1))
+                .tap(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), sound: .success, glow: PressShade) { onAnswer(true) }
+                .padding(.top, 18)
+            Text("Laisser désactivé")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Zen.text.opacity(0.85))
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .tap(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), sound: .close) { onAnswer(false) }
+                .padding(.top, 10)
         }
-        .onAppear { UiSound.play(.open) }
     }
 }
