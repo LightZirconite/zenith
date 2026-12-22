@@ -62,8 +62,6 @@ data class SettingsState(
     val spotifyCanvas: Boolean = true,
     /** The music's video keeps most of the screen at any speed ([zenith.core.Cockpit]); off: the map first. */
     val canvasFirst: Boolean = true,
-    /** Square picture-in-picture window, larger; else a compact strip that leaves Waze visible. */
-    val pipLarge: Boolean = false,
     /** Soft sounds under the finger on every button ([UiSound]); the alerts are not concerned. */
     val uiSounds: Boolean = true,
     /**
@@ -128,7 +126,6 @@ object UserSettings {
                 ?: emptyList(),
             spotifyCanvas = p.getBoolean("spotify_canvas", true),
             canvasFirst = p.getBoolean("canvas_first", true),
-            pipLarge = p.getBoolean("pip_large", false),
             uiSounds = p.getBoolean("ui_sounds", true),
             // New key: the animations are now off by default, the older choice is not kept.
             flight = p.getBoolean("flight_fx", false),
@@ -168,7 +165,6 @@ object UserSettings {
             putString("cars", JSONArray(next.cars.map { JSONObject().put("id", it.associationId).put("name", it.name) }).toString())
             putBoolean("spotify_canvas", next.spotifyCanvas)
             putBoolean("canvas_first", next.canvasFirst)
-            putBoolean("pip_large", next.pipLarge)
             putBoolean("ui_sounds", next.uiSounds)
             putBoolean("flight_fx", next.flight)
             putString("appearance", next.appearance.key)

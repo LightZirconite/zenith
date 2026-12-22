@@ -61,7 +61,6 @@ final class SettingsStore {
     /** The music's video keeps most of the screen at any speed (Cockpit); off: the map first. */
     var canvasFirst: Bool { didSet { defaults.set(canvasFirst, forKey: "canvas_first") } }
     /** Square small window, larger; else a 16:9 strip that leaves Waze visible. */
-    var pipLarge: Bool { didSet { defaults.set(pipLarge, forKey: "pip_large") } }
     /** Soft sounds under the finger on every button; the alerts are not concerned. */
     var uiSounds: Bool { didSet { defaults.set(uiSounds, forKey: "ui_sounds") } }
     /**
@@ -128,7 +127,6 @@ final class SettingsStore {
         weatherFx = bool("weather_fx", true)
         spotifyCanvas = bool("spotify_canvas", true)
         canvasFirst = bool("canvas_first", true)
-        pipLarge = bool("pip_large", false)
         uiSounds = bool("ui_sounds", true)
         flight = bool("flight_fx", false)
         d.removeObject(forKey: "flight")

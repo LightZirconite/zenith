@@ -220,7 +220,6 @@ class MainActivity : ComponentActivity() {
                 // instead of staying frozen on the last speed over Waze.
                 if (!running && inPip.value) finishAndRemoveTask()
             }
-            LaunchedEffect(settings.pipLarge) { updatePip() }
             // Each return to the app, then every 2 minutes while it stays in front: a new version never waits.
             LaunchedEffect(Unit) {
                 lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -567,11 +566,11 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Android sizes the window from its shape alone: a wide strip stays low over Waze, a square
-     * one is larger (setting). A double tap on the window toggles Android's own bigger size.
+     * Android sizes the window from its shape alone: square, it is the largest. A double tap on
+     * the window toggles Android's own bigger size.
      */
     private fun pipParams(): PictureInPictureParams = PictureInPictureParams.Builder()
-        .setAspectRatio(if (UserSettings.state.value.pipLarge) Rational(1, 1) else Rational(16, 9))
+        .setAspectRatio(Rational(1, 1))
         .apply {
             if (Build.VERSION.SDK_INT >= 31) {
                 setAutoEnterEnabled(pipWanted)

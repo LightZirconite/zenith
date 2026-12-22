@@ -59,7 +59,6 @@ object Glyphs {
     val navigate by lazy { line("navigate", "M12 3l7.5 17.5L12 16.5l-7.5 4z", 2.2f) }
     val music by lazy { line("music", "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0M20 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0") }
     val canvas by lazy { line("canvas", "M5 4h14v16H5zM10 9v6l5-3z") }
-    val pip by lazy { line("pip", "M3 5h18v14H3zM12 12h7v5h-7z") }
     val update by lazy { line("update", "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") }
     val trip by lazy { line("trip", "M5 19c4-1 2-6 7-7s3-6 7-7M5 17.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3M19 3.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3") }
     val sound by lazy { line("sound", "M3 12h2M7 8v8M11 5v14M15 8v8M19 11v2") }

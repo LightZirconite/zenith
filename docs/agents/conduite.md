@@ -113,7 +113,7 @@ La mise en page est dans `docs/agents/interface.md`.
 
 - Pendant une conduite, quitter Zenith (pour Waze, Maps…) l'ouvre en petite fenêtre : automatique sur Android 12+, par `onUserLeaveHint` avant. Raccourcis « Waze » et « Maps » pendant la conduite (`<queries>` dans le manifeste).
 - Conduite finie pendant la petite fenêtre (garé, voiture partie, démo terminée) : la fenêtre se ferme (`finishAndRemoveTask`) au lieu de rester figée sur la dernière vitesse.
-- Android déduit la taille de la forme seule (aucune API de taille) : bandeau 16:9 par défaut, grande fenêtre carrée par le réglage « Petite fenêtre carrée » (clé `pip_large`).
+- **Toujours carrée** : Android déduit la taille de la forme seule (aucune API de taille), et le carré donne la plus grande. Ni réglage ni bandeau 16:9 (demande de l'auteur).
 - Certains autoradios n'ont pas le picture-in-picture : tous les appels sont protégés, l'ouverture automatique repasse en plein écran.
 
 ## Données sur le téléphone (`DriveData`)

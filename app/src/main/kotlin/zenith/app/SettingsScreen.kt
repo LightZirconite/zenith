@@ -83,7 +83,6 @@ private enum class SettingsPage(val title: String, val parent: SettingsPage? = n
     SCREEN("Écran"),
     MUSIC("Musique"),
     CAR("En voiture"),
-    PIP("Petite fenêtre"),
     APP("Application"),
 
     /** The driving-test practice, a little hidden: at the bottom of « Application ». */
@@ -363,16 +362,6 @@ fun SettingsScreen(
                     }
                 }
             }
-            SettingsPage.PIP -> {
-                Section(
-                    null,
-                    footer = "Elle s'ouvre quand tu passes sur Waze ou Maps pendant la conduite. Un double appui l'agrandit un moment.",
-                ) {
-                    ToggleRow("Petite fenêtre carrée", "Plus grande. Désactivé : un bandeau fin qui laisse voir Waze", settings.pipLarge, icon = Glyphs.pip, tint = Color(0xFFFF9F0A)) { on ->
-                        onChange { it.copy(pipLarge = on) }
-                    }
-                }
-            }
             SettingsPage.APP -> {
                 Section(null) {
                     InfoRow(
@@ -578,8 +567,6 @@ private fun SettingsMenu(
             )
             Divider()
             MenuRow(SettingsPage.CAR, if (settings.autoStart) "Automatique" else "À la main", Glyphs.car, Color(0xFF34C759), selected, onOpen)
-            Divider()
-            MenuRow(SettingsPage.PIP, if (settings.pipLarge) "Carrée" else "Bandeau", Glyphs.pip, Color(0xFFFF9F0A), selected, onOpen)
         }
         Section(null) {
             MenuRow(
