@@ -82,9 +82,9 @@ enum Cockpit {
         Bridge.shared.uiGain(volume: Int32((volume * 16).rounded()), max: 16)
     }
 
-    /** Gain for a button sound: [uiGain], 6 dB lower (core Loudness.tapGain). */
-    static func tapGain(volume: Float) -> Float {
-        Bridge.shared.tapGain(volume: Int32((volume * 16).rounded()), max: 16)
+    /** Gain for a button sound, barely heard; [big]: Start or Stop, clearly (core Loudness.buttonGain). */
+    static func buttonGain(volume: Float, big: Bool) -> Float {
+        Bridge.shared.buttonGain(volume: Int32((volume * 16).rounded()), max: 16, big: big)
     }
 
     // MARK: Alert island, speed ring, night (core/Island.kt, core/Daylight.kt)

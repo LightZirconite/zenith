@@ -44,9 +44,10 @@ class LoudnessTest {
     }
 
     @Test
-    fun `button sounds sit 6 dB under the take-off ones`() {
+    fun `Start and Stop sit 6 dB under the take-off, the other buttons 16 dB`() {
         for (v in listOf(0, 3, 8, 12, 15)) {
-            assertEquals(Loudness.uiGain(v, 15) * 0.5f, Loudness.tapGain(v, 15), 0.01f)
+            assertEquals(Loudness.uiGain(v, 15) * 0.5012f, Loudness.buttonGain(v, 15, big = true), 0.001f)
+            assertEquals(Loudness.uiGain(v, 15) * 0.1585f, Loudness.buttonGain(v, 15, big = false), 0.001f)
         }
     }
 }

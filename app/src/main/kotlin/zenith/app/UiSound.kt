@@ -14,44 +14,50 @@ import kotlin.concurrent.thread
 
 /**
  * The sounds under the finger, of the same family as the alerts (`sounds/ui`, made by
- * `scripts/sounds.py`), played by a [SoundPool]: short electric notes and air, each with a soft
- * attack, never a click. Every press also gives a light tick of the phone's touch feedback (its own
+ * `scripts/sounds.py`), played by a [SoundPool]: short electric notes, each with a soft
+ * attack, never a click. Changing something is heard, barely; moving between pages is silent (the
+ * air it used to make sounded like a page being turned). Every press also gives a light tick of the phone's touch feedback (its own
  * setting decides). On the media volume, like the flight: the system sounds' volume is silent on
  * vibrate. No audio focus, the music is never touched. Setting "Sons des boutons".
  */
 object UiSound {
-    enum class Kind {
+    /** [file]: its sound in `sounds/ui`; null, only the touch. */
+    enum class Kind(val file: String?) {
         /** Any button: a short round note. */
-        TAP,
+        TAP("tap"),
 
         /** A switch going on (rising pair) or off (falling pair). */
-        ON,
-        OFF,
+        ON("on"),
+        OFF("off"),
 
-        /** A page or another app opening (rising air), a page closing (falling). */
-        OPEN,
-        CLOSE,
+        /** A page or another app opening, a page closing. */
+        OPEN(null),
+        CLOSE(null),
 
         /** Something done: a permission granted, a car added, the demo. Three rising notes. */
-        SUCCESS,
+        SUCCESS("success"),
 
         /** Spotify's heart: two notes rising, or falling. */
-        LIKE,
-        UNLIKE,
+        LIKE("like"),
+        UNLIKE("unlike"),
 
         /** Play (two notes going up) and pause (going down). */
-        PLAY,
-        PAUSE,
+        PLAY("play"),
+        PAUSE("pause"),
 
-        /** A swipe on the music card armed: a tiny tick. Let go: air moving past. */
-        TICK,
-        SWIPE,
+        /** A swipe on the music card: armed, then let go. */
+        TICK(null),
+        SWIPE(null),
 
         /** The map comes back on the car. */
-        RECENTER,
+        RECENTER("recenter"),
 
-        /** Start and Stop: only the touch, the flight has its own sounds. */
-        SILENT,
+        /** Start and Stop, the big actions: the notes of a switch, clearly heard. */
+        START("on"),
+        STOP("off"),
+
+        /** Start and Stop when the flight has its own sounds. */
+        SILENT(null),
     }
 
     @Volatile
@@ -79,9 +85,9 @@ object UiSound {
         val assets = context.applicationContext.assets
         thread(name = "zenith-ui-sounds", isDaemon = true) {
             for (kind in Kind.entries) {
-                if (kind == Kind.SILENT) continue
+                val file = kind.file ?: continue
                 runCatching {
-                    assets.openFd("ui/${kind.name.lowercase()}.wav").use { ids.set(kind.ordinal, sounds.load(it, 1)) }
+                    assets.openFd("ui/$file.wav").use { ids.set(kind.ordinal, sounds.load(it, 1)) }
                 }
             }
             // Where earlier versions wrote the sounds they computed.
@@ -121,15 +127,16 @@ object UiSound {
         val id = ids.get(kind.ordinal)
         if (id == 0) return
         // Turned down when the media volume is high (car head unit): never louder than the alerts.
-        val gain = runCatching { audio?.let { Loudness.tapGain(it.getStreamVolume(AudioManager.STREAM_MUSIC), it.getStreamMaxVolume(AudioManager.STREAM_MUSIC)) } }
+        val big = kind == Kind.START || kind == Kind.STOP
+        val gain = runCatching { audio?.let { Loudness.buttonGain(it.getStreamVolume(AudioManager.STREAM_MUSIC), it.getStreamMaxVolume(AudioManager.STREAM_MUSIC), big) } }
             .getOrNull() ?: 1f
         runCatching { pool?.play(id, gain, gain, 1, 0, 1f) }
     }
 
     private fun haptic(kind: Kind): Int = when (kind) {
         Kind.TICK -> HapticFeedbackConstants.CLOCK_TICK
-        Kind.ON -> if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.CONTEXT_CLICK
-        Kind.OFF -> if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.TOGGLE_OFF else HapticFeedbackConstants.CONTEXT_CLICK
+        Kind.ON, Kind.START -> if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.CONTEXT_CLICK
+        Kind.OFF, Kind.STOP -> if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.TOGGLE_OFF else HapticFeedbackConstants.CONTEXT_CLICK
         Kind.SUCCESS, Kind.SILENT -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS
         Kind.SWIPE -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.GESTURE_END else HapticFeedbackConstants.CONTEXT_CLICK
         else -> HapticFeedbackConstants.CONTEXT_CLICK

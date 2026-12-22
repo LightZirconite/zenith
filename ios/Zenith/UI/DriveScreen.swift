@@ -1789,7 +1789,7 @@ extension DriveScreen {
             .contentShape(Capsule())
             .animation(Moves.touch, value: running)
             // Only the touch: the flight and the way back are the sound. Without them, Start and Stop have their own.
-            .tap(shape: Capsule(), sound: SettingsStore.shared.flight ? .silent : running ? .off : .on, lift: 1.04, glow: running ? PressLight : PressShade) {
+            .tap(shape: Capsule(), sound: SettingsStore.shared.flight ? .silent : running ? .stop : .start, lift: 1.04, glow: running ? PressLight : PressShade) {
                 if running { DriveEngine.shared.stopByHand() } else { DriveEngine.shared.start() }
             }
             // At home, the button sends out a soft ring of light now and then: the one thing to touch.

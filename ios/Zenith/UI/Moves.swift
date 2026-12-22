@@ -328,7 +328,6 @@ struct GlassWindow<Content: View>: View {
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .onAppear {
-            UiSound.play(.open)
             withAnimation(Moves.arrive) { shown = true }
         }
     }

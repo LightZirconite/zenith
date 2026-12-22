@@ -486,7 +486,7 @@ struct SettingsView: View {
             SettingsToggleRow(
                 icon: .uiSounds,
                 title: "Sons des boutons",
-                text: "Un petit son doux à chaque appui",
+                text: "Un son très léger quand tu changes quelque chose, jamais quand tu passes d'une page à l'autre",
                 on: settings.uiSounds
             ) { settings.uiSounds = $0 }
         }
