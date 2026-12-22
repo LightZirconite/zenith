@@ -11,6 +11,8 @@
     <!-- The processor stays awake during a drive (screen off): alerts never late. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 12+: Zenith updates itself without Android's own confirmation screen. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Automatic start when the paired car connects (CompanionDeviceManager, Android 13+). -->
     <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
