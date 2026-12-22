@@ -106,6 +106,17 @@ object Updater {
     @Volatile
     private var refused: Refusal? = null
 
+    /** What the update found last brings, for its build: asked once, the checks come back every two minutes. */
+    @Volatile
+    private var found: Pair<Long, List<ReleaseNotes.Section>>? = null
+
+    /** All that changed since the [installed] build, the ones skipped included; offline meanwhile, only [latest], the last one's text. */
+    private fun notes(installed: Long, build: Long, latest: String): List<ReleaseNotes.Section> {
+        found?.takeIf { it.first == build }?.let { return it.second }
+        val whole = (if (build > installed + 1) WhatsNew.textSince(installed, build) else null)?.takeIf { it.isNotBlank() }
+        return ReleaseNotes.parse(whole ?: latest, UpdateReminder.NOTES).also { found = build to it }
+    }
+
     private fun dir(context: Context) = File(context.cacheDir, "update")
 
     private fun prefs(context: Context) = context.getSharedPreferences("zenith", Context.MODE_PRIVATE)
@@ -154,7 +165,7 @@ object Updater {
             cleanup(context, keep = file.takeIf { build > installed })
             val apk = release.getValue("assets").jsonArray.map { it.jsonObject }.firstOrNull { it["name"]?.jsonPrimitive?.content == "zenith.apk" }
             val kept = file.length() > 0 && file.length() == apk?.get("size")?.jsonPrimitive?.longOrNull
-            val notes = ReleaseNotes.parse(release["body"]?.jsonPrimitive?.contentOrNull.orEmpty(), UpdateReminder.NOTES)
+            val notes = if (build > installed) notes(installed, build, release["body"]?.jsonPrimitive?.contentOrNull.orEmpty()) else emptyList()
             val ready = UpdateState.Ready(version, file, notes, asked = force)
             val last = lastRefusal(context)
             val step = UpdateStep.of(

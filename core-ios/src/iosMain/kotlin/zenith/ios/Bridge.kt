@@ -482,6 +482,13 @@ object Bridge {
 
     fun voiceSample(number: Int): String = Voices.sample(number)
 
+    // ---- Updates ----
+
+    /** The one text of every build after [since] and up to [upTo]; [builds] and [texts] go together. */
+    fun notesBetween(builds: List<String>, texts: List<String>, since: Long, upTo: Long): String = runCatching {
+        ReleaseNotes.between(builds.zip(texts).mapNotNull { (b, t) -> b.toLongOrNull()?.let { it to t } }.toMap(), since, upTo)
+    }.getOrDefault("")
+
     /** What a version brings, from its release text ("what's new" window); empty if it says nothing. */
     fun releaseNotes(text: String): List<CoreNoteSection> = runCatching {
         ReleaseNotes.parse(text).map { CoreNoteSection(it.title, it.items) }

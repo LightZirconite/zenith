@@ -3,7 +3,9 @@ package zenith.core
 /**
  * What a new version brings, read from its GitHub release text (written by the CI from the commit
  * titles, `scripts/release_notes.py`): "## Section" headings, "- item" lines. Shown in the "what's
- * new" window after an update and again from the settings, the same on Android and iPhone.
+ * new" window after an update and again from the settings, the same on Android and iPhone. The texts of
+ * several versions put end to end, the newest first, read as one: a driver who skipped some sees all
+ * that changed since theirs.
  */
 object ReleaseNotes {
     data class Section(val title: String, val items: List<String>)
@@ -11,29 +13,37 @@ object ReleaseNotes {
     /** Lines that are not under a heading. */
     private const val DEFAULT_TITLE = "Nouveautés"
 
-    /** The window stays readable: a release with more is cut, the rest summed up in one line. */
-    const val MAX_ITEMS = 12
+    /** Always in this order, whatever the versions they come from; any other section after them. */
+    private val ORDER = listOf(DEFAULT_TITLE, "Corrections", "Améliorations")
 
-    /** Sections in their order, empty ones dropped, [max] lines at most; markdown marks taken off (bold, code, links). */
+    /** What the CI writes for a version with nothing to tell: said only when it is alone. */
+    private const val NOTHING = "Petites améliorations et corrections"
+
+    /** The window scrolls, but ends: past this, the rest is summed up in one line. */
+    const val MAX_ITEMS = 40
+
+    /** The one text of every version after [since] and up to [upTo], newest first; [texts]: by build number. */
+    fun between(texts: Map<Long, String>, since: Long, upTo: Long): String =
+        texts.filterKeys { it in since + 1..upTo }.entries.sortedByDescending { it.key }.joinToString("\n") { "## $DEFAULT_TITLE\n" + it.value.trim() }
+
+    /**
+     * One section of each title, empty ones dropped, no line said twice, [max] lines at most; markdown
+     * marks taken off (bold, code, links).
+     */
     fun parse(text: String, max: Int = MAX_ITEMS): List<Section> {
-        val sections = mutableListOf<Pair<String, MutableList<String>>>()
-        fun current(): MutableList<String> {
-            if (sections.isEmpty()) sections += DEFAULT_TITLE to mutableListOf()
-            return sections.last().second
-        }
+        val found = linkedMapOf<String, LinkedHashSet<String>>()
+        var heading = DEFAULT_TITLE
         for (raw in text.replace("\r", "").lines()) {
             val line = raw.trim()
+            val bullet = line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ")
             when {
-                line.isEmpty() -> Unit
-                line.startsWith("#") -> {
-                    val title = plain(line.trimStart('#'))
-                    if (title.isNotEmpty()) sections += title to mutableListOf()
-                }
-                line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ") ->
-                    plain(line.substring(2)).takeIf { it.isNotEmpty() }?.let { current() += it }
-                else -> plain(line).takeIf { it.isNotEmpty() }?.let { current() += it }
+                line.startsWith("#") -> plain(line.trimStart('#')).takeIf { it.isNotEmpty() }?.let { heading = it }
+                else -> plain(if (bullet) line.substring(2) else line).takeIf { it.isNotEmpty() }?.let { found.getOrPut(heading) { linkedSetOf() } += it }
             }
         }
+        if (found.values.sumOf { it.size } > 1) found.values.forEach { it -= NOTHING }
+        val sections = found.entries.map { it.key to it.value.toList() }
+            .sortedBy { (name, _) -> ORDER.indexOf(name).let { if (it < 0) ORDER.size else it } }
         var left = max
         var cut = 0
         val kept = sections.filter { it.second.isNotEmpty() }.map { (title, items) ->

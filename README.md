@@ -96,7 +96,7 @@ Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tourn
 - Un écran qui suit le moment : à l'arrêt la musique a la place, sur la route la vitesse grandit, près d'un radar la carte et l'alerte prennent tout
 - Réglages rangés comme ceux de l'iPhone : un menu, une page par sujet (côte à côte sur tablette ou téléphone couché)
 - Entraînement au permis (Réglages, Application) : pour les leçons de conduite, la carte seule, tout le son coupé, et le téléphone vibre doucement dans ta poche avant chaque carrefour, stop, feu, rond-point, danger ou radar (deux vibrations pour une priorité à droite, trois si tu roules trop vite, aux limites d'un élève conducteur) ; Zenith ne dit jamais qui a la priorité. Un bouton fait essayer chaque vibration et sa force
-- Mises à jour automatiques
+- Mises à jour automatiques, et la liste de tout ce qui a changé depuis la version que tu avais
 
 ## Autorisations (Android)
 

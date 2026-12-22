@@ -825,7 +825,8 @@ fun WhatsNewWindow(state: WhatsNewState, visible: Boolean, onClose: () -> Unit) 
             Column {
                 Text("Nouveautés", color = zen.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 (shown as? WhatsNewState.Shown)?.let {
-                    Text("Version ${it.version}", color = zen.dim, fontSize = 13.sp)
+                    val since = it.since?.let { old -> ", tout depuis ta version $old" }.orEmpty()
+                    Text("Version ${it.version}$since", color = zen.dim, fontSize = 13.sp)
                 }
             }
         }

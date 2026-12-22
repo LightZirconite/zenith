@@ -5,7 +5,9 @@
         --notes "what is new" --commit SHA --repo Owner/zenith
 
 SideStore compares "version" (x.y.z) to the installed one and offers the update; the app compares
-"buildVersion". The 5 latest builds are listed (older IPAs are removed from the release by the CI).
+"buildVersion". The 5 latest builds are listed (older IPAs are removed from the release by the CI);
+"history", which only Zenith reads, keeps the texts of many more: after an update, it tells everything
+that changed since the build the driver had.
 """
 
 import argparse
@@ -14,6 +16,7 @@ import json
 import sys
 
 KEEP = 5
+KEEP_NOTES = 100
 BUNDLE_ID = "io.github.lightzirconite.zenith"
 
 
@@ -32,10 +35,14 @@ def main() -> int:
 
     try:
         with open(a.previous, encoding="utf-8") as f:
-            old = json.load(f)
-        versions = old["apps"][0]["versions"]
+            app = json.load(f)["apps"][0]
+        versions = app["versions"]
+        # A source from before the history: the texts of the builds it lists.
+        history = app.get("history") or [
+            {"buildVersion": v["buildVersion"], "notes": v.get("localizedDescription", "")} for v in versions
+        ]
     except (OSError, ValueError, KeyError, IndexError, TypeError):
-        versions = []
+        versions, history = [], []
 
     raw = f"https://raw.githubusercontent.com/{a.repo}/main"
     now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
@@ -52,6 +59,8 @@ def main() -> int:
     if a.commit:
         new["commit"] = a.commit
     versions = [new] + [v for v in versions if v.get("buildVersion") != a.build][: KEEP - 1]
+    notes = {"buildVersion": a.build, "notes": a.notes.strip()}
+    history = [notes] + [h for h in history if h.get("buildVersion") != a.build][: KEEP_NOTES - 1]
 
     source = {
         "name": "Zenith",
@@ -77,6 +86,7 @@ def main() -> int:
                 "category": "utilities",
                 "screenshotURLs": [],
                 "versions": versions,
+                "history": history,
                 "appPermissions": {
                     "entitlements": [],
                     "privacy": {

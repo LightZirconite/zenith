@@ -42,7 +42,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 | Volume monté en conduite | API du volume | glissière d'un `MPVolumeView` hors écran |
 | Batterie à l'écran | pourcentage et pile | pile seule |
 | Verre liquide | imité | celui d'iOS, interrupteurs d'iOS 27 |
-| Nouveautés après mise à jour | texte de la release GitHub | ligne du build dans `sidestore.json` |
+| Nouveautés après mise à jour | texte de la release GitHub | champ `history` de `sidestore.json` |
 | Autorisation musique | obligatoire (accès ou compte Spotify) | Apple Music conseillé, aucun compte Spotify exigé |
 | Icônes de Waze et de Google Maps | données par le téléphone | demandées une fois à l'App Store, gardées 30 jours |
 | Entraînement au permis : appels et notifications | « Ne pas déranger » (alarmes seulement) si l'accès est donné, sinon vibreur | aucune appli ne peut toucher la sonnerie ni un Focus : la page demande de les activer à la main |
@@ -80,7 +80,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 - **Quota du compte gratuit** : 10 App ID par 7 jours, 3 applis actives. Une mise à jour réutilise l'App ID du même identifiant (vérifié dans le code de SideStore, `FetchProvisioningProfilesOperation.registerAppID`) ; seule la première installation en prend un, plus un par extension gardée.
 - **« Keep extension » conseillé** : depuis iOS 13.5 une extension ne compte pas dans les 3 applis actives, elle coûte un App ID, une fois. « Remove extension » reste possible : plus d'Activité en direct, tout le reste marche. `LiveActivityManager.installed` (présence de `ZenithLiveActivity.appex` dans l'appli) le détecte : rien n'est alors demandé à iOS, et les réglages expliquent comment la récupérer.
 - **Mises à jour** (`Updater.swift`) : la source est vérifiée à chaque retour devant puis toutes les 2 min ; « Installer » ouvre `sidestore://install?url=…` (vérifié dans `URLHandler.swift` de SideStore). iOS interdit l'installation silencieuse : il reste une confirmation dans SideStore. La fenêtre « Mise à jour prête » (`UpdateWindow`) suit les mêmes règles que sur Android (`core/UpdateReminder`, voir `docs/agents/conduite.md`) ; envoyée à SideStore, elle ne revient pas avant 10 min ; si SideStore ne s'ouvre pas, elle le dit. Ni bannière ni installation pendant une conduite. Une vérification automatique garde la version déjà trouvée (`check(quiet:)`), sinon fenêtre et bannière clignoteraient toutes les 2 min. SideStore renouvelle la signature (7 jours avec un identifiant gratuit).
-- **Nouveautés** (`WhatsNew.swift`) : le texte vient de la ligne du build dans `sidestore.json`, écrite par la CI (`scripts/release_notes.py`) à partir des titres de commits depuis le champ `commit` du premier build de la source. Même fenêtre et mêmes clés que sur Android.
+- **Nouveautés** (`WhatsNew.swift`) : les textes viennent de `history` dans `sidestore.json` (100 builds au plus, ajouté par `scripts/sidestore_source.py` ; SideStore l'ignore et ne liste que 5 versions), écrits par la CI (`scripts/release_notes.py`) à partir des titres de commits depuis le champ `commit` du premier build de la source. `Updater.notes` réunit ceux d'après le build qu'on avait. Même fenêtre et mêmes clés que sur Android.
 
 ## Autorisations et premier lancement
 
