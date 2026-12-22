@@ -40,6 +40,12 @@ enum Moves {
         Double(Bridge.shared.moveTurnMs(index: Int32(index))) / 1_000
     }
 
+    /**
+     * A change of screen (Start, Stop) is over by then, in milliseconds. What takes the phone a moment
+     * to build or to put away waits for it: done during the movement, it would freeze it.
+     */
+    nonisolated static let settleMs = Int(Bridge.shared.moveSettleMs())
+
     // MARK: Transitions
 
     /** Arrives [delay] seconds later, from [from] of its size; leaves at once, quicker. */
@@ -277,6 +283,22 @@ extension View {
     }
 
     func underneath(_ cover: CGFloat, width: CGFloat) -> some View { modifier(Underneath(cover: cover, width: width)) }
+
+    /**
+     * The shadow a pushed page casts on the one under it, left of its edge: out of the screen once in
+     * place. A plain gradient: a real shadow of a whole page is drawn again at every image of its move.
+     */
+    func pageEdge() -> some View {
+        overlay {
+            GeometryReader { geo in
+                LinearGradient(colors: [.clear, .black.opacity(0.28)], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 18, height: geo.size.height)
+                    .offset(x: -18)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+        }
+    }
 }
 
 // MARK: - Windows

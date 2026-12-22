@@ -98,7 +98,7 @@ struct SettingsView: View {
                 }
                 .edgeBack(enabled: top, width: width, pull: $pagePull, onBack: closePage)
                 .underneath(top ? 0 : 1 - pagePull, width: width)
-                .shadow(color: .black.opacity(0.25), radius: 16)
+                .pageEdge()
                 .offset(x: top ? width * pagePull : 0)
                 .transition(.move(edge: .trailing))
                 .zIndex(shown.parent == nil ? 1 : 2)

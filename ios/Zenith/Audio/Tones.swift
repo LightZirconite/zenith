@@ -52,8 +52,22 @@ final class TonePlayer {
     /** Same tones after a short silence, for a Bluetooth output that swallows its first samples. */
     private var bluetoothPlayers: [Tone: AVAudioPlayer] = [:]
 
-    init() {
-        for tone in Tone.allCases { players[tone] = Synth.player(Self.synthesize(tone.notes, leadMs: 0)) }
+    /** The tones as sounds, computed once for the app's life. */
+    private static let wavs: [Tone: Data] = Dictionary(uniqueKeysWithValues: Tone.allCases.map { ($0, Synth.wav(TonePlayer.synthesize($0.notes, leadMs: 0))) })
+
+    /** Computes them in the background at launch, so "Démarrer" never waits for them. */
+    static func prewarm() {
+        DispatchQueue.global(qos: .userInitiated).async { _ = wavs }
+    }
+
+    /** Every tone ready to sound at once; a tone needed before that is made on the spot. */
+    func prepare() {
+        for tone in Tone.allCases { _ = ready(tone) }
+    }
+
+    private func ready(_ tone: Tone) -> AVAudioPlayer? {
+        if players[tone] == nil, let wav = Self.wavs[tone] { players[tone] = Synth.player(wav: wav) }
+        return players[tone]
     }
 
     /** [pauseMusic]: the music stops under the beep instead of only going down (setting). */
@@ -70,7 +84,7 @@ final class TonePlayer {
             }
             player = bluetoothPlayers[tone]
         } else {
-            player = players[tone]
+            player = ready(tone)
         }
         player?.stop()
         player?.currentTime = 0

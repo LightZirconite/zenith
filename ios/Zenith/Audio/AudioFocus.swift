@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import UIKit
 
 /**
  * Makes room for Zenith's sounds, like a navigation app (Android's AudioDucker). The music ducks
@@ -9,7 +10,7 @@ import Foundation
  * then interrupted (Spotify, Apple Music pause), given back still low (they resume), then up again.
  * When iOS refuses to interrupt (Zenith in the background), the players it can reach are paused
  * directly ([MusicCenter], [SpotifyRemoteDuck]). One owner for tones, voice and
- * take-off, so one never releases the other's. Main thread only.
+ * take-off, so one never releases the other's. Main thread only, but for [ensureActive] and [track].
  */
 final class AudioFocus {
     static let shared = AudioFocus()
@@ -20,6 +21,10 @@ final class AudioFocus {
     private var holders = 0
     private var pausers = 0
     private var held = Held.none
+    /** The mixable session is on already ([ensureActive]): asking iOS again costs time for nothing. */
+    private var mixable = false
+    /** Around every change of the session, and of [held] and [mixable]. */
+    private let sessionLock = NSRecursiveLock()
     private var duckedAt = Date.distantPast
     /**
      * Spotify on another device was asked to go down: it comes back once Zenith's sounds are done,
@@ -137,13 +142,16 @@ final class AudioFocus {
 
     /**
      * A mixable session (never touches the music) for sounds that must just play: button sounds,
-     * the small window, the Canvas video. Nothing changes while an alert holds the session.
+     * the small window, the Canvas video. Nothing changes while an alert holds the session. Any thread.
      */
     func ensureActive() {
-        guard held == .none else { return }
+        sessionLock.lock()
+        defer { sessionLock.unlock() }
+        guard held == .none, !mixable else { return }
         do {
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             try session.setActive(true)
+            mixable = true
         } catch {
             NSLog("Zenith audio: mixable session: \(error)")
         }
@@ -160,11 +168,24 @@ final class AudioFocus {
         center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
             self?.sessionLost()
         }
+        // While Zenith was away, iOS may have taken the session without a word: asked for again.
+        center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.forgetMixable()
+        }
+    }
+
+    private func forgetMixable() {
+        sessionLock.lock()
+        mixable = false
+        sessionLock.unlock()
     }
 
     /** The session went away: no longer held; Spotify on the car back up unless a sound still holds it. */
     private func sessionLost() {
+        sessionLock.lock()
         held = .none
+        mixable = false
+        sessionLock.unlock()
         if holders == 0 { restoreRemote() }
     }
 
@@ -182,6 +203,9 @@ final class AudioFocus {
     // MARK: -
 
     private func activate(_ wanted: Held) {
+        sessionLock.lock()
+        defer { sessionLock.unlock() }
+        mixable = false
         do {
             switch wanted {
             case .duck:
@@ -223,6 +247,9 @@ final class AudioFocus {
                 return
             }
             if !sounding && !speaking() {
+                sessionLock.lock()
+                defer { sessionLock.unlock() }
+                mixable = false
                 try? session.setCategory(.playback, mode: .default, options: [])
                 // Not told to resume (no notifyOthers): it is about to be interrupted.
                 try? session.setActive(false)
@@ -248,6 +275,9 @@ final class AudioFocus {
             toDuck = schedule(after: 0.2) { [weak self] in self?.duckNow() }
             return
         }
+        sessionLock.lock()
+        defer { sessionLock.unlock() }
+        mixable = false
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
         held = .none
         activate(.duck)
@@ -260,7 +290,10 @@ final class AudioFocus {
         // (which can take seconds while a sound or a video still plays), and whatever became of the
         // session (a call or Siri may have taken it meanwhile).
         restoreRemote()
+        sessionLock.lock()
+        defer { sessionLock.unlock() }
         guard held != .none else { return }
+        mixable = false
         // Stop ducking at once (the music rises while our last sounds ring out)…
         if held == .duck { try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers]) }
         // …and hand the session back once none of them sounds: on iOS that would cut them dead.

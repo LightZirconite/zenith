@@ -394,6 +394,8 @@ object Bridge {
 
     fun moveTurnMs(index: Int): Int = Moves.turnMs(index)
 
+    fun moveSettleMs(): Int = Moves.SETTLE_MS.toInt()
+
     fun homeUpright(width: Float, height: Float): HomeLayout = HomeLayout.upright(width, height)
 
     fun homeAcross(width: Float, height: Float): HomeLayout = HomeLayout.across(width, height)

@@ -57,6 +57,12 @@ object Moves {
     /** Below this (dp), no blur at all: it would no longer show, yet still cost a drawing apart. */
     const val MIST_MIN = 0.4f
 
+    /**
+     * A change of screen (Start, Stop) is over by then. What takes the phone a moment to build or to
+     * take down (the map, a video, the sound) waits for it: done during the movement, it would freeze it.
+     */
+    const val SETTLE_MS = 600L
+
     /** A screen's parts follow one another, this far apart... */
     private const val TURN_MS = 40
 

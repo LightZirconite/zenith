@@ -27,7 +27,11 @@ enum Synth {
 
     /** A player for [samples], ready to play; nil if iOS refuses the data. */
     static func player(_ samples: [Float], rate: Int = Synth.rate) -> AVAudioPlayer? {
-        let p = try? AVAudioPlayer(data: wav(samples, rate: rate), fileTypeHint: AVFileType.wav.rawValue)
+        player(wav: wav(samples, rate: rate))
+    }
+
+    static func player(wav: Data) -> AVAudioPlayer? {
+        let p = try? AVAudioPlayer(data: wav, fileTypeHint: AVFileType.wav.rawValue)
         p?.prepareToPlay()
         if let p { AudioFocus.shared.track(p) }
         return p

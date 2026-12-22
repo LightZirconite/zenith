@@ -3,6 +3,7 @@ package zenith.app
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.min
 import kotlin.math.sin
@@ -36,7 +37,12 @@ class TonePlayer(private val ducker: AudioDucker) {
         .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .build()
-    private val tracks = Tone.entries.associateWith { build(it, leadMs = 0) }
+    private val tracks = lazy { Tone.entries.associateWith { build(it, leadMs = 0) } }
+
+    /** Made aside, so "Démarrer" does not wait for them; an alert already due makes them at once. */
+    init {
+        thread(name = "zenith-tones") { runCatching { tracks.value } }
+    }
 
     /** Same tones after a short silence, for a Bluetooth output that swallows its first samples. */
     private val bluetoothTracks = lazy { Tone.entries.associateWith { build(it, AudioDucker.BLUETOOTH_LEAD_MS) } }
@@ -44,7 +50,7 @@ class TonePlayer(private val ducker: AudioDucker) {
     /** [pauseMusic]: the music stops under the beep instead of only going down (setting). */
     fun play(tone: Tone, pauseMusic: Boolean = false) {
         val bluetooth = ducker.bluetooth()
-        val track = (if (bluetooth) bluetoothTracks.value else tracks).getValue(tone)
+        val track = (if (bluetooth) bluetoothTracks.value else tracks.value).getValue(tone)
         val length = durationMs(tone, bluetooth).toLong()
         // Danger beeps come up to 2 s apart: the music stays down (or stopped) between them instead of pumping.
         ducker.duckFor(length, holdMs = if (tone == Tone.DANGER) DANGER_HOLD_MS else AudioDucker.HOLD_MS, pause = pauseMusic)
@@ -61,8 +67,9 @@ class TonePlayer(private val ducker: AudioDucker) {
     fun durationMs(tone: Tone, bluetooth: Boolean = ducker.bluetooth()) =
         tone.notes.sumOf { it.ms } + if (bluetooth) AudioDucker.BLUETOOTH_LEAD_MS else 0
 
+    /** Any thread. */
     fun release() {
-        tracks.values.forEach { it.release() }
+        tracks.value.values.forEach { it.release() }
         if (bluetoothTracks.isInitialized()) bluetoothTracks.value.values.forEach { it.release() }
     }
 

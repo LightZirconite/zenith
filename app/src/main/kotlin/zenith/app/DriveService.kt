@@ -706,7 +706,7 @@ class DriveService : Service(), LocationListener {
             }
             Speaker.drive = null
             speaker.shutdown()
-            tones.release()
+            driveExecutor.execute { runCatching { tones.release() } }
             ducker.shutdown()
             NowPlaying.stop()
             if (practice && !demo) PracticeSilence.restore(this)

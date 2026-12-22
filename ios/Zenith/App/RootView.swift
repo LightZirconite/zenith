@@ -89,6 +89,7 @@ struct RootView: View {
                     }
                     if showSettings {
                         SettingsView(pull: $settingsPull, onBack: closeSettings)
+                            .pageEdge()
                             .offset(x: geo.size.width * settingsPull)
                             .transition(.move(edge: .trailing))
                             .zIndex(1)

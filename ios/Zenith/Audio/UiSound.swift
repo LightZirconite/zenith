@@ -8,7 +8,8 @@ import UIKit
  * bell (port of UiSound.kt, same formulas). Played by a small pool of players per sound so quick
  * taps overlap, on Zenith's mixable session: the music is never touched. Turned down when the volume
  * is high (core Loudness), never louder than the alerts. Every press also gives a haptic, which
- * stays when the setting "Sons de l'interface" turns the sounds off. Main thread.
+ * stays when the setting "Sons de l'interface" turns the sounds off. Called on the main thread; iOS
+ * is asked for the sound aside ([voice]), as it may take its time and the screen must not wait.
  */
 enum UiSound {
     enum Kind: CaseIterable {
@@ -41,6 +42,7 @@ enum UiSound {
     private static var wavs: [Kind: Data] = [:]
     private static var pools: [Kind: [AVAudioPlayer]] = [:]
     private static var preparing = false
+    private static let voice = DispatchQueue(label: "zenith.ui-sound", qos: .userInteractive)
 
     /** Synthesizes the sounds once (at launch), off the main thread; a press before they are ready is silent. */
     static func prepare() {
@@ -116,11 +118,13 @@ enum UiSound {
         } else {
             return
         }
-        AudioFocus.shared.ensureActive()
-        // Turned down when the volume is high (car, loud phone): never louder than the alerts.
-        player.volume = Cockpit.tapGain(volume: AVAudioSession.sharedInstance().outputVolume)
-        player.currentTime = 0
-        player.play()
+        voice.async {
+            AudioFocus.shared.ensureActive()
+            // Turned down when the volume is high (car, loud phone): never louder than the alerts.
+            player.volume = Cockpit.tapGain(volume: AVAudioSession.sharedInstance().outputVolume)
+            player.currentTime = 0
+            player.play()
+        }
     }
 
     private static func makePlayer(_ data: Data) -> AVAudioPlayer? {

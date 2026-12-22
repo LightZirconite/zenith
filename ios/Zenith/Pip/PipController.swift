@@ -641,11 +641,20 @@ private final class PipCanvasPlayer {
 
 /** Hosts the window's layer in the drive screen while driving: iOS needs it on screen to open the window. */
 struct PipAnchor: View {
+    /** Once Start's movement is over ([Moves.settleMs]): making the window's controller takes a moment. */
+    @State private var up = false
+
     var body: some View {
-        PipLayerHost()
-            .frame(width: 2, height: 2)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .ignoresSafeArea()
+        ZStack {
+            if up { PipLayerHost() }
+        }
+        .frame(width: 2, height: 2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .ignoresSafeArea()
+        .task {
+            try? await Task.sleep(nanoseconds: UInt64(Moves.settleMs) * 1_000_000)
+            if !Task.isCancelled { up = true }
+        }
     }
 }
 

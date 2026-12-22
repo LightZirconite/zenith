@@ -44,6 +44,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private var audioReset: NSObjectProtocol?
     private var lastWeatherMs: Int64 = 0
     private var ending = false
+    /** Of the drive just stopped, still to put away ([putAway]). */
+    private var leftovers = false
     private var generation = 0
     /** A drive iOS had killed, started again: it keeps its origin and is no false start. */
     private var resumed = false
@@ -136,6 +138,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         if asked == .hand || (asked == .practice && !simulated) { settings.autoPauseSince = 0 }
         // iOS killed the app during a drive, which starts again by itself: the same drive goes on.
         let resumed = resuming ? asked : (asked == .motion || asked == .car ? Self.cutDrive : nil)
+        putAway()
         dangerTimer?.invalidate()
         running = true
         self.origin = resumed ?? asked
@@ -190,13 +193,13 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             self.speaker?.shutdown()
             self.tones?.release()
             self.tones = TonePlayer()
+            self.tones?.prepare()
             self.speaker = Speaker()
             Speaker.drive = self.speaker
         }
-        // The rest after the take-off's first frames: "Démarrer" answers at once, the music slides
-        // down with the animation instead of before it.
+        // The rest once the screen has moved: done at once, it would freeze "Démarrer"'s movement.
         guard !hidden else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleS) { [weak self] in
             guard let self, self.generation == gen else { return }
             self.present()
         }
@@ -207,6 +210,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     /** Volume, music and Live Activity of a drive that shows; none of them in the practice. */
     private func present() {
         guard !practice else { return }
+        tones?.prepare()
         VolumeRaiser.shared.raise()
         MusicCenter.shared.activate()
         if settings.liveActivity { LiveActivityManager.shared.start(demo: demo) }
@@ -364,9 +368,6 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         tones = nil
         // No AudioFocus.shutdown(): the voice gave its hold back above and the tones' timed holds end
         // by themselves, while the take-off's hum may still be fading out (no hard ending).
-        VolumeRaiser.shared.restore()
-        MusicCenter.shared.deactivate()
-        LiveActivityManager.shared.end()
         if practice && !simulated { PracticeSilence.restore() }
         // The next drive starts from the weather again, not from this drive's rain.
         if !simulated { settings.raining = false }
@@ -379,6 +380,29 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         }
         trip = nil
         model.stopped(trip: recap)
+        // The rest once home is in place, not under its movement; at once when nobody looks: iOS may
+        // put Zenith to sleep as soon as the GPS stops.
+        leftovers = true
+        let over = generation
+        if UIApplication.shared.applicationState == .active {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleS) { [weak self] in
+                guard let self, self.generation == over else { return }
+                self.putAway()
+            }
+        } else {
+            putAway()
+        }
+    }
+
+    private static let settleS = Double(Moves.settleMs) / 1_000
+
+    /** What the last drive leaves behind: the volume put back, the music no longer followed, the Live Activity gone. */
+    func putAway() {
+        guard leftovers else { return }
+        leftovers = false
+        VolumeRaiser.shared.restore()
+        MusicCenter.shared.deactivate()
+        LiveActivityManager.shared.end()
     }
 
     /**

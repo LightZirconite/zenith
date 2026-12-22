@@ -62,4 +62,10 @@ class MovesTest {
         assertTrue(Moves.turnMs(30) <= 300)
         assertTrue(Moves.FADE_OUT_MS < Moves.FADE_IN_MS)
     }
+
+    @Test
+    fun `what is heavy waits for the end of a change of screen`() {
+        for (s in listOf(Moves.GLIDE, Moves.ARRIVE)) assertTrue(settledMs(s) < Moves.SETTLE_MS)
+        assertTrue(Moves.FADE_OUT_MS < Moves.SETTLE_MS)
+    }
 }

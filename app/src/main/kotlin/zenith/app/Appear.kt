@@ -8,6 +8,7 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.AnimationVector
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -32,9 +33,12 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.unveilIn
+import androidx.compose.animation.veilOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,7 +46,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntOffset
@@ -73,19 +82,21 @@ fun rolling(): ContentTransform = ContentTransform(
 )
 
 /**
- * A page pushed over another, the iOS way: it comes in from the right, whole, while the one under
- * it slides a third to the left and dims; [back], the reverse, the page that leaves staying on top.
+ * A page pushed over another, the iOS way: it comes in from the right, whole, its edge casting a soft
+ * shadow ([pageEdge]), while the one under it slides a third to the left and darkens; [back], the
+ * reverse, the page that leaves staying on top.
  */
+@OptIn(ExperimentalAnimationApi::class)
 private fun pushing(back: Boolean): ContentTransform = if (back) {
     ContentTransform(
-        slideInHorizontally(Moves.GLIDE.spec(threshold = IntOffset.VisibilityThreshold)) { -it / 3 } + fadeIn(Moves.GLIDE.spec(), initialAlpha = 0.35f),
+        slideInHorizontally(Moves.GLIDE.spec(threshold = IntOffset.VisibilityThreshold)) { -it / 3 } + unveilIn(Moves.GLIDE.spec(), initialColor = UnderPage),
         slideOutHorizontally(Moves.GLIDE.spec(threshold = IntOffset.VisibilityThreshold)) { it },
         targetContentZIndex = -1f,
     )
 } else {
     ContentTransform(
         slideInHorizontally(Moves.GLIDE.spec(threshold = IntOffset.VisibilityThreshold)) { it },
-        slideOutHorizontally(Moves.GLIDE.spec(threshold = IntOffset.VisibilityThreshold)) { -it / 3 } + fadeOut(Moves.GLIDE.spec(), targetAlpha = 0.35f),
+        slideOutHorizontally(Moves.GLIDE.spec(threshold = IntOffset.VisibilityThreshold)) { -it / 3 } + veilOut(Moves.GLIDE.spec(), targetColor = UnderPage),
     )
 }
 
@@ -143,7 +154,58 @@ fun <T> PushedScreens(
             val to = depth(targetState)
             if (from == to) arriving() togetherWith leaving() else pushing(back = to < from)
         },
-    ) { shown -> content(shown) }
+    ) { shown ->
+        Box(if (depth(shown) > 0) Modifier.pageEdge() else Modifier) { content(shown) }
+    }
+}
+
+/** What darkens the page under a pushed one. */
+private val UnderPage = Color.Black.copy(alpha = 0.35f)
+
+/** The shadow a pushed page casts on the one under it, left of its edge: out of the screen once in place. */
+private fun Modifier.pageEdge(): Modifier = drawBehind {
+    val reach = 18.dp.toPx()
+    drawRect(
+        Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.28f), startX = -reach, endX = 0f),
+        topLeft = Offset(-reach, 0f),
+        size = Size(reach, size.height),
+    )
+}
+
+/** [value] while [live], then the last one it had: what leaves the screen leaves as it was. */
+@Composable
+fun <T> heldWhile(live: Boolean, value: T): T {
+    val last = remember { object { var value = value } }
+    if (live) last.value = value
+    return if (live) value else last.value
+}
+
+/**
+ * The clock of the app's movements. When the phone is busy for a moment (a page drawn for the first
+ * time), a movement waits instead of jumping to where it should have been: a page always slides in,
+ * it never appears at once. A slow screen (20 images a second) keeps its true speed.
+ */
+class SteadyClock(private val frames: MonotonicFrameClock) : MonotonicFrameClock {
+    private var seen = 0L
+    private var now = 0L
+
+    override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R = frames.withFrameNanos { t ->
+        now = if (seen == 0L) t else now + (t - seen).coerceIn(0L, LONGEST_FRAME_NS)
+        seen = t
+        behindNs = t - now
+        onFrame(now)
+    }
+
+    companion object {
+        private const val LONGEST_FRAME_NS = 50_000_000L
+
+        /**
+         * How far this clock is behind the phone's (System.nanoTime), at the frame being drawn: what
+         * follows a sound adds it back. Main thread.
+         */
+        var behindNs = 0L
+            private set
+    }
 }
 
 private const val HELD_SHARE = 0.4f
