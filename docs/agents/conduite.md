@@ -137,21 +137,23 @@ La mise en page est dans `docs/agents/interface.md`.
 - Les 10 derniers trajets sont gardés, les plus vieux supprimés. Partage du dernier trajet depuis les réglages (FileProvider) : c'est ce que l'auteur envoie pour rejouer un problème (`:core:replay`).
 - Écrits par ajouts toutes les 30 s (nouveaux points écrits à la place de la fin du fichier, fin réécrite après) : toujours un GPX complet, jamais réécrit en entier.
 
-## Autorisations et premier lancement (`Onboarding.kt`, `Permissions`)
+## Autorisations et premier lancement (`Welcome.kt`, `Permissions`)
 
-- **Écran de bienvenue** : une barre se remplit au fil des autorisations, chaque autorisation est expliquée avant la fenêtre d'Android. Il revient dès qu'une autorisation manque (nouvelle fonction ou autorisation retirée), jamais pendant une conduite ; « C'est parti » ne s'active qu'une fois tout accordé (`Permissions.missing`).
-- **Un seul gros bouton** « Continuer · encore N » ouvre l'autorisation manquante suivante. « Activité physique » accordée enchaîne seule sur la position « Toujours ». Après deux refus, Android n'affiche plus sa fenêtre : le bouton ouvre alors les réglages.
+- **Une page par autorisation** (demande de l'auteur) : Bienvenue, puis position, notifications, batterie, installations, démarrage seul, Samsung, musique, petite fenêtre, et « Tout est prêt ». Chaque page dit pourquoi, puis quoi toucher dans la fenêtre d'Android. « Continuer » l'ouvre ; accordée, la coche apparaît et la page suivante arrive seule (1 s, ou « Suivant »). Ce qui est déjà accordé n'est jamais montré. Ne pas revenir à la liste de toutes les autorisations sur une page.
+- Il revient dès qu'une autorisation manque (nouvelle fonction ou autorisation retirée), directement à sa page, jamais pendant une conduite ; « C'est parti » n'arrive qu'une fois tout accordé (`Permissions.missing`).
+- **Jamais aperçu avant l'accueil** : déjà passé une fois, il ne revient qu'après une seconde lecture des autorisations, 0,5 s après l'ouverture (`sure` dans `MainActivity`).
+- « Activité physique » accordée enchaîne seule sur la position « Toujours ». Après deux refus, Android n'affiche plus sa fenêtre : le bouton ouvre alors les réglages.
 - **Ce qui compte** (`Permissions.missing(motionWanted, autoStart, carStart, spotifyConnected)`) :
   - position précise **et** interrupteur « Localisation » de l'appareil allumé ;
   - notifications ;
   - installation d'applications inconnues (mises à jour) ;
   - batterie sans restriction ;
-  - musique : l'accès aux notifications (tous les lecteurs) **ou** le compte Spotify, l'un des deux suffit (lien vert « Ou se connecter à Spotify » sous le texte de l'étape) ;
+  - musique : l'accès aux notifications (tous les lecteurs) **ou** le compte Spotify, l'un des deux suffit (« Plutôt avec mon compte Spotify » sous le bouton) ;
   - démarrage automatique, seulement s'il est voulu et possible : activité physique et position « Toujours » pour le démarrage en roulant (services Google présents, réglage actif), position « Toujours » dès qu'une voiture est enregistrée ;
   - superposition, seulement si un démarrage automatique est possible (`overlayNeeded`).
-- **Localisation de l'appareil coupée** : l'étape « Position précise » ne compte comme faite qu'avec l'autorisation et l'interrupteur (`Permissions.locationOn` : `isLocationEnabled` dès Android 9, sinon GPS ou réseau). Relu aussi quand on le bascule depuis les réglages rapides (`MODE_CHANGED_ACTION`) ; « Activer » ouvre les réglages de localisation. Coupé, l'écran d'autorisations revient et explique quoi faire.
-- **Écran de réglages absent de l'appareil** (autoradio, Android Go : batterie, installations, accès aux notifications, superposition, localisation) : l'autorisation est impossible, elle compte comme accordée (`Permissions.canOpen`, vérifié seulement avant Android 11 : la visibilité des paquets fausserait la réponse après). Des étapes déjà cochées à la première ouverture sont normales (notifications données d'office avant Android 13) : l'accueil le dit.
-- **Accès aux notifications sur Android 13+** (appli installée hors store, « paramètres restreints ») : le bouton suit trois étapes (clé `media_step`) : « Activer » (Android bloque, mais c'est ce qui fait apparaître le déblocage), « Débloquer » (infos de l'appli → ⋮ → « Autoriser les paramètres restreints », code), puis « Activer ». Ne pas tenter de contourner cette protection (par exemple en déclarant une autre source d'installation).
+- **Localisation de l'appareil coupée** : l'étape « Position précise » ne compte comme faite qu'avec l'autorisation et l'interrupteur (`Permissions.locationOn` : `isLocationEnabled` dès Android 9, sinon GPS ou réseau). Relu aussi quand on le bascule depuis les réglages rapides (`MODE_CHANGED_ACTION`) ; « Continuer » ouvre les réglages de localisation. Coupé, l'écran d'autorisations revient et explique quoi faire.
+- **Écran de réglages absent de l'appareil** (autoradio, Android Go : batterie, installations, accès aux notifications, superposition, localisation) : l'autorisation est impossible, elle compte comme accordée (`Permissions.canOpen`, vérifié seulement avant Android 11 : la visibilité des paquets fausserait la réponse après).
+- **Accès aux notifications sur Android 13+** (appli installée hors store, « paramètres restreints ») : le bouton suit trois étapes (clé `media_step`) : « Continuer » (Android bloque, mais c'est ce qui fait apparaître le déblocage), « Débloquer » (infos de l'appli → ⋮ → « Autoriser les paramètres restreints », code), puis « Continuer ». Ne pas tenter de contourner cette protection (par exemple en déclarant une autre source d'installation).
 - La fenêtre d'invitation `MusicInvite` (clé `music_invite_version`) est retirée : la musique étant obligatoire, elle ne pouvait plus s'afficher.
 - iPhone : seule exception, Apple Music « conseillé » et aucun compte Spotify exigé (voir `docs/agents/ios.md`).
 
@@ -159,7 +161,7 @@ La mise en page est dans `docs/agents/interface.md`.
 
 - **Blocage automatique** : il refuse les applis venues d'ailleurs que les stores, mises à jour comprises. Depuis One UI 8.5, il se réactive seul 30 min après avoir été coupé, sauf si on coupe aussi cette option sur son écran (relevé dans le code de One UI 8.5 par Android Authority). Un refus de l'installateur (`STATUS_FAILURE_BLOCKED`, et sur Samsung aussi échec ou annulation) garde l'APK (`UpdateState.Blocked`) et ouvre une fenêtre de verre à l'accueil (`UpdateBlockedWindow`) : le chemin, l'option à couper en gras, « Réessayer » (`Updater.retry`), « Plus tard » (l'APK et la bannière de l'accueil restent ; la fenêtre revient après 12 h).
 - « Ouvrir le Blocage automatique » (`MainActivity.openAutoBlocker`, `<queries>`) essaie l'écran de `com.samsung.android.rampart` (son entrée, sinon une de ses activités exportées dont le nom ressemble à l'écran principal : Samsung n'en documente aucune), sinon les réglages de sécurité. Aucune appli ne peut couper ce blocage elle-même.
-- **Jamais en veille** : Samsung endort les applis peu ouvertes (alertes muettes, démarrage auto raté). Étape « Samsung · jamais en veille » à l'accueil (Samsung seulement, conseillée, **hors du compte** : Zenith ne peut pas lire la liste ; cochée une fois l'écran ouvert, clé `samsung_sleep`) et ligne « Ouvrir la batterie de Samsung » dans les réglages : `com.samsung.android.lool` (deux noms d'écran connus essayés), sinon la page de l'appli.
+- **Jamais en veille** : Samsung endort les applis peu ouvertes (alertes muettes, démarrage auto raté). Page « Jamais en veille » au premier lancement (Samsung seulement, conseillée, « Plus tard » possible : Zenith ne peut pas lire la liste ; faite une fois l'écran ouvert, clé `samsung_sleep`) et ligne « Ouvrir la batterie de Samsung » dans les réglages : `com.samsung.android.lool` (deux noms d'écran connus essayés), sinon la page de l'appli.
 
 ## Mises à jour (`Updater.kt`)
 
@@ -202,7 +204,6 @@ L'auteur teste sur un autoradio Android 10 (minSdk 26). Pièges déjà rencontr�
 - **MapLibre : `org.maplibre.gl:android-sdk-opengl`** (OpenGL ES 3). `android-sdk` 13.7.1 est compilé pour Vulkan seul, sans repli : sur un GPU sans Vulkan correct (autoradios « tablettes chinoises »), plantage natif sans message dès que la carte se crée, puis à chaque ouverture. Ne jamais revenir à `android-sdk` ni passer à `android-sdk-vulkan`.
 - **`LocationListener`** : avant Android 11, `onStatusChanged`, `onProviderEnabled` et `onProviderDisabled` n'ont pas de corps par défaut ; une classe qui ne les écrit pas plante (`AbstractMethodError`) au premier changement d'état du GPS, juste après « Démarrer ». `DriveService` les écrit vides : ne pas les retirer.
 - **Lint `NewApi` en erreur** sur `app` et `core` dans `build-apk.yml` et `release.yml` : tout appel à une API plus récente doit être sous un test de version.
-- **Pas de voix française** (ou aucun moteur de synthèse) : seuls les bips, jamais du français lu par une voix étrangère ; la ligne « Annonces vocales » des réglages dit d'installer « Services vocaux Google » (`Speaker.frenchMissing`, voir `docs/agents/son-musique.md`).
 - **Pas de picture-in-picture**, **écrans de réglages absents**, **horloge sans pile**, **date GPS fausse**, **GPS absent**, **stockage lent** : traités plus haut dans cette fiche.
 - **Batterie à l'écran** cachée sur un autoradio (voir `docs/agents/interface.md`).
 - APK `arm64-v8a` seulement (`abiFilters`) : MapLibre embarque du code natif.

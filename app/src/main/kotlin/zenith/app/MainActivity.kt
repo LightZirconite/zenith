@@ -204,22 +204,6 @@ class MainActivity : ComponentActivity() {
                 }
                 prefs.edit { putInt(KEY_MEDIA_STEP, mediaStep) }
             }
-            // The welcome screen's big button: the next missing permission, in the order that asks least.
-            val onNext = {
-                when {
-                    !permissions.location -> onLocation()
-                    !permissions.locationOn -> openSettings(Permissions.locationSettingsIntent())
-                    !permissions.notifications -> onNotifications()
-                    !permissions.battery -> openSettings(Permissions.batteryIntent(context))
-                    !permissions.installs -> openSettings(Permissions.installsIntent(context))
-                    permissions.motionAvailable && settings.motionWanted && !permissions.motion -> onMotion()
-                    carStart && !permissions.backgroundLocation -> onBackgroundLocation()
-                    !permissions.media && !spotify.connected -> onMedia()
-                    permissions.overlayNeeded(settings.motionWanted, settings.autoStart) && !permissions.overlay -> openSettings(Permissions.overlayIntent(context))
-                    else -> Unit
-                }
-            }
-
             // While driving: screen stays on, and leaving the app opens the picture-in-picture window.
             // Not in practice: the phone is in a pocket, its screen goes off as usual (the
             // vibrations go on) and nothing opens over another app.
@@ -421,7 +405,7 @@ class MainActivity : ComponentActivity() {
                         DriveService.stop(context)
                     },
                 )
-                Screen.WELCOME -> Onboarding(
+                Screen.WELCOME -> Welcome(
                     permissions = permissions,
                     returning = onboarded,
                     motionWanted = settings.motionWanted,
@@ -440,7 +424,6 @@ class MainActivity : ComponentActivity() {
                     spotifyConnected = spotify.connected,
                     spotifyAvailable = spotify.configured,
                     onSpotify = { SpotifyAuth.connect(context) },
-                    onNext = onNext,
                     samsungSleepDone = samsungSleepDone,
                     onSamsungSleep = {
                         openSamsungSleep()

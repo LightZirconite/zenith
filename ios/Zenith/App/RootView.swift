@@ -62,7 +62,7 @@ struct RootView: View {
             ZStack {
                 Zen.background.ignoresSafeArea()
                 if showWelcome {
-                    OnboardingView(returning: onboarded) {
+                    WelcomeView(returning: onboarded) {
                         onboarded = true
                     }
                     .transition(.asymmetric(insertion: Moves.fade(Moves.fadeIn), removal: Moves.leaving(to: 1.06)))
