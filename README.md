@@ -26,6 +26,20 @@ Ensuite, Zenith se met à jour tout seul.
 
 **Samsung** : le « Blocage automatique » (Paramètres › Sécurité et confidentialité) refuse les applis venues d'ailleurs que les stores, mises à jour comprises. Désactive-le, et coupe aussi l'option qui le réactive seul au bout de 30 minutes : les mises à jour s'installeront ensuite toutes seules. Si une mise à jour est bloquée, Zenith ouvre une fenêtre qui y mène. Ajoute aussi Zenith aux applis « jamais en veille » (Batterie › Limites d'utilisation en arrière-plan), sinon Samsung l'endort entre deux trajets.
 
+### « Développeur non vérifié » : si Android refuse d'installer Zenith
+
+À partir de 2027, Google bloque sur les téléphones Android les applis dont l'auteur n'est pas enregistré chez lui, même hors du Play Store (à partir d'Android 8, même sur un téléphone qui ne reçoit plus de mises à jour). Zenith en fait partie : ce n'est pas un virus, son code est ouvert et chacun peut le lire. Il faut l'autoriser **une seule fois par téléphone** :
+
+1. **Paramètres → À propos du téléphone**, puis touche 7 fois **Numéro de build** (sur Samsung, il est dans « Informations sur le logiciel ») : les options pour les développeurs s'activent.
+2. **Paramètres → Système → Options pour les développeurs** (sur Samsung, tout en bas des Paramètres) → **Applis de développeurs non vérifiés** (« Apps from unverified developers » ; le nom peut changer un peu selon le téléphone). Active l'autorisation et confirme avec ton code ou ton empreinte.
+3. **Redémarre** le téléphone, puis **attends 24 heures**.
+4. Reviens au même endroit, confirme et choisis **pour toujours**. Avec « 7 jours », les mises à jour se bloqueraient de nouveau ensuite.
+5. Installe Zenith. Android affiche encore un avertissement : touche **Installer quand même**.
+
+Tu peux ensuite éteindre les options pour les développeurs (certaines applis de banque les refusent) : l'autorisation reste. Ne coupe pas l'autorisation elle-même, sinon il faut attendre 24 heures de nouveau.
+
+Si tu as déjà Zenith, fais-le aussi : sans cette autorisation, ses mises à jour seront refusées. Les détails sont dans [la page de Google](https://developer.android.com/developer-verification/guides/faq#advanced-flow) (en anglais).
+
 ## Installation sur iPhone (SideStore)
 
 Zenith ne vient pas de l'App Store : il s'installe avec [SideStore](https://sidestore.io), gratuit, avec ton identifiant Apple (sans compte développeur payant). Il faut iOS 26 ou plus récent.
