@@ -33,11 +33,12 @@ app/       Android, Compose (app/src/main/kotlin/zenith/app) : couche mince. Dri
            DriveScreen, DriveMap (MapLibre), Onboarding, Speaker, Tones, TripRecorder, Updater…
 ios/       iPhone, SwiftUI : project.yml (XcodeGen), Zenith/ (App, Audio, Core, Drive, Music, Pip, UI),
            ZenithWidget/ (Activité en direct), Shared/ (commun à l'app et au widget).
-pipeline/  Python : build_roads.py, build_radars.py (osm | merge | check), build_patrols.py,
-           harvest_lufop.py, lufop_db.sh.
-scripts/   release_assets.sh (liste des fichiers d'une release), release_notes.py (texte « Nouveautés »),
-           sidestore_source.py (source SideStore), setup-signing.sh (clé de signature, une seule fois).
-.github/workflows/   release, build-apk, ios, data, radars.
+pipeline/  Python : build_roads.py, build_radars.py (osm | merge), check_data.py (dernier contrôle avant
+           publication), build_patrols.py, harvest_lufop.py, lufop_db.sh ; tests/ (unittest).
+scripts/   release_assets.sh (liste des fichiers d'une release), release_upload.sh (envoi vérifié),
+           release_notes.py (texte « Nouveautés »), sidestore_source.py (source SideStore),
+           setup-signing.sh (clé de signature, une seule fois).
+.github/workflows/   release, build-apk, ios, data, radars, pipeline.
 ```
 
 - `ios/` suit le découpage de `app/` : `DriveEngine` = `DriveService`, `DriveModel` = `DriveState`, etc. Chaque fichier Swift dit en tête de quel fichier Android il est le portage.
@@ -46,7 +47,7 @@ scripts/   release_assets.sh (liste des fichiers d'une release), release_notes.p
 - Android : `namespace` et `applicationId` `zenith.app`, `minSdk` 26, `targetSdk` 36, `compileSdk` 37. iOS : identifiant `io.github.lightzirconite.zenith` (extension `.LiveActivity`), iOS 26 minimum, Swift 5.
 - Google Play Services seulement pour la détection de conduite (`play-services-location`), facultative.
 
-## Les cinq workflows
+## Les six workflows
 
 | Workflow | Se lance | Fait | Publie |
 |---|---|---|---|
@@ -55,6 +56,7 @@ scripts/   release_assets.sh (liste des fichiers d'une release), release_notes.p
 | `ios.yml` | push (toute branche) ou pull request touchant `ios/**`, `core/src/main/**`, `core-ios/**`, `gradle/**`, `*.gradle.kts`, `gradle.properties`, `scripts/sidestore_source.py` ou lui-même ; lancement manuel | `:core:test`, framework Kotlin/Native, XcodeGen, IPA non signée | sur un push sur `main` seulement : release `ios` (`zenith-N.ipa`, `zenith.ipa`, `sidestore.json`) ; ailleurs un artefact (`zenith-ipa`) |
 | `data.yml` | lancé par la chaîne `radars` quand le manifeste a plus de 7 jours ; cron du lundi 3 h UTC ; lancement manuel (refusé hors de `main`) | extrait OSM France → tuiles, `osm_radars.json`, routes des voitures radar, puis fusion des radars ; une fois par mois, caméras OSM des pays voisins | fichiers de la release `data` |
 | `radars.yml` | chaîne qui se relance seule toutes les 3 à 5 h ; 6 crons ; push de ce fichier sur `main` ; lancement manuel (refusé hors de `main`) | récolte Lufop (150 requêtes au plus sur 24 h glissantes) puis fusion | `radars.json`, `radars_abroad.json`, `official.json`, `lufop.json.enc` (+ `.bak`) |
+| `pipeline.yml` | push (toute branche) ou pull request touchant `pipeline/**`, `scripts/release_*.sh` ou lui-même ; lancement manuel | tests Python du pipeline et de l'envoi | rien |
 
 - **Un push sur `main` qui ne touche que de la documentation ne publie rien.** Un push qui touche `app/` ou `core/` publie une version Android que les téléphones installent seuls ; un push qui touche `ios/` ou `core/src/main` publie un build iPhone.
 - **Numéros de version** : `0.1.N`, où N est le numéro d'exécution du workflow qui publie. Android (`release.yml`) et iPhone (`ios.yml`) ont donc chacun leur compteur : le même commit n'a pas le même numéro sur les deux.
@@ -70,6 +72,7 @@ scripts/   release_assets.sh (liste des fichiers d'une release), release_notes.p
 - `data-release` : la tâche `radars` de `data.yml` (la fusion) et la tâche `radars` de `radars.yml`. Elles publient les mêmes fichiers.
 - `data-tiles` : la tâche `build` de `data.yml` (tuiles et radars OSM). `data-abroad` : sa tâche `abroad`.
 - **Rien d'autre n'attend ni ne dort dans `data-release`** : GitHub ne garde qu'une exécution en attente par groupe et annule l'ancienne. D'où les tuiles hors du groupe, l'attente aléatoire de `radars.yml` dans sa propre tâche `delay`, et sa tâche `next` (la pause de 3 à 5 h) hors du groupe.
+- Seule exception : `release_upload.sh` attend 10 à 50 s entre deux essais quand GitHub refuse un fichier (deux minutes et demie en tout). Attendre là coûte moins qu'une publication à moitié faite.
 - Le fonctionnement de la chaîne autonome (relances, crons qui ne partent pas, passage fantôme) est dans `docs/agents/donnees.md`.
 
 ### Compiler une branche depuis une session
@@ -105,9 +108,10 @@ gh api repos/LightZirconite/zenith/actions/jobs/<id de la tâche>/logs
 | `lufop.json.enc` | radars.yml | Base Lufop chiffrée (AES-256, secret `LUFOP_DB_KEY`) |
 | `lufop.json.enc.bak` | radars.yml | Copie de secours, envoyée avant la principale |
 | `roads_<i>_<j>.json.gz` | data.yml | Tuiles de 0,5° (`i = floor(lat*2)`, `j = floor(lon*2)`) de segments routiers avec limitation |
-| `manifest.json` | data.yml | `v`, `schema`, `generated`, `tiles` (nom → taille). Monter `schema` fait jeter une fois les tuiles en cache (2 = limites des zones bâties, 3 = carrefours de l'entraînement) |
+| `manifest.json` | data.yml | `v`, `schema`, `generated`, `tiles` (nom → taille), `counts` et `mean_kmh` (ce que contiennent les tuiles en tout, pour `check_data.py`). L'appli compare les tailles et reprend une à une les tuiles reconstruites ; `schema` ne sert plus qu'aux anciennes versions, qui jettent leurs tuiles en cache quand il monte (2 = limites des zones bâties, 3 = carrefours de l'entraînement) |
 
-- **Lister les fichiers d'une release** : toujours par `scripts/release_assets.sh` (réessais, pages de 100). Seule une release absente donne une liste vide ; toute autre erreur arrête le job.
+- **Lister les fichiers d'une release** : toujours par `scripts/release_assets.sh` (réessais, pages de 100 ; `--digests` ajoute l'empreinte SHA-256 calculée par GitHub). Seule une release absente donne une liste vide ; toute autre erreur arrête le job.
+- **Envoyer des fichiers sur la release `data`** : toujours par `scripts/release_upload.sh` (détail dans `docs/agents/donnees.md`), jamais par `gh release upload` seul.
 - Le contenu fin de `osm_radars.json` et de la base Lufop, et les règles de fusion, sont dans `docs/agents/donnees.md`.
 
 ### Format d'un segment de tuile
@@ -122,6 +126,7 @@ gh api repos/LightZirconite/zenith/actions/jobs/<id de la tâche>/logs
 - **`"hazards"`**, après `"segments"` : lignes `[genre, id du segment, lat, lon, sens]`. Genre 0 passage à niveau, 1 virage dangereux, 2 enfants. Sens 0 les deux, 1 dans le sens du segment, 2 à contre-sens.
 - **`"patrols"`**, après `"hazards"` : lignes `[id du segment, créneaux]` (une colonne de plus un jour serait ignorée). Créneaux : bits 0 à 7 = les tranches de 3 heures de la journée (0 h, 3 h… 21 h), bits 8 à 14 = les jours de la semaine (lundi d'abord), heure de Paris. La route est « chaude » quand le bit de la tranche et celui du jour sont mis.
 - **`"junctions"`**, après `"patrols"` : lignes `[id du segment, genre, bout]` pour l'entraînement au permis (détail dans `entrainement.md`). Genre 0 stop, 1 cédez le passage, 2 feux, 3 entrée de rond-point, 4 priorité à droite, 5 carrefour sans panneau connu ; bout 1 = dernier point du segment, 2 = premier.
+- **`"tunnels"`**, après `"junctions"` : liste des ids des segments en tunnel, galerie ou route couverte. L'appli y continue la route sans GPS jusqu'à la sortie.
 
 ### `radars.json`
 
@@ -142,11 +147,12 @@ gh api repos/LightZirconite/zenith/actions/jobs/<id de la tâche>/logs
 ./gradlew :core:sweep  --args="radars.json dossier_des_tuiles [variantes] [graine] [id]"   # chaque radar, chaque sens, des variantes
 ./gradlew :core:audit  --args="radars.json dossier_des_tuiles [trajets] [graine]"          # radars ratés, annonces hors route
 
-python pipeline/build_roads.py extrait.osm.pbf out/tiles [--patrols out/patrols.json.gz]   # --check : contrôle sans écrire
+python pipeline/build_roads.py extrait.osm.pbf out/tiles [--patrols out/patrols.json.gz] [--manifest out/manifest.json]   # --check : contrôle sans écrire
 python pipeline/build_patrols.py local out/patrols.json.gz mesures.csv [autres.csv]         # fetch = depuis data.gouv (CI)
 python pipeline/build_radars.py osm extrait.osm.pbf out/osm_radars.json [villes.osm.pbf]
 python pipeline/build_radars.py merge out/osm_radars.json out/lufop.json out/radars.json out/official.json   # lufop.json peut être "-"
-python pipeline/build_radars.py check ancien_radars.json out/radars.json --france out/manifest.json
+python pipeline/check_data.py radars ancien_radars.json out/radars.json --france out/manifest.json   # aussi : osm, tiles
+python -m unittest discover -b -s pipeline/tests                                                      # tests du pipeline (pip install osmium)
 LUFOP_API_KEY=... python pipeline/harvest_lufop.py out/lufop.json 150 [all]   # 150 sur 24 h glissantes ; all = tout le reste d'un coup
 GH_REPO=LightZirconite/zenith LUFOP_DB_KEY=$(cat ~/.zenith/lufop-db.key) pipeline/lufop_db.sh fetch out/lufop.json
 ```

@@ -34,10 +34,11 @@ Android : `AudioDucker.kt`. iPhone : `AudioFocus` (détail dans `docs/agents/ios
 ## Voix (`Speaker.kt`)
 
 - Synthèse vocale d'Android, en français. Alerte urgente (ralentis, limite, flash) : `QUEUE_FLUSH`, les annonces plus vieilles en attente sautent ; le reste en `QUEUE_ADD`.
+- **Quel moteur** (`core/VoiceSearch`, testé) : celui choisi dans le téléphone, puis les autres installés, jusqu'au premier qui a une voix française. Un moteur qui ne démarre pas (20 s au plus, `ENGINE_WAIT_MS`) est redemandé plus tard : 3 s, 10 s, 30 s, 1 min, 1 min, 2 min, 5 min. Avant, un seul échec au départ laissait tout le trajet sans voix.
 - Pas de voix française, ou aucun moteur de synthèse (autoradios) : seuls les bips, jamais du français lu par une voix étrangère. `Speaker.frenchMissing` : la ligne « Annonces vocales » des réglages dit d'installer « Services vocaux Google ».
 - Réglage « Annonces vocales » désactivé : les mêmes sons, sans la voix.
 - Moteur pas encore prêt : seule la dernière phrase attend, 3 s au plus (`PENDING_MAX_MS`), pour ne pas dire « radar dans 300 mètres » après le radar.
-- Moteur mort en pleine phrase : chaque phrase a une échéance (8 s + 0,15 s par caractère + 6 s par phrase en attente : `MIN_SPEECH_MS`, `MS_PER_CHAR`, `QUEUED_MS`), passée laquelle elle compte comme finie. Sans elle, « en train de parler » restait vrai pour toujours : plus de bips de danger, musique basse jusqu'à « Arrêter ».
+- Moteur mort en pleine phrase : chaque phrase a une échéance (8 s + 0,15 s par caractère + 6 s par phrase en attente : `MIN_SPEECH_MS`, `MS_PER_CHAR`, `QUEUED_MS`), passée laquelle elle compte comme finie et le moteur est rouvert (sinon les alertes suivantes se perdraient de la même façon) ; une phrase que le moteur refuse est redite une fois rouvert, si elle a moins de 3 s. iPhone : même échéance, un nouveau synthétiseur. Sans elle, « en train de parler » restait vrai pour toujours : plus de bips de danger, musique basse jusqu'à « Arrêter ».
 
 ## Bips (`Tones.kt`) et Bluetooth
 

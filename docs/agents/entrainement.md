@@ -46,7 +46,7 @@ Mode caché pour les leçons de conduite : la carte seule, aucun son, et le tél
   - route marquée prioritaire, ou secondaire et plus grande : rien (les panneaux de ses routes de côté manquent juste) ;
   - petite route qui arrive sur une plus grande sans rien : carrefour simple (un panneau manque peut-être) ;
   - entre routes de même importance sans rien : la règle française, priorité à droite, dite seulement si une route de cette importance peut arriver par la droite (20° à 160°).
-- `data.yml` écrit `schema: 3` dans le manifeste : les tuiles se retéléchargent une fois après le passage de `data.yml` sur `main`. Avant, l'entraînement marche sans carrefours.
+- Une tuile gardée d'avant les carrefours est remplacée dès que sa taille diffère du manifeste ; en attendant, l'entraînement marche sans eux.
 
 ## Le son du téléphone
 

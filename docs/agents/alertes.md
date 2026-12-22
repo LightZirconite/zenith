@@ -81,7 +81,7 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 - « Limite X » (loin de tout radar) n'est dit que : sur une limite sûre ; route reconnue à 25 m au plus (`spokenMatchM`) ; 6 s après un changement de limite (`overspeedGraceMs`) ; sur 2 points de suite ; jamais dans les 60 m (ou 2 s) avant une limite plus haute (fin de zone 30). Sans ces règles, le banc `:core:limits` comptait environ un « Limite X » faux par trajet de 6 km en roulant pile à la limite.
 - Répétition : une nouvelle annonce attend 30 s, ou 10 s repassé sous la limite (sinon « Limite 80 » en boucle quand la vitesse oscille autour du seuil).
 - « Ralentis, 80 » près d'un radar : seulement à partir de `warnAt` (même seuil que l'île), quand le freinage nécessaire dépasse le confortable, calculé 1,5 s plus tôt (`reactionS` : le temps d'entendre et de freiner).
-- Au passage : vitesse retenue (`SpeedRules.retainedSpeed` : 5 km/h sous 100, 5 % au-dessus), « Radar passé à 92, flash probable, 1 point » avec les points en jeu (`pointsLost`).
+- Au passage : vitesse retenue (`SpeedRules.retainedSpeed` : 5 km/h sous 100, 5 % au-dessus), « Radar passé à 92, flash probable, 1 point » avec les points en jeu (`pointsLost` : aucun sous 5 km/h de dépassement retenu, seule l'amende reste depuis le 1er janvier 2024, article R413-14 du Code de la route).
 
 ### Limite d'un radar
 
@@ -99,6 +99,11 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 - Frôler un radar à moins de 40 m ne le range « derrière » que si la voiture longeait sa route (à 45° près, `alongside`, `Track.alongAtMin`) : depuis une rue qui croise, il peut être encore devant.
 - Un radar annoncé qui se rapproche comme prévu (`onCourse`) n'est jamais pris pour un demi-tour, même si la route tourne le dos à sa caméra avant de la rejoindre (route en U).
 - Compromis connu : sur un lacet serré, un radar de la branche d'après peut être annoncé un peu plus tard (au virage).
+
+### Second passage dans l'autre sens (`Gone`, `comesBack`)
+
+- Un radar passé reste muet 5 min, sauf si la voiture fait demi-tour et y revient : elle roule à plus de 120° de son cap au passage pendant 2 points de suite (`RETURN_FIXES`, un bout de rond-point n'est pas un retour), et la route du radar est prise à contresens de la première fois. Un radar qui mesure les deux sens est alors annoncé comme un nouveau.
+- Au retour, aucun doute n'est gardé : seulement sur le chemin probable, jamais par une route de côté. Essayé sans cette règle : au rond-point, chaque sortie ramène un instant vers le radar, et il était annoncé deux fois.
 
 ### Passé, tourné avant, relâché
 
@@ -148,10 +153,13 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 
 ## GPS perdu et tunnels
 
-- Tunnel : sans point depuis 2,5 s, `DrivingSession.coast` avance la voiture le long de la route suivie à sa dernière vitesse, 60 s au plus (`MAX_COAST_MS`), puce « Tunnel · position estimée ».
+- Tunnel : sans point depuis 2,5 s, `DrivingSession.coast` avance la voiture le long de la route suivie à sa dernière vitesse, puce « Tunnel · position estimée » : 60 s au plus (`MAX_COAST_MS`) ; dans un tunnel que les tuiles connaissent (clé `tunnels`, `RoadSegment.tunnel`), ces 60 s ne partent qu'à sa sortie, 15 min en tout (`MAX_TUNNEL_MS`, le Mont-Blanc fait 11,6 km). Avant, plus aucun radar après une minute de tunnel.
+- Retour du GPS loin de l'estimation (60 m de plus que le possible, `BACK_M`) ou plus de 5 s après sa fin (`BACK_MS`) : le point reçu a raison (`KalmanFilter.restart`), et les radars « passés » sur la seule estimation peuvent être annoncés de nouveau (`AlertEngine.signalBack`) : dans un bouchon, la voiture est encore derrière eux.
 - `GpsLoss` : « GPS perdu » (ou « Localisation désactivée ») après 15 s sans position en roulant, 60 s à l'arrêt (moins de 10 km/h au dernier point), hors estimation de tunnel. La vitesse disparaît au lieu de rester figée. À l'arrêt, une position réseau de moins de 20 s veut dire « pas perdu » (`ROUGH_FRESH_MS`, Android, voir `docs/agents/conduite.md`) ; en roulant elle ne compte pas. Elle n'est jamais donnée au moteur d'alertes.
+- iPhone : iOS mêle satellites, Wi-Fi et antennes. `GpsLoss.rough` écarte ce qui n'est pas du GPS : plus de 30 m de précision sans vitesse mesurée, plus de 100 m dans tous les cas. Pris pour un point, il empêchait le suivi en tunnel et « GPS perdu ».
+- Aucun point depuis le départ : « GPS introuvable » après 60 s (`GpsLoss.never`, `NEVER_AFTER_MS`), au décollage aussi (légende).
 - Ne pas revenir à 5 s : dans une maison, la puce GPS perd les satellites par moments, « GPS perdu » s'affichait tout le temps.
-- `GpsLossVoice` : carillon et « GPS perdu, plus d'alertes » (ou « Localisation désactivée, plus d'alertes ») 10 s après la puce, une fois par perte, pas redit avant 5 min ; « GPS retrouvé » seulement si la perte avait été dite. Réglage « GPS perdu » (`say_gps`, activé).
+- `GpsLossVoice` : carillon et « GPS perdu, plus d'alertes » (ou « Localisation désactivée, plus d'alertes », « GPS introuvable, pas encore d'alertes ») 10 s après la puce, une fois par perte, pas redit avant 5 min ; « GPS retrouvé » (« GPS trouvé » pour le premier) seulement si la perte avait été dite. Rien pendant un démarrage encore caché ni à l'entraînement. Réglage « GPS perdu » (`say_gps`, activé).
 
 ## Pluie (`Weather.kt`, `RainDetector`)
 
@@ -209,14 +217,15 @@ Tuiles utiles : Paris `97_4`, Lyon `91_9`, Marseille `86_10`, Lille `101_6`, Bor
 
 - **Rejouer un trajet** : `./gradlew :core:replay --args="trajet.gpx radars.json tuiles/"`. Liste les annonces d'un GPX partagé depuis l'appli (Réglages › Dernier trajet › Partager). C'est la réponse à tout cas rapporté par l'auteur qu'on ne reproduit pas : demander le GPX.
 - **Limites** (`LimitAudit`) : `./gradlew :core:limits --args="tuiles/ [trajets] [graine]"`. Trajets à la limite sur les vraies tuiles, bruit de 4 m, décalage latéral de ±5 m : limite affichée fausse, « Limite X » dit à tort. Dernier relevé (Lyon, 300 trajets) : hors des 40 m après un changement, la limite affichée est celle de la tuile à 99,9 % ; 150 limites fausses juste après un changement. Ce qui reste vient surtout des données.
-- **Trajets simulés** (`FieldAudit`) : `./gradlew :core:audit --args="radars.json tuiles/ [trajets] [graine]"`. Trajets de 6 km qui suivent la route comme un conducteur (au hasard aux vrais embranchements), bruit GPS, comparés au trajet réel : radars ratés, annonces hors route, « prochain » faux, faux flash, annoncé deux fois. Dernier relevé (18/12/2026, 400 trajets, 8 zones) : 0 radar raté, 0 annonce hors route ; « prochain faux » Lyon 32 sur 4 008 instants, Marseille 10 sur 1 991, 0 ailleurs ; « annoncé deux fois » Paris 7, Bordeaux 1.
+- **Trajets simulés** (`FieldAudit`) : `./gradlew :core:audit --args="radars.json tuiles/ [trajets] [graine]"`. Trajets de 6 km qui suivent la route comme un conducteur (au hasard aux vrais embranchements), bruit GPS, comparés au trajet réel : radars ratés (dont « au retour » : second passage dans l'autre sens), annonces hors route, « prochain » faux, faux flash, annoncé deux fois. Dernier relevé (22/12/2026, 400 trajets, Lyon, A6, Lille) : 0 radar raté, 0 annonce hors route. Avant (18/12/2026, 8 zones) : « prochain faux » Lyon 32 sur 4 008 instants, Marseille 10 sur 1 991, 0 ailleurs ; « annoncé deux fois » Paris 7, Bordeaux 1.
 - **Radar par radar** (`RadarSweep`) : `./gradlew :core:sweep --args="radars.json tuiles/ [variantes] [graine] [id]"`. Chaque radar, par chaque sens qu'il mesure, par une route tirée au hasard en remontant les vrais embranchements, avec des variantes (vitesse de 55 à 100 % de la limite et parfois au-dessus, bruit de 2 à 12 m, sans Doppler, arrêt en chemin, points perdus, départ de Zenith juste avant le radar). Classement : ok, jamais annoncé, suivi sans annonce, annoncé tard (moins de 6 s), distance dite plus grande que la vraie, en double, après le radar, passé sans le dire, alerte de route de côté (doute gardé exprès). Un identifiant en dernier argument trace chaque seconde (`nom#id` de la route). Comparable d'un passage à l'autre (un dé par arrivée) ; liste les radars non testés. Dernier relevé (18/12/2026, 8 zones, 5 variantes, graine 1) : 630 radars testables, ok 3 847, « passé sans le dire » 91.
 
 ## Limites connues
 
 - Bretelles parallèles : la voiture reconnue sur la bretelle d'à côté, le passage n'est pas compté (`fr-51544`). C'est l'essentiel des « passé sans le dire » restants, avec des feux rouges de Lille et des départs de Zenith juste avant le radar.
 - « Flash probable hors route » 2 fois sur l'A6 (`fr-51439`).
-- Un radar posé sur un boulevard et son tunnel, annoncé une fois puis muet au second passage dans les 90 s (`fr-143`, trajet simulé).
+- Un radar posé sur un boulevard et son tunnel, annoncé une fois puis muet au second passage dans le même sens (`fr-143`, trajet simulé).
+- En tunnel, la voiture est supposée garder sa vitesse d'entrée : dans un bouchon, un radar est annoncé trop tôt, puis de nouveau au retour du GPS.
 - Simulation seulement : un radar dans un tunnel sous une route de surface du même sens (tunnel de la Joliette) n'est pas vu si le bruit place la voiture sur la route du dessus. En vrai, le GPS se coupe et la voiture continue sur la route reconnue à l'entrée.
 - « Suivi sans annonce » : radars annoncés tôt par une route de côté (distance dite plus courte) puis suivis ; l'île les montre.
 - Sens inconnu = alerte dans les deux sens : plus d'alertes de « route de côté ». C'est le prix du doute, voulu.
@@ -225,4 +234,4 @@ Tuiles utiles : Paris `97_4`, Lyon `91_9`, Marseille `86_10`, Lille `101_6`, Bor
 ## Non vérifié sur un téléphone
 
 - Rien de cette fiche n'a tourné sur un téléphone : tout vient des tests, des bancs et de la démo.
-- En particulier : vitesse à 0 pendant les premières secondes du GPS, délais de « GPS perdu » dans une maison et en ville, annonce des voitures radar avec les vraies tuiles, rappel d'un radar avec la vraie distance.
+- En particulier : un long tunnel, un demi-tour devant un radar, « GPS introuvable » au départ, vitesse à 0 pendant les premières secondes du GPS, délais de « GPS perdu » dans une maison et en ville, annonce des voitures radar avec les vraies tuiles, rappel d'un radar avec la vraie distance.
