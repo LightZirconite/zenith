@@ -371,4 +371,9 @@ struct NoteSection: Equatable, Identifiable {
     static func parse(_ text: String) -> [NoteSection] {
         Bridge.shared.releaseNotes(text: text).map { NoteSection(title: $0.title, items: $0.items) }
     }
+
+    /** The same, cut short for the window that offers the update. */
+    static func short(_ text: String) -> [NoteSection] {
+        Bridge.shared.updateNotes(text: text).map { NoteSection(title: $0.title, items: $0.items) }
+    }
 }

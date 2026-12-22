@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
 import android.util.Log
+import androidx.core.content.edit
 import androidx.core.content.pm.PackageInfoCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,10 +15,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import zenith.core.ReleaseNotes
+import zenith.core.UpdateReminder
 import zenith.core.UpdateStep
 import java.io.File
 import java.net.HttpURLConnection
@@ -29,7 +33,20 @@ sealed interface UpdateState {
     /** Asking GitHub right now. */
     data object Checking : UpdateState
     data class Downloading(val version: String, val progress: Float) : UpdateState
-    data class Ready(val version: String, val file: File) : UpdateState
+
+    /**
+     * Downloaded. The window on home offers it with its [notes] (UpdateWindow); [asked]: the driver
+     * asked for it already (a button), it installs without the window.
+     */
+    data class Ready(
+        val version: String,
+        val file: File,
+        val notes: List<ReleaseNotes.Section> = emptyList(),
+        val asked: Boolean = false,
+    ) : UpdateState
+
+    /** Put off, or refused a moment ago: a banner on home keeps offering it; [file] null: to download again. */
+    data class PutOff(val version: String, val file: File?) : UpdateState
     data class Installing(val version: String) : UpdateState
 
     /** Android wants a tap on its own install screen; launched as soon as Zenith is in front. */
@@ -48,9 +65,10 @@ sealed interface UpdateState {
 
 /**
  * Self-update from GitHub releases: when the latest release has a higher build number than the
- * installed app, downloads zenith.apk into the cache, installs it through PackageInstaller and
- * deletes the file afterwards. Once Zenith has installed itself once, Android 12+ lets it update
- * silently (it is then the installer of record); before that, Android asks for one tap.
+ * installed app, downloads zenith.apk into the cache, offers it on home (a window that installs by
+ * itself after a few seconds without an answer, [UpdateReminder]), installs it through
+ * PackageInstaller and deletes the file afterwards. Android 12+ lets an app update itself without a
+ * confirmation when it declares UPDATE_PACKAGES_WITHOUT_USER_ACTION; older versions ask for one tap.
  */
 object Updater {
     private const val LATEST = "https://api.github.com/repos/LightZirconite/zenith/releases/latest"
@@ -63,17 +81,42 @@ object Updater {
     /** An install that never reported back (screen dismissed, installer killed) stops blocking checks. */
     private const val INSTALL_TIMEOUT_MS = 2 * 60_000L
 
+    /** Past this, an update that went in no longer opens Zenith again: the driver is elsewhere. */
+    private const val REOPEN_WITHIN_MS = 5 * 60_000L
+
+    /** How many times the update was put off, since which installed build; the last one: its build, and when. */
+    private const val KEY_PUT_OFFS = "update_put_offs"
+    private const val KEY_PUT_OFFS_FROM = "update_put_offs_from"
+    private const val KEY_PUT_OFF_BUILD = "update_put_off_build"
+    private const val KEY_PUT_OFF_AT = "update_put_off_at"
+
+    /** When an install was started with Zenith in front: the new version opens again by itself. */
+    private const val KEY_REOPEN = "update_reopen"
+
     @Volatile
     private var lastCheckMs = 0L
 
     @Volatile
     private var installingSinceMs = 0L
 
-    /** The last build the phone or the driver refused, and when: its file stays, it is not offered again at once ([UpdateStep]). */
+    /** The last build the phone or the driver refused: its file stays, it is left alone for [holdMs] ([UpdateStep]). */
+    private class Refusal(val build: Long, val atMs: Long, val holdMs: Long)
+
     @Volatile
-    private var refused: Pair<Long, Long>? = null
+    private var refused: Refusal? = null
 
     private fun dir(context: Context) = File(context.cacheDir, "update")
+
+    private fun prefs(context: Context) = context.getSharedPreferences("zenith", Context.MODE_PRIVATE)
+
+    /** How many times the driver put an update off since this version was installed. */
+    fun putOffs(context: Context): Int =
+        prefs(context).run { if (getInt(KEY_PUT_OFFS_FROM, -1) == BuildConfig.VERSION_CODE) getInt(KEY_PUT_OFFS, 0) else 0 }
+
+    /** The last refusal; after a restart of Zenith, the driver's last "Plus tard" (a failed install is simply tried again). */
+    private fun lastRefusal(context: Context): Refusal? = refused ?: putOffs(context).takeIf { it > 0 }?.let { count ->
+        prefs(context).run { Refusal(getLong(KEY_PUT_OFF_BUILD, 0), getLong(KEY_PUT_OFF_AT, 0), UpdateReminder.holdMs(count)) }
+    }
 
     /** Checks GitHub at most once a minute: at each return to the app, and every 2 minutes while it is open. */
     suspend fun checkIfDue(context: Context) {
@@ -82,17 +125,23 @@ object Updater {
     }
 
     /**
-     * Checks GitHub and downloads a newer APK if there is one. [force] (the settings' button) asks
-     * whatever the state, except during a download or an install that is still under way.
+     * Checks GitHub and downloads a newer APK if there is one. [force] (the driver asked for it)
+     * checks whatever the state, except during a download or an install that is still under way,
+     * and installs without the window.
      */
     suspend fun checkAndDownload(context: Context, force: Boolean = false) = withContext(Dispatchers.IO) {
+        // An install screen left without an answer is a "later" too.
+        if (_state.value is UpdateState.Installing && System.currentTimeMillis() - installingSinceMs > INSTALL_TIMEOUT_MS) putOff(context)
         val current = _state.value
-        val stuck = current is UpdateState.Installing && System.currentTimeMillis() - installingSinceMs > INSTALL_TIMEOUT_MS
-        val free = current is UpdateState.Idle || current is UpdateState.Failed || current is UpdateState.UpToDate || stuck
-        val busy = current is UpdateState.Checking || current is UpdateState.Downloading || (current is UpdateState.Installing && !stuck)
+        val free = current is UpdateState.Idle || current is UpdateState.Failed || current is UpdateState.UpToDate || current is UpdateState.PutOff
+        val busy = current is UpdateState.Checking || current is UpdateState.Downloading || current is UpdateState.Installing
         if (!free && !(force && !busy)) return@withContext
+        // A version put off keeps its banner while the check runs (it would blink every two minutes);
+        // the driver may tap it meanwhile: each step below counts only if nothing else moved the state.
+        val asking = if (current is UpdateState.PutOff && !force) current else UpdateState.Checking
+        if (!_state.compareAndSet(current, asking)) return@withContext
+        fun answer(next: UpdateState) = _state.compareAndSet(asking, next)
         lastCheckMs = System.currentTimeMillis()
-        _state.value = UpdateState.Checking
         runCatching {
             val release = Json.parseToJsonElement(get(LATEST)).jsonObject
             val tag = release.getValue("tag_name").jsonPrimitive.content // v0.1.N
@@ -104,26 +153,45 @@ object Updater {
             cleanup(context, keep = file.takeIf { build > installed })
             val apk = release.getValue("assets").jsonArray.map { it.jsonObject }.firstOrNull { it["name"]?.jsonPrimitive?.content == "zenith.apk" }
             val kept = file.length() > 0 && file.length() == apk?.get("size")?.jsonPrimitive?.longOrNull
-            // An install screen left without an answer is a refusal too.
-            if (stuck) refuse(build)
-            val (refusedBuild, refusedAt) = refused ?: (null to 0L)
-            when (UpdateStep.of(build, installed, refusedBuild, System.currentTimeMillis() - refusedAt, kept, force)) {
+            val notes = ReleaseNotes.parse(release["body"]?.jsonPrimitive?.contentOrNull.orEmpty(), UpdateReminder.NOTES)
+            val ready = UpdateState.Ready(version, file, notes, asked = force)
+            val last = lastRefusal(context)
+            val step = UpdateStep.of(
+                build, installed, last?.build, System.currentTimeMillis() - (last?.atMs ?: 0), kept, force, last?.holdMs ?: 0,
+            )
+            when (step) {
                 UpdateStep.UP_TO_DATE ->
-                    _state.value = UpdateState.UpToDate(context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty())
-                UpdateStep.REFUSED -> _state.value = UpdateState.Failed("Version $version pas encore installée : touche « Rechercher maintenant »")
-                UpdateStep.INSTALL -> _state.value = UpdateState.Ready(version, file)
+                    answer(UpdateState.UpToDate(context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()))
+                UpdateStep.REFUSED -> answer(UpdateState.PutOff(version, file.takeIf { kept }))
+                UpdateStep.INSTALL -> answer(ready)
                 UpdateStep.DOWNLOAD -> {
                     val url = apk?.getValue("browser_download_url")?.jsonPrimitive?.content ?: return@runCatching
+                    if (!answer(UpdateState.Downloading(version, 0f))) return@runCatching
                     download(url, file) { _state.value = UpdateState.Downloading(version, it) }
-                    _state.value = UpdateState.Ready(version, file)
+                    _state.value = ready
                 }
             }
         }.onFailure {
             Log.w("Zenith", "update check", it)
-            _state.value = UpdateState.Failed("Mise à jour impossible : ${it.message}")
+            // Offline, a version put off stays offered: its APK is on the phone.
+            val now = _state.value
+            if (now is UpdateState.Checking || now is UpdateState.Downloading) {
+                _state.compareAndSet(now, UpdateState.Failed("Mise à jour impossible : ${it.message}"))
+            }
         }
         // A release without an APK yet (still being published): nothing to say, the next check sees it.
-        if (_state.value is UpdateState.Checking) _state.value = UpdateState.Idle
+        _state.compareAndSet(UpdateState.Checking, UpdateState.Idle)
+    }
+
+    /** The banner's tap: installs what waits on the phone at once, or looks for it again. */
+    suspend fun installNow(context: Context) {
+        when (val now = _state.value) {
+            is UpdateState.Ready -> install(context)
+            is UpdateState.PutOff ->
+                if (now.file?.exists() == true) _state.compareAndSet(now, UpdateState.Ready(now.version, now.file, asked = true))
+                else checkAndDownload(context, force = true)
+            else -> Unit
+        }
     }
 
     /**
@@ -161,6 +229,8 @@ object Updater {
                     val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                         if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
                     val callback = PendingIntent.getBroadcast(context, 0, Intent(context, UpdateReceiver::class.java), flags)
+                    // Written at once: Android ends this process as the new version goes in.
+                    if (MainActivity.inFront) prefs(context).edit(commit = true) { putLong(KEY_REOPEN, System.currentTimeMillis()) }
                     session.commit(callback.intentSender)
                 }
             }
@@ -204,14 +274,60 @@ object Updater {
     /** After the blocker was turned off: install the kept APK again. */
     fun retry() {
         val blocked = _state.value as? UpdateState.Blocked ?: return
-        _state.value = if (blocked.file.exists()) UpdateState.Ready(blocked.version, blocked.file) else UpdateState.Idle
+        _state.value = if (blocked.file.exists()) UpdateState.Ready(blocked.version, blocked.file, asked = true) else UpdateState.Idle
     }
 
-    /** "Plus tard": the window goes; the APK waits on the phone for the next time it is offered. */
+    /**
+     * "Plus tard" in the blocked window: the APK waits on the phone, the banner stays. Left alone
+     * longer than after a plain "Plus tard": the phone says no, not the driver.
+     */
     fun dismissBlocked() {
         val blocked = _state.value as? UpdateState.Blocked ?: return
         refuse(blocked.version.build())
-        _state.value = UpdateState.Idle
+        _state.value = UpdateState.PutOff(blocked.version, blocked.file.takeIf { it.exists() })
+    }
+
+    /**
+     * The driver said later: in the window, or on Android's own screen (cancelled, or left without
+     * an answer). The APK waits, a banner stays on home, and the window comes back, sooner each
+     * time ([UpdateReminder]); counted across restarts and versions, until an update goes in.
+     */
+    fun putOff(context: Context) {
+        val version = when (val now = _state.value) {
+            is UpdateState.Ready -> now.version
+            is UpdateState.Installing -> now.version
+            else -> return
+        }
+        val build = version.build() ?: return
+        val count = putOffs(context) + 1
+        val now = System.currentTimeMillis()
+        prefs(context).edit {
+            putInt(KEY_PUT_OFFS, count)
+            putInt(KEY_PUT_OFFS_FROM, BuildConfig.VERSION_CODE)
+            putLong(KEY_PUT_OFF_BUILD, build)
+            putLong(KEY_PUT_OFF_AT, now)
+        }
+        refused = Refusal(build, now, UpdateReminder.holdMs(count))
+        _state.value = UpdateState.PutOff(version, File(dir(context), "zenith-$build.apk").takeIf { it.exists() })
+    }
+
+    /** Zenith can open again by itself once updated: from Android 10, only with "display over other apps". */
+    fun reopens(context: Context): Boolean = Build.VERSION.SDK_INT < 29 || Permissions.canOverlay(context)
+
+    /** The driver left Zenith: an update that goes in now does not open it over another app. */
+    fun leftFront(context: Context) {
+        val prefs = prefs(context)
+        if (prefs.contains(KEY_REOPEN)) prefs.edit { remove(KEY_REOPEN) }
+    }
+
+    /** This version has just replaced the one before: open again if Zenith was in front, instead of vanishing. */
+    fun replaced(context: Context) {
+        val prefs = prefs(context)
+        val since = System.currentTimeMillis() - prefs.getLong(KEY_REOPEN, 0)
+        leftFront(context)
+        if (since !in 0..REOPEN_WITHIN_MS || !reopens(context)) return
+        val open = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
+        runCatching { context.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { Log.w("Zenith", "reopen", it) }
     }
 
     internal fun installed(context: Context) {
@@ -227,7 +343,7 @@ object Updater {
     }
 
     private fun refuse(build: Long?) {
-        if (build != null) refused = build to System.currentTimeMillis()
+        if (build != null) refused = Refusal(build, System.currentTimeMillis(), UpdateStep.HOLD_MS)
     }
 
     /** "0.1.N" → N. */
@@ -307,8 +423,9 @@ class UpdateReceiver : BroadcastReceiver() {
                     status == PackageInstaller.STATUS_FAILURE_BLOCKED -> Updater.blocked(context, message)
                     samsung && (status == PackageInstaller.STATUS_FAILURE || status == PackageInstaller.STATUS_FAILURE_ABORTED) ->
                         Updater.blocked(context, message)
+                    // Cancelled on Android's screen: a "later". One arriving late, after another offer, changes nothing.
                     status == PackageInstaller.STATUS_FAILURE_ABORTED ->
-                        Updater.failed("Mise à jour annulée : touche « Rechercher maintenant » pour l'installer")
+                        if (Updater.state.value is UpdateState.Installing) Updater.putOff(context)
                     else -> Updater.failed(message, damaged = context.takeIf { status == PackageInstaller.STATUS_FAILURE_INVALID })
                 }
             }

@@ -16,6 +16,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -55,8 +56,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +79,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import zenith.core.ReleaseNotes
+import zenith.core.UpdateReminder
 
 /** What Zenith is allowed to do; re-read every time the app comes back to the front. */
 data class Permissions(
@@ -538,18 +547,141 @@ private fun Step(
 
 private val SpotifyGreen = Color(0xFF1ED760)
 
-/** A full-width button of a window: filled with [fill], or glass when null. */
+/** What a version brings: its sections, as short lists. */
 @Composable
-private fun InviteButton(label: String, fill: Color?, textColor: Color, sound: UiSound.Kind, onClick: () -> Unit) {
+private fun NoteSections(sections: List<ReleaseNotes.Section>) {
+    sections.forEach { section ->
+        Spacer(Modifier.height(14.dp))
+        Text(section.title.uppercase(), color = zen.dim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
+        section.items.forEach { item ->
+            Row(Modifier.padding(top = 7.dp)) {
+                Text("•", color = Color(0xFF0A84FF), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(9.dp))
+                Text(item, color = zen.text.copy(alpha = 0.88f), fontSize = 15.sp, lineHeight = 20.sp)
+            }
+        }
+    }
+}
+
+/** A full-width button of a window: filled with [fill], or glass when null; [progress] (0 to 1) lights it up from the left. */
+@Composable
+private fun InviteButton(label: String, fill: Color?, textColor: Color, sound: UiSound.Kind, progress: () -> Float = { 0f }, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Box(
         Modifier.fillMaxWidth().padding(top = 10.dp)
             .tap(shape = shape, sound = sound, lift = 1.04f, glow = if (fill == null) zen.press else if (fill == zen.prominent && !zen.dark) PressLight else PressShade, onClick = onClick)
             .glass(shape, fill)
+            .drawBehind { drawRect(Color.White.copy(alpha = 0.35f), size = Size(size.width * progress().coerceIn(0f, 1f), size.height)) }
             .padding(vertical = 15.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(label, color = textColor, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+    }
+}
+
+/**
+ * A new version is on the phone: what it brings, and one tap to install it. Without an answer it
+ * installs by itself after [UpdateReminder.COUNTDOWN_S] (only while Zenith is in front); "Plus tard"
+ * says when the window comes back, and steps back to a plain line of text once the update has been
+ * put off twice ([UpdateReminder.firm]). Never a wall: the way out, and so "Démarrer", stays one tap
+ * away. The notes scroll; the buttons stay in sight on the smallest screen.
+ */
+@Composable
+fun UpdateWindow(
+    visible: Boolean,
+    offer: UpdateState.Ready?,
+    installed: String,
+    putOffs: Int,
+    /** Android lets Zenith open again by itself afterwards. */
+    reopens: Boolean,
+    onInstall: () -> Unit,
+    onLater: () -> Unit,
+) {
+    val view = LocalView.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val install by rememberUpdatedState(onInstall)
+    var left by remember { mutableIntStateOf(UpdateReminder.COUNTDOWN_S) }
+    LaunchedEffect(visible) { if (visible) UiSound.play(UiSound.Kind.OPEN, view) }
+    LaunchedEffect(visible) {
+        if (!visible) return@LaunchedEffect
+        // From the start again at each return to Zenith: nothing installs while the driver is elsewhere.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            left = UpdateReminder.COUNTDOWN_S
+            while (left > 0) {
+                delay(1_000)
+                left--
+            }
+            install()
+        }
+    }
+    BackHandler(enabled = visible) {
+        UiSound.play(UiSound.Kind.CLOSE, view)
+        onLater()
+    }
+    // Kept while the window leaves, so it does not empty before it is gone.
+    var shown by remember { mutableStateOf(offer) }
+    var asked by remember { mutableIntStateOf(putOffs) }
+    if (visible && offer != null) {
+        shown = offer
+        asked = putOffs
+    }
+    val progress by animateFloatAsState(
+        if (visible) 1f - (left - 1) / UpdateReminder.COUNTDOWN_S.toFloat() else 0f,
+        tween(1_000, easing = LinearEasing),
+        label = "updateCountdown",
+    )
+    AnimatedVisibility(visible, enter = fadeIn(tween(350)), exit = fadeOut(tween(300))) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) { detectTapGestures { } })
+    }
+    Box(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(
+            visible,
+            enter = slideInVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) { it / 2 } +
+                scaleIn(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.9f) + fadeIn(tween(250)),
+            exit = slideOutVertically(tween(300)) { it / 3 } + scaleOut(tween(300), targetScale = 0.95f) + fadeOut(tween(250)),
+        ) {
+            val update = shown ?: return@AnimatedVisibility
+            Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().glass(RoundedCornerShape(28.dp), zen.group).sheen().padding(20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    GlyphTile(Glyphs.update, Color(0xFF30D158), size = 34.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("Mise à jour prête", color = zen.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("Version ${update.version} · tu as la $installed", color = zen.dim, fontSize = 13.sp)
+                    }
+                }
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    UpdateReminder.nudge(asked)?.let {
+                        Spacer(Modifier.height(12.dp))
+                        Text(it, color = Color(0xFFFF9F0A), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    NoteSections(update.notes)
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    "Sans réponse, elle s'installe dans $left s. " +
+                        (if (Build.VERSION.SDK_INT < 31) "Android te demandera de confirmer. " else "") +
+                        (if (reopens) "Zenith se ferme un instant, puis se rouvre tout seul." else "Zenith se ferme un instant : rouvre-le ensuite."),
+                    color = zen.dim,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                )
+                InviteButton("Installer maintenant", Color(0xFF30D158), Color.Black, UiSound.Kind.SUCCESS, progress = { progress }, onClick = onInstall)
+                if (UpdateReminder.firm(asked)) {
+                    Text(
+                        UpdateReminder.laterLabel(asked),
+                        color = zen.dim,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp)
+                            .tap(shape = RoundedCornerShape(12.dp), sound = UiSound.Kind.CLOSE, lift = 1.03f, onClick = onLater)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                    )
+                } else {
+                    InviteButton(UpdateReminder.laterLabel(asked), null, zen.text.copy(alpha = 0.85f), UiSound.Kind.CLOSE, onClick = onLater)
+                }
+            }
+        }
     }
 }
 
@@ -612,9 +744,9 @@ fun UpdateBlockedWindow(visible: Boolean, version: String, onSettings: () -> Uni
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(8.dp))
-                InviteButton("Ouvrir le Blocage automatique", zen.prominent, zen.onProminent, UiSound.Kind.OPEN, onSettings)
-                InviteButton("Réessayer", Color(0xFF30D158), Color.Black, UiSound.Kind.SUCCESS, onRetry)
-                InviteButton("Plus tard", null, zen.text.copy(alpha = 0.85f), UiSound.Kind.CLOSE, onLater)
+                InviteButton("Ouvrir le Blocage automatique", zen.prominent, zen.onProminent, UiSound.Kind.OPEN, onClick = onSettings)
+                InviteButton("Réessayer", Color(0xFF30D158), Color.Black, UiSound.Kind.SUCCESS, onClick = onRetry)
+                InviteButton("Plus tard", null, zen.text.copy(alpha = 0.85f), UiSound.Kind.CLOSE, onClick = onLater)
             }
         }
     }
@@ -718,17 +850,7 @@ fun WhatsNewWindow(state: WhatsNewState, visible: Boolean, onClose: () -> Unit) 
                     }
                 }
                 when (val s = shown) {
-                    is WhatsNewState.Shown -> s.sections.forEach { section ->
-                        Spacer(Modifier.height(14.dp))
-                        Text(section.title.uppercase(), color = zen.dim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
-                        section.items.forEach { item ->
-                            Row(Modifier.padding(top = 7.dp)) {
-                                Text("•", color = Color(0xFF0A84FF), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                Spacer(Modifier.width(9.dp))
-                                Text(item, color = zen.text.copy(alpha = 0.88f), fontSize = 15.sp, lineHeight = 20.sp)
-                            }
-                        }
-                    }
+                    is WhatsNewState.Shown -> NoteSections(s.sections)
                     is WhatsNewState.Failed -> {
                         Spacer(Modifier.height(12.dp))
                         Text(s.message, color = zen.text.copy(alpha = 0.8f), fontSize = 15.sp, lineHeight = 20.sp)
@@ -739,7 +861,7 @@ fun WhatsNewWindow(state: WhatsNewState, visible: Boolean, onClose: () -> Unit) 
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                InviteButton("Super", zen.prominent, zen.onProminent, UiSound.Kind.CLOSE, onClose)
+                InviteButton("Super", zen.prominent, zen.onProminent, UiSound.Kind.CLOSE, onClick = onClose)
             }
         }
     }

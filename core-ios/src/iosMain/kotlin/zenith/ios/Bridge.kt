@@ -52,6 +52,8 @@ import zenith.core.TileCache
 import zenith.core.TripStats
 import zenith.core.VehicleExit
 import zenith.core.ReleaseNotes
+import zenith.core.UpdateReminder
+import zenith.core.UpdateStep
 
 /**
  * Entry points for the Swift app. A Kotlin exception reaching Swift aborts the app, so every call
@@ -436,6 +438,25 @@ object Bridge {
     fun releaseNotes(text: String): List<CoreNoteSection> = runCatching {
         ReleaseNotes.parse(text).map { CoreNoteSection(it.title, it.items) }
     }.getOrDefault(emptyList())
+
+    /** The same, cut short for the window that offers the update. */
+    fun updateNotes(text: String): List<CoreNoteSection> = runCatching {
+        ReleaseNotes.parse(text, UpdateReminder.NOTES).map { CoreNoteSection(it.title, it.items) }
+    }.getOrDefault(emptyList())
+
+    /** The [latest] build is not to be offered now: put off or handed to SideStore [agoMs] ago, for [holdMs]. */
+    fun updateHeld(latest: Long, installed: Long, refused: Long, agoMs: Long, holdMs: Long): Boolean =
+        UpdateStep.of(latest, installed, refused, agoMs, kept = false, forced = false, holdMs = holdMs) == UpdateStep.REFUSED
+
+    fun updateHoldMs(putOffs: Int): Long = UpdateReminder.holdMs(putOffs)
+
+    fun updateHandedOverMs(): Long = UpdateReminder.HANDED_OVER_MS
+
+    fun updateFirm(putOffs: Int): Boolean = UpdateReminder.firm(putOffs)
+
+    fun updateLaterLabel(putOffs: Int): String = UpdateReminder.laterLabel(putOffs)
+
+    fun updateNudge(putOffs: Int): String? = UpdateReminder.nudge(putOffs)
 
     fun autoStartAllowed(sinceMs: Long, nowMs: Long): Boolean = AutoStartPause.allows(sinceMs, nowMs)
 

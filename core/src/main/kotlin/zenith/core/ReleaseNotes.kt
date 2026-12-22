@@ -14,8 +14,8 @@ object ReleaseNotes {
     /** The window stays readable: a release with more is cut, the rest summed up in one line. */
     const val MAX_ITEMS = 12
 
-    /** Sections in their order, empty ones dropped; markdown marks taken off (bold, code, links). */
-    fun parse(text: String): List<Section> {
+    /** Sections in their order, empty ones dropped, [max] lines at most; markdown marks taken off (bold, code, links). */
+    fun parse(text: String, max: Int = MAX_ITEMS): List<Section> {
         val sections = mutableListOf<Pair<String, MutableList<String>>>()
         fun current(): MutableList<String> {
             if (sections.isEmpty()) sections += DEFAULT_TITLE to mutableListOf()
@@ -34,7 +34,7 @@ object ReleaseNotes {
                 else -> plain(line).takeIf { it.isNotEmpty() }?.let { current() += it }
             }
         }
-        var left = MAX_ITEMS
+        var left = max
         var cut = 0
         val kept = sections.filter { it.second.isNotEmpty() }.map { (title, items) ->
             val shown = items.take(left.coerceAtLeast(0))

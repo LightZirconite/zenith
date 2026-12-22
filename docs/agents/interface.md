@@ -169,7 +169,7 @@ Réglage « Animations de départ et d'arrivée » (section Écran, clé `flight
 
 - **Accueil** : le logo en grand, qui respire (232 dp au plus, 60 % de la largeur, 42 % de la hauteur ; halo rouge qui s'épanouit à l'ouverture puis se calme), « Zenith », une seule ligne « 9 318 radars · à jour à 15:35 » (point vert sous 24 h, orange au-delà ; le nombre défile en comptant à l'ouverture), et en bas la barre de verre : « Démarrer » en pastille blanche, qui émet de temps en temps une onde lumineuse, et le bouton Réglages rond à côté ; dessous, les crédits « © OpenStreetMap · OpenFreeMap » (complets dans les réglages). Pas d'icône à côté des textes. En paysage : Réglages en haut du dock, Démarrer en bas.
 - **Résumé du trajet** (`core/TripStats`) : à l'arrêt, une carte « Trajet terminé · 23 km · 32 min · 4 radars passés · 92 km/h au plus », 9 s ou jusqu'à un appui.
-- **Fenêtres de verre sur l'accueil**, jamais pendant une conduite ni l'une sur l'autre : Nouveautés, mise à jour bloquée (`UpdateBlockedWindow`), invitation au démarrage automatique (`AutoStartInviteWindow`). Leur logique : `docs/agents/conduite.md`.
+- **Fenêtres de verre sur l'accueil**, jamais pendant une conduite ni l'une sur l'autre : Nouveautés, mise à jour prête (`UpdateWindow`), mise à jour bloquée (`UpdateBlockedWindow`), invitation au démarrage automatique (`AutoStartInviteWindow`). Leur logique : `docs/agents/conduite.md`.
 - **Premier lancement** (`Onboarding`) : une barre se remplit au fil des autorisations, chaque étape accordée s'allume (coche qui rebondit, anneau de lumière), le bouton roule de « encore 3 » à « C'est parti » qui pulse en vert.
 - **Démo cachée** : appui long sur le logo de l'accueil ; puce « Démo » à l'écran. Contenu du trajet : `docs/agents/alertes.md`.
 

@@ -50,4 +50,12 @@ class ReleaseNotesTest {
         assertEquals("Et 8 autres changements", items.last())
         assertTrue(ReleaseNotes.parse("").isEmpty())
     }
+
+    @Test
+    fun aShorterListForTheUpdateWindow() {
+        val text = "## Nouveautés\n- un\n- deux\n## Corrections\n- trois\n- quatre"
+        val notes = ReleaseNotes.parse(text, max = 3)
+        assertEquals(listOf("Nouveautés", "Corrections"), notes.map { it.title })
+        assertEquals(listOf("Trois", "Et 1 autre changement"), notes.last().items)
+    }
 }

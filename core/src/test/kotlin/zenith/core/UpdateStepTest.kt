@@ -26,4 +26,15 @@ class UpdateStepTest {
     fun `the version after a refused one is offered at once`() {
         assertEquals(UpdateStep.DOWNLOAD, step(102, refused = 101))
     }
+
+    @Test
+    fun `a version put off comes back once its own hold is over`() {
+        fun putOff(agoMs: Long) = UpdateStep.of(
+            101, installed = 100, refused = 101, refusedAgoMs = agoMs, kept = true, forced = false, holdMs = UpdateReminder.holdMs(2),
+        )
+        assertEquals(UpdateStep.REFUSED, putOff(UpdateReminder.holdMs(2) - 1))
+        assertEquals(UpdateStep.INSTALL, putOff(UpdateReminder.holdMs(2)))
+        // A clock put back (a head unit without a battery) does not hold it forever.
+        assertEquals(UpdateStep.INSTALL, putOff(-1))
+    }
 }

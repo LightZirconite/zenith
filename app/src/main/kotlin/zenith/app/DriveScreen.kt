@@ -1106,8 +1106,11 @@ private fun UpdateBanner(update: UpdateState, canInstall: Boolean, driving: Bool
         }
         is UpdateState.Installing -> "Installation de la version ${update.version}…"
         is UpdateState.NeedsConfirmation -> "Version ${update.version} · confirme l'installation"
+        // Put off: it keeps saying so on home, not during a drive.
+        is UpdateState.PutOff -> if (driving) null else "Mise à jour ${update.version} · toucher pour installer"
         else -> null
     }
+    val waits = update is UpdateState.Ready || update is UpdateState.PutOff
     AnimatedVisibility(visible = text != null) {
         Text(
             text.orEmpty(),
@@ -1115,7 +1118,7 @@ private fun UpdateBanner(update: UpdateState, canInstall: Boolean, driving: Bool
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                .tap(enabled = update is UpdateState.Ready && !(driving && canInstall), shape = RoundedCornerShape(12.dp), lift = 1.03f, onClick = onInstall)
+                .tap(enabled = waits && !(driving && canInstall), shape = RoundedCornerShape(12.dp), lift = 1.03f, onClick = onInstall)
                 .glass(RoundedCornerShape(12.dp)).padding(12.dp),
         )
     }

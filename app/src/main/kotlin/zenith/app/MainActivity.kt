@@ -244,14 +244,19 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(permissions.motion, settings.motionWanted) { Motion.sync(context) }
             // Music bar: picks up a notification access granted during the drive.
             LaunchedEffect(resumeCount, running, practicing) { if (running && !practicing) NowPlaying.start(context) }
-            // Parked: install as soon as the update is downloaded (silent once Zenith installed itself once).
-            // Driving: it waits for the stop (installing restarts Zenith, the drive would end).
-            LaunchedEffect(update, running, permissions.installs) {
-                if (update is UpdateState.Ready && !running && permissions.installs) Updater.install(context)
+            // Asked for by the driver: installed as soon as it is downloaded; otherwise its window on
+            // home offers it first (below). Driving: it waits for the stop (installing restarts
+            // Zenith, the drive would end).
+            val offer = update as? UpdateState.Ready
+            val waiting by DriveState.waiting.collectAsStateWithLifecycle()
+            LaunchedEffect(offer, running, waiting, permissions.installs) {
+                if (offer?.asked == true && !running && !waiting && permissions.installs) Updater.install(context)
             }
-            // Android's own "update?" screen, opened only while Zenith is in front (it would be blocked otherwise).
-            LaunchedEffect(update, resumeCount) {
+            // Android's own "update?" screen, opened only while Zenith is in front (it would be
+            // blocked otherwise), and never over a drive.
+            LaunchedEffect(update, resumeCount, running) {
                 val pending = update as? UpdateState.NeedsConfirmation ?: return@LaunchedEffect
+                if (running) return@LaunchedEffect
                 if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
                 runCatching { startActivity(pending.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 Updater.confirmationShown()
@@ -262,12 +267,23 @@ class MainActivity : ComponentActivity() {
             // A drive started meanwhile: the window goes, it does not come back after the drive.
             LaunchedEffect(running) { if (running) WhatsNew.close() }
             val whatsNewWanted = onboarded && !showWelcome && !showSettings && !running
+            // A new version is downloaded: its window, on home, nothing else open, once the last
+            // trip's summary has left.
+            val lastTrip by DriveState.lastTrip.collectAsStateWithLifecycle()
+            var offerReady by remember { mutableStateOf(false) }
+            val offerWanted = offer != null && !offer.asked && whatsNewWanted && !waiting && lastTrip == null && whatsNew == WhatsNewState.Closed
+            LaunchedEffect(offerWanted) {
+                offerReady = false
+                if (!offerWanted) return@LaunchedEffect
+                delay(900)
+                offerReady = true
+            }
             // Once, for whoever had turned the automatic start off ([UserSettings.autoStartInvitePending]):
             // after the "what's new" window, on home, nothing else open.
             var autoInvite by remember { mutableStateOf(UserSettings.autoStartInvitePending(context)) }
             var autoInviteReady by remember { mutableStateOf(false) }
             val autoInviteWanted = autoInvite && !settings.autoStart && whatsNewWanted && whatsNew == WhatsNewState.Closed &&
-                update !is UpdateState.Blocked
+                update !is UpdateState.Blocked && offer == null
             LaunchedEffect(autoInviteWanted) {
                 autoInviteReady = false
                 if (!autoInviteWanted) return@LaunchedEffect
@@ -420,9 +436,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onInstallUpdate = {
                         // Driving: never now (Zenith restarts with the update, the alerts would stop);
-                        // it installs by itself at the stop.
+                        // it is offered again at the stop.
                         if (!permissions.installs) openSettings(Permissions.installsIntent(context))
-                        else if (!DriveState.running.value) Updater.install(context)
+                        else if (!DriveState.running.value) scope.launch { Updater.installNow(context) }
                     },
                     navApps = navApps,
                     onOpenNavApp = { it.launch(context) },
@@ -449,6 +465,15 @@ class MainActivity : ComponentActivity() {
                 )
                 }
                 }
+                UpdateWindow(
+                    visible = offerWanted && offerReady,
+                    offer = offer,
+                    installed = BuildConfig.VERSION_NAME,
+                    putOffs = remember(offer) { Updater.putOffs(context) },
+                    reopens = remember(resumeCount) { Updater.reopens(context) },
+                    onInstall = { Updater.install(context) },
+                    onLater = { Updater.putOff(context) },
+                )
                 // The phone refused the update (Samsung's Auto Blocker): how to let it through, then again.
                 val blocked = update as? UpdateState.Blocked
                 UpdateBlockedWindow(
@@ -496,6 +521,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         visible = false
+        Updater.leftFront(this)
     }
 
     override fun onResume() {

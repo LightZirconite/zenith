@@ -399,7 +399,9 @@ fun SettingsScreen(
                             is UpdateState.UpToDate -> "À jour : version ${update.version}"
                             UpdateState.Checking -> "Recherche d'une nouvelle version…"
                             is UpdateState.Downloading -> "Téléchargement de la version ${update.version}… ${(update.progress * 100).roundToInt()} %"
-                            is UpdateState.Ready -> "Version ${update.version} téléchargée, elle s'installe"
+                            is UpdateState.Ready ->
+                                if (update.asked) "Version ${update.version} téléchargée, elle s'installe" else "Version ${update.version} prête à installer"
+                            is UpdateState.PutOff -> "Version ${update.version} pas encore installée : touche « Rechercher maintenant »"
                             is UpdateState.Installing, is UpdateState.NeedsConfirmation -> "Installation en cours…"
                             is UpdateState.Failed -> update.message
                             is UpdateState.Blocked -> "Version ${update.version} bloquée par le téléphone (Blocage automatique)"
@@ -574,7 +576,8 @@ private fun SettingsMenu(
                 SettingsPage.APP,
                 when (update) {
                     is UpdateState.UpToDate -> "À jour"
-                    is UpdateState.Downloading, is UpdateState.Ready, is UpdateState.Installing, is UpdateState.NeedsConfirmation -> "Mise à jour"
+                    is UpdateState.Downloading, is UpdateState.Ready, is UpdateState.PutOff, is UpdateState.Installing,
+                    is UpdateState.NeedsConfirmation -> "Mise à jour"
                     else -> version.takeIf { it.isNotEmpty() }
                 },
                 Glyphs.update,
@@ -698,7 +701,8 @@ private fun StatusCard(data: DataStatus, update: UpdateState, modifier: Modifier
     }
     val pill = when (update) {
         is UpdateState.UpToDate -> "À jour" to Green
-        is UpdateState.Downloading, is UpdateState.Ready, is UpdateState.Installing, is UpdateState.NeedsConfirmation -> "Mise à jour" to zen.accent
+        is UpdateState.Downloading, is UpdateState.Ready, is UpdateState.PutOff, is UpdateState.Installing,
+        is UpdateState.NeedsConfirmation -> "Mise à jour" to zen.accent
         else -> null
     }
     Row(
