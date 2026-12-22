@@ -42,8 +42,8 @@ private enum SettingsPage: String, CaseIterable {
 
 /**
  * The few choices Zenith offers, the iOS Settings way (port of SettingsScreen.kt): a menu of
- * categories, each opening its own page pushed from the right (back by the button or a swipe from
- * the left edge, the page under the finger); on a wide screen, the menu and the page side by side.
+ * categories, each opening its own page pushed from the right (back by the button or a swipe to
+ * the right, the page under the finger); on a wide screen, the menu and the page side by side.
  * Everything else is automatic. A change applies at once ([SettingsStore]).
  */
 struct SettingsView: View {
@@ -1285,6 +1285,7 @@ private struct SettingsActionRow: View {
 private struct SettingsShareRow: View {
     let label: String
     let file: URL
+    @Environment(\.pageHeld) private var pageHeld
 
     var body: some View {
         ShareLink(item: file) {
@@ -1299,5 +1300,7 @@ private struct SettingsShareRow: View {
         }
         .buttonStyle(.plain)
         .simultaneousGesture(TapGesture().onEnded { UiSound.play(.open) })
+        // A swipe back that began on it is not a touch.
+        .disabled(pageHeld)
     }
 }

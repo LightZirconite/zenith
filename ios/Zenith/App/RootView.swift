@@ -4,7 +4,7 @@ import SwiftUI
  * The app's screens and the way between them (MainActivity on Android): the welcome while an
  * authorization is missing (never during a drive), the drive screen, the settings pushed over it
  * like an iOS stack (home slides a third to the left and darkens; the reverse on the way back, by the
- * button or by a swipe from the left edge that holds the page). Each return to the app reads the authorizations again
+ * button or by a swipe to the right that holds the page). Each return to the app reads the authorizations again
  * and checks for an update, then every 2 minutes while Zenith stays in front.
  */
 struct RootView: View {

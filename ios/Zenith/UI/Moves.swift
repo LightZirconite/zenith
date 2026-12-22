@@ -170,8 +170,37 @@ private struct Rise: ViewModifier, Animatable {
 // MARK: - Pages
 
 /**
- * The way back from a pushed page by a swipe from the left edge, as everywhere in iOS: the page stays
- * under the finger ([pull], 0 in place to 1 gone) and comes back if it lets go too early.
+ * A finger that slides over a page is no longer pressing what lies under it: from the first points of
+ * a slide until just after the finger lifts, no button of the page answers ([tap]). Without it, the
+ * row under a swipe back took the lifted finger for a touch and flipped its switch. Main thread.
+ */
+@MainActor
+enum PageSlide {
+    private static var sliding = false
+    private static var endedAt = Date.distantPast
+
+    /** The buttons stay quiet. */
+    static var quiet: Bool { sliding || Date().timeIntervalSince(endedAt) < 0.1 }
+
+    fileprivate static func began() { sliding = true }
+
+    fileprivate static func ended() {
+        guard sliding else { return }
+        sliding = false
+        endedAt = Date()
+    }
+}
+
+extension EnvironmentValues {
+    /** The page is held by a swipe back: what was pressed under the finger lets go. */
+    @Entry var pageHeld: Bool = false
+}
+
+/**
+ * The way back from a pushed page by a swipe to the right, from anywhere on the page as iOS does since
+ * version 26: the page stays under the finger ([pull], 0 in place to 1 gone) and comes back if it lets
+ * go too early. The first points of the slide decide, once: a scroll stays a scroll, a swipe back
+ * neither scrolls nor touches a button ([PageSlide]).
  */
 private struct EdgeBack: ViewModifier {
     let enabled: Bool
@@ -179,21 +208,28 @@ private struct EdgeBack: ViewModifier {
     @Binding var pull: CGFloat
     let onBack: () -> Void
     @GestureState private var held = false
+    /** What this slide is, once decided: a swipe back, or something else. */
+    @State private var back: Bool?
 
     func body(content: Content) -> some View {
         content
+            .scrollDisabled(back == true)
+            .environment(\.pageHeld, back == true)
             .simultaneousGesture(
                 // Measured on the screen: the page itself moves.
-                DragGesture(minimumDistance: 12, coordinateSpace: .global)
-                    .updating($held) { drag, held, _ in held = drag.startLocation.x < Self.edge }
+                DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                    .updating($held) { _, held, _ in held = true }
                     .onChanged { drag in
-                        guard enabled && drag.startLocation.x < Self.edge else { return }
-                        // A scroll that starts near the edge stays a scroll.
-                        guard pull > 0 || drag.translation.width > abs(drag.translation.height) else { return }
-                        pull = min(max(drag.translation.width / max(width, 1), 0), 1)
+                        guard enabled else { return }
+                        PageSlide.began()
+                        let going = back ?? (drag.translation.width > abs(drag.translation.height) * 1.2)
+                        if back == nil { back = going }
+                        if going { pull = min(max(drag.translation.width / max(width, 1), 0), 1) }
                     }
                     .onEnded { drag in
-                        guard enabled && pull > 0 else { return }
+                        let going = back == true
+                        over()
+                        guard enabled && going else { return }
                         if drag.predictedEndTranslation.width > width / 2 {
                             UiSound.play(.close)
                             onBack()
@@ -204,15 +240,22 @@ private struct EdgeBack: ViewModifier {
             )
             .onChange(of: held) { _, now in
                 // A swipe cut short by the system.
-                if !now && pull > 0 { letGo() }
+                guard !now, back != nil else { return }
+                let going = back == true
+                over()
+                if going { letGo() }
             }
+            .onDisappear { over() }
+    }
+
+    private func over() {
+        back = nil
+        PageSlide.ended()
     }
 
     private func letGo() {
         withAnimation(Moves.glide) { pull = 0 }
     }
-
-    private static let edge: CGFloat = 32
 }
 
 /** Under a pushed page: a third to the left and dimmed; [cover] 0 (nothing over it) to 1 (covered). */
