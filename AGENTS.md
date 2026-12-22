@@ -64,7 +64,7 @@ L'auteur dicte ses demandes à la voix : phrases longues, mots approximatifs, pl
 - **Tout est dynamique et se règle seul.** Écran, sons, voix, volume et sortie du son (téléphone ou voiture) s'adaptent à la vitesse, au bruit, à l'appareil et à ce qui arrive, sans que le conducteur touche à rien. Un réglage ne sert qu'à forcer un choix.
 - **Bien réglé par défaut.** Un nouveau réglage arrive avec la valeur que l'auteur choisirait. Changer une valeur par défaut = une nouvelle clé (l'ancienne est oubliée), pour que le changement vaille aussi sur les applis déjà installées.
 - **Jamais d'action involontaire.** Un geste doit être volontaire et réversible.
-- **Rien d'interactif ne reste figé** : chaque bouton bouge et donne une légère vibration, sans son. Seuls « Démarrer » et « Arrêter » en ont un. Sons doux, en fondu, jamais aigus ni agressifs.
+- **Rien d'interactif ne reste figé** : chaque bouton bouge et donne une légère vibration. Changer quelque chose fait un son à peine audible, « Démarrer » et « Arrêter » un son net, passer d'une page à l'autre aucun. Sons doux, en fondu, jamais aigus ni agressifs.
 - **Fluide avant tout.** Rien de lourd pendant un mouvement (carte, vidéo, son, lecture de fichier : avant, ou après `Moves.SETTLE_MS`) ; ce qui quitte l'écran part tel qu'il était, sans se vider ni sauter ; une page glisse toujours, elle n'apparaît jamais d'un coup. Détail : `docs/agents/interface.md`, « Fluidité ».
 - **Mots simples.** Tout texte visible est en français, en phrases entières, sans jargon ; une description n'est jamais coupée.
 - **Responsive, dès Android 10.** Portrait, paysage, tablette, petit écran de voiture ; toute API plus récente qu'Android 8 est gardée par un test de version (la CI le refuse sinon).

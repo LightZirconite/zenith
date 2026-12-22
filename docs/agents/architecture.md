@@ -33,7 +33,7 @@ app/       Android, Compose (app/src/main/kotlin/zenith/app) : couche mince. Dri
            DriveScreen, DriveMap (MapLibre), Welcome, AlertSounds, TripRecorder, Updater…
 ios/       iPhone, SwiftUI : project.yml (XcodeGen), Zenith/ (App, Audio, Core, Drive, Music, Pip, UI),
            ZenithWidget/ (Activité en direct), Shared/ (commun à l'app et au widget).
-sounds/    Les sons des deux applis : tones/ (alertes), ui/ (Démarrer et Arrêter), voice/ (la voix, un fichier par morceau de phrase).
+sounds/    Les sons des deux applis : tones/ (alertes), ui/ (boutons), voice/ (la voix, un fichier par morceau de phrase).
 pipeline/  Python : build_roads.py, build_radars.py (osm | merge), check_data.py (dernier contrôle avant
            publication), build_patrols.py, harvest_lufop.py, lufop_db.sh ; tests/ (unittest).
 scripts/   release_assets.sh (liste des fichiers d'une release), release_upload.sh (envoi vérifié),

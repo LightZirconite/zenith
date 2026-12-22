@@ -37,7 +37,7 @@ Ce qu'il veut :
 Ce qu'il a refusé (ne pas y revenir) :
 
 - Une ligne ou un cadre rouge autour du téléphone ; des cartes de radar dans l'écran de conduite.
-- Clochettes aiguës, clics, impacts agressifs, fins de son nettes ; un son sur les boutons, sauf « Démarrer » et « Arrêter ».
+- Clochettes aiguës, clics, impacts agressifs, fins de son nettes ; un son en changeant de page.
 - En paysage : boutons au milieu de l'écran, boutons larges, bloc centré qui flotte.
 - Flèche à côté du texte des boutons Waze / Arrêter / Maps (« moche ») et tuiles dessinées par nous à la place des vrais logos ; icônes à côté des textes et grosses cases de chiffres sur l'accueil.
 - Accueil avec un cadran « Prêt à rouler » ou une carte des radars autour (« éclaté ») ; logo à aiguille ; logo « Z ».
@@ -64,12 +64,13 @@ Ce qu'il a refusé (ne pas y revenir) :
 - **Listes groupées** : `Section` (titre gris en capitales, un seul bloc de verre), lignes `ToggleRow`, `InfoRow`, `ActionRow` (bleu), `MenuRow`, filet fin entre deux lignes, « Retirer » en rouge.
 - **Entre les écrans** (`PushedScreens` ; `edgeBack` et `underneath` sur iPhone) : la pile d'iOS, aussi pour les pages des réglages. L'écran poussé arrive de la droite ; celui d'en dessous glisse d'un tiers à gauche et s'assombrit, sous une ombre fine au bord de la page ; l'inverse au retour, sans rebond. **Le geste retour tient la page sous le doigt** et la laisse revenir si on change d'avis (Android 14 et plus, quand le système envoie le geste ; iPhone : glissement vers la droite depuis n'importe où sur la page). Un glissement commencé ne touche plus aucun bouton de la page. L'écran d'autorisations laisse sa place à l'accueil en fondu.
 
-## Sous le doigt (`Touch`)
+## Sous le doigt (`UiSound`)
 
-- **Les boutons n'ont pas de son**, comme dans les autres applis : l'auteur les trouvait trop forts, puis « chiants, surtout dans les paramètres ». Ne pas y revenir, ni remettre un réglage pour eux.
-- **Deux exceptions, les grosses actions : « Démarrer » (deux notes qui montent) et « Arrêter » (qui descendent)**, `sounds/ui/`. Volume des médias (`USAGE_GAME`), jamais le volume système (muet en mode vibreur), sans focus audio ; niveau `Loudness.startGain`. Animations de vol activées : le vol est leur son.
-- Chaque appui donne une vibration légère du retour tactile du téléphone : `TAP`, `ON` / `OFF`, `START` / `STOP`, `SUCCESS` (autorisation accordée, démo), `TICK` et `SWIPE` (glissement de la carte Musique). Rien ne vibre sans un geste ou une action réussie.
-- **La réponse vient une fois l'action faite** : `tap` lance d'abord l'action (`Touch.attempt`). Une action qui échoue (appli absente, écran refusé, pas de lecteur) appelle `Touch.failed()` : petite vibration « non » (`Touch.refused`), sans son. Toute nouvelle action qui peut échouer l'appelle aussi. Ouvrir une autre appli sur iPhone : `Touch.open(url)`.
+- **Trois règles** (goût de l'auteur) : **passer d'une page à l'autre est muet** (`OPEN`, `CLOSE` : réglages, retour, fenêtre, autre appli) ; **changer quelque chose fait un son à peine audible** (`TAP`, `ON` / `OFF`, `SUCCESS`, `LIKE` / `UNLIKE`, `PLAY` / `PAUSE`, `RECENTER`) ; **« Démarrer » et « Arrêter », les grosses actions, s'entendent** (`START` / `STOP`, les notes de l'interrupteur, 10 dB plus fort). Animations de vol activées : le vol est leur son (`SILENT`).
+- Ne pas revenir au souffle des pages : « une espèce de page qui se tourne, dégueulasse ». Ni aux petits sons au niveau de « Démarrer » : « beaucoup trop forts ».
+- Famille « Cabine » (`sounds/ui/`), `SoundPool` sur Android. Volume des médias (`USAGE_GAME`), jamais le volume système (muet en mode vibreur), sans focus audio. Niveau : `Loudness.buttonGain`, voir `docs/agents/son-musique.md`. Réglage « Sons des boutons » (clé `ui_sounds`, activé) ; les alertes n'en dépendent pas.
+- Chaque appui donne une vibration légère du retour tactile du téléphone, son ou pas. Rien ne vibre sans un geste ou une action réussie.
+- **La réponse vient une fois l'action faite** : `tap` lance d'abord l'action (`UiSound.attempt`). Une action qui échoue (appli absente, écran refusé, pas de lecteur) appelle `UiSound.failed()` : petite vibration « non » (`UiSound.refused`), sans son. Toute nouvelle action qui peut échouer l'appelle aussi. Ouvrir une autre appli sur iPhone : `UiSound.open(url)`.
 
 ## Thème (`Theme.kt` / `Theme.swift`)
 

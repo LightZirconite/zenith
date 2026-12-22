@@ -53,7 +53,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 
 - `core-ios/` : les sources de `core/src/main` compilées par Kotlin/Native en `ZenithCore.xcframework`. `Bridge.kt` et `Views.kt` sont l'entrée de Swift ; `GzipSource.kt` lit les tuiles en flux (zlib).
 - `ios/project.yml` : le projet (XcodeGen). `ios/Zenith/` l'appli, `ios/ZenithWidget/` l'extension `ZenithLiveActivity`, `ios/Shared/` ce qui est commun aux deux (`DriveActivity`, `DriveIntents`).
-- Même découpage qu'Android : `DriveEngine` = `DriveService`, `DriveModel` = `DriveState`, `SettingsStore` = `UserSettings`, `MusicCenter` = `NowPlaying`, `AudioFocus` = `AudioDucker`, et les mêmes noms pour `AlertSounds`, `SoundFiles`, `Touch`, `WarpSound`, `DriveData`, `Updater`, `WhatsNew`, `CrashGuard`, `MotionStarter`, `TripRecorder`, `SkyWatch`.
+- Même découpage qu'Android : `DriveEngine` = `DriveService`, `DriveModel` = `DriveState`, `SettingsStore` = `UserSettings`, `MusicCenter` = `NowPlaying`, `AudioFocus` = `AudioDucker`, et les mêmes noms pour `AlertSounds`, `SoundFiles`, `UiSound`, `WarpSound`, `DriveData`, `Updater`, `WhatsNew`, `CrashGuard`, `MotionStarter`, `TripRecorder`, `SkyWatch`.
 - Les mêmes clés de réglages qu'Android (`flight_fx`, `alerts_pause`, `say_gps`, `auto_start`, `appearance`, `auto_start_invite`…) : un changement de valeur par défaut passe par une nouvelle clé sur les deux applis.
 
 ## Pont Kotlin → Swift
@@ -133,7 +133,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 
 - **Une seule session audio par appli.** Baisse : `.playback` + `.duckOthers`. Pause : session non mixable (Spotify et Musique s'interrompent). Retour : désactivation avec `.notifyOthersOnDeactivation` (ils reprennent). Mode `.default`, pas `.voicePrompt` : les boutons de volume marchent pendant une alerte.
 - **Pas de `.interruptSpokenAudioAndMixWithOthers`** : cette option mettait en pause podcasts et vidéos, qui ne repartaient pas quand la session ne pouvait pas être rendue (vidéo Canvas ou petite fenêtre en marche).
-- Sons de « Démarrer » et « Arrêter », vidéo Canvas, petite fenêtre, décollage : session mixable (`ensureActive`), la musique n'est jamais touchée. Elle n'est redemandée à iOS que si elle a été perdue (`mixable`), et ces sons partent d'une file à part : la demande bloquait l'écran.
+- Sons de boutons, vidéo Canvas, petite fenêtre, décollage : session mixable (`ensureActive`), la musique n'est jamais touchée. Elle n'est redemandée à iOS que si elle a été perdue (`mixable`), et ces sons partent d'une file à part : la demande bloquait l'écran.
 - Fin de conduite : volume, musique et activité en direct sont rangés après le mouvement (`DriveEngine.putAway`), tout de suite si Zenith n'est pas devant ou s'il est fermé.
 - La session n'est jamais rendue tant qu'un son de Zenith joue (`track` sur chaque lecteur).
 - **Pause réelle pendant les alertes** (réglage `alerts_pause`) : iOS n'interrompt une autre appli que quand une session non mixable *devient active* ; pendant une conduite, celle de Zenith l'est presque toujours déjà, et changer seulement sa catégorie laissait la musique jouer, baissée. `AudioFocus.pauseNow` rend la session inactive un instant puis la réactive non mixable, dans un blanc entre deux sons de Zenith (sinon ils seraient coupés ; 4 s au plus, puis la musique reste baissée). Une phrase qui met la musique en pause attend ce moment (`acquire(pause:whenReady:)`) ; le temps passé compte dans son silence d'avant. Bips de danger : `AlertSounds.beep`.
@@ -145,7 +145,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 - **Musique pendant le décollage** : baissée, jamais mise en pause (un lecteur en pause ne reprend qu'en rendant la session, ce qui couperait les sons de l'appli) ; la baisse se lève 0,8 s après le boum. Volume, musique et Activité en direct sont lancés 0,35 s après l'appui sur « Démarrer ».
 - **Volume monté en conduite** (`VolumeRaiser`) : iOS n'a pas d'API ; la glissière d'un `MPVolumeView` hors écran le fait, Zenith devant. Elle est retirée de la fenêtre après usage.
 - **Spotify sur un autre appareil** (`SpotifyRemoteDuck`, règles dans `core/SpotifyDuck`) : branché sur `AudioFocus`, baisse au premier son, pause une fois bas (réglage `alerts_pause`), retour dès que la baisse s'arrête (sans attendre que la session soit rendue), même si un appel a pris la session. iOS 16+ ne donne aux applis que « iPhone » comme nom d'appareil alors que Spotify dit « iPhone de … » : un téléphone n'est donc jamais baissé à distance (voir `docs/agents/son-musique.md`).
-- **Ouvrir une autre appli** : `Touch.open(url)` ; iOS répond plus tard, appli absente = petite vibration « non ».
+- **Ouvrir une autre appli** : `UiSound.open(url)` ; iOS répond plus tard, appli absente = petite vibration « non ».
 
 ## Musique
 
