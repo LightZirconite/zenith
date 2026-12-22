@@ -19,9 +19,20 @@ struct RootView: View {
     @State private var whatsNew = WhatsNew.shared
     @State private var settings = SettingsStore.shared
     @State private var autoInviteReady = false
+    @State private var updater = Updater.shared
+    @State private var updateReady = false
+    /** When the last drive ended: its summary is read before a window covers it. */
+    @State private var droveUntil = Date.distantPast
 
     /** After an update, once, on home: what this build brings (also from the settings, over them). */
     private var whatsNewOpen: Bool { whatsNew.state != .closed && !model.running && !showWelcome }
+
+    /** A new version, due to be offered (Updater): on home, nothing else open. */
+    private var updateWanted: Bool {
+        updater.offered && onboarded && !showWelcome && !model.running && !showSettings && !whatsNewOpen
+    }
+
+    private var updateOpen: Bool { updateWanted && updateReady }
 
     /**
      * Once, for whoever had turned the automatic start off (SettingsStore.autoStartInvite): after the
@@ -29,6 +40,7 @@ struct RootView: View {
      */
     private var autoInviteWanted: Bool {
         settings.autoStartInvite && !settings.autoStart && onboarded && !showWelcome && !model.running && !showSettings && !whatsNewOpen
+            && !updateWanted
     }
 
     private var autoInviteOpen: Bool { autoInviteWanted && autoInviteReady }
@@ -36,7 +48,7 @@ struct RootView: View {
     /** Spotify can only be read through the driver's account on iOS: asked for once, on the home screen. */
     private var askSpotify: Bool {
         !showWelcome && !model.running && !showSettings && spotify.configured && !spotify.connected && !spotifyDeclined && !whatsNewOpen
-            && !autoInviteOpen
+            && !autoInviteOpen && !updateOpen
     }
 
     private var showWelcome: Bool { !model.running && (!onboarded || !permissions.allGranted) }
@@ -86,6 +98,11 @@ struct RootView: View {
                         .transition(.opacity)
                         .zIndex(3)
                     }
+                    if updateOpen, case .available(let version, let notes) = updater.state {
+                        UpdateWindow(version: version, notes: notes, onInstall: { updater.install() }, onLater: { updater.putOff() })
+                            .transition(.opacity)
+                            .zIndex(3)
+                    }
                     if autoInviteOpen {
                         AutoStartInviteWindow { on in
                             settings.autoStartInvite = false
@@ -105,6 +122,17 @@ struct RootView: View {
         .animation(.spring(response: 0.5, dampingFraction: 0.85), value: askSpotify)
         .animation(.spring(response: 0.5, dampingFraction: 0.82), value: whatsNewOpen)
         .animation(.spring(response: 0.5, dampingFraction: 0.82), value: autoInviteOpen)
+        .animation(.spring(response: 0.5, dampingFraction: 0.82), value: updateOpen)
+        .task(id: updateWanted) {
+            updateReady = false
+            guard updateWanted else { return }
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            // Just back from a drive: once its summary has left.
+            let summaryS = model.lastTrip == nil ? 0 : Double(Cockpit.tripShownMs) / 1_000 + 1 + droveUntil.timeIntervalSinceNow
+            if summaryS > 0 { try? await Task.sleep(nanoseconds: UInt64(summaryS * 1_000_000_000)) }
+            guard !Task.isCancelled else { return }
+            updateReady = true
+        }
         .task(id: autoInviteWanted) {
             autoInviteReady = false
             guard autoInviteWanted else { return }
@@ -113,7 +141,9 @@ struct RootView: View {
             autoInviteReady = true
         }
         // A drive started meanwhile: the window goes, it does not come back after the drive.
-        .onChange(of: model.running) { _, running in if running { whatsNew.close() } }
+        .onChange(of: model.running) { _, running in
+            if running { whatsNew.close() } else { droveUntil = Date() }
+        }
         // The practice started from the settings: they go, its screen shows.
         .onChange(of: model.practicing) { _, practicing in
             if practicing { withAnimation(Self.push) { showSettings = false } }

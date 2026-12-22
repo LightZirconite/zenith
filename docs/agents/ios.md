@@ -31,7 +31,8 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 | Commandes de Spotify | toujours avec l'accès aux notifications | seulement avec Spotify Premium |
 | Démarrage à la voiture | Bluetooth, par l'écran compagnon d'Android | automatisation de l'app Raccourcis |
 | Démarrage à l'allumage (autoradio) | oui | sans objet : iOS ne lance aucune appli au démarrage |
-| Mises à jour | installées seules | proposées, une confirmation dans SideStore |
+| Mises à jour | la fenêtre installe seule au bout de 10 s ; sans confirmation dès Android 12 | la même fenêtre, sans compte à rebours (SideStore est une autre appli : elle ne s'ouvre que d'un appui), puis une confirmation dans SideStore |
+| Play Protect | ouvert d'un appui pour qui ne veut plus sa question à chaque mise à jour | sans objet |
 | Samsung (blocage, veille) | fenêtre et réglage | sans objet |
 | Téléphone gardé éveillé (`WAKE_LOCK`) | oui | sans objet : la position en arrière-plan garde l'appli en marche |
 | Position du réseau quand le GPS se tait | écoutée à part | iOS mêle Wi-Fi et antennes à ses positions : Zenith les écarte (`GpsLoss.rough`) |
@@ -78,7 +79,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 - Installation par SideStore avec un identifiant Apple gratuit, source `https://github.com/LightZirconite/zenith/releases/download/ios/sidestore.json` (format AltStore). Version `0.1.N` comparée par SideStore, `buildVersion` = N comparé par l'appli.
 - **Quota du compte gratuit** : 10 App ID par 7 jours, 3 applis actives. Une mise à jour réutilise l'App ID du même identifiant (vérifié dans le code de SideStore, `FetchProvisioningProfilesOperation.registerAppID`) ; seule la première installation en prend un, plus un par extension gardée.
 - **« Keep extension » conseillé** : depuis iOS 13.5 une extension ne compte pas dans les 3 applis actives, elle coûte un App ID, une fois. « Remove extension » reste possible : plus d'Activité en direct, tout le reste marche. `LiveActivityManager.installed` (présence de `ZenithLiveActivity.appex` dans l'appli) le détecte : rien n'est alors demandé à iOS, et les réglages expliquent comment la récupérer.
-- **Mises à jour** (`Updater.swift`) : la source est vérifiée à chaque retour devant puis toutes les 2 min ; « Installer » ouvre `sidestore://install?url=…` (vérifié dans `URLHandler.swift` de SideStore). iOS interdit l'installation silencieuse : il reste une confirmation dans SideStore. SideStore renouvelle la signature (7 jours avec un identifiant gratuit).
+- **Mises à jour** (`Updater.swift`) : la source est vérifiée à chaque retour devant puis toutes les 2 min ; « Installer » ouvre `sidestore://install?url=…` (vérifié dans `URLHandler.swift` de SideStore). iOS interdit l'installation silencieuse : il reste une confirmation dans SideStore. La fenêtre « Mise à jour prête » (`UpdateWindow`) suit les mêmes règles que sur Android (`core/UpdateReminder`, voir `docs/agents/conduite.md`) ; envoyée à SideStore, elle ne revient pas avant 10 min ; si SideStore ne s'ouvre pas, elle le dit. Ni bannière ni installation pendant une conduite. Une vérification automatique garde la version déjà trouvée (`check(quiet:)`), sinon fenêtre et bannière clignoteraient toutes les 2 min. SideStore renouvelle la signature (7 jours avec un identifiant gratuit).
 - **Nouveautés** (`WhatsNew.swift`) : le texte vient de la ligne du build dans `sidestore.json`, écrite par la CI (`scripts/release_notes.py`) à partir des titres de commits depuis le champ `commit` du premier build de la source. Même fenêtre et mêmes clés que sur Android.
 
 ## Autorisations et premier lancement

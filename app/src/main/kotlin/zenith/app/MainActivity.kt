@@ -13,6 +13,7 @@ import android.util.Log
 import android.util.Rational
 import android.provider.Settings
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -244,14 +245,19 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(permissions.motion, settings.motionWanted) { Motion.sync(context) }
             // Music bar: picks up a notification access granted during the drive.
             LaunchedEffect(resumeCount, running, practicing) { if (running && !practicing) NowPlaying.start(context) }
-            // Parked: install as soon as the update is downloaded (silent once Zenith installed itself once).
-            // Driving: it waits for the stop (installing restarts Zenith, the drive would end).
-            LaunchedEffect(update, running, permissions.installs) {
-                if (update is UpdateState.Ready && !running && permissions.installs) Updater.install(context)
+            // Asked for by the driver: installed as soon as it is downloaded; otherwise its window on
+            // home offers it first (below). Driving: it waits for the stop (installing restarts
+            // Zenith, the drive would end).
+            val offer = update as? UpdateState.Ready
+            val waiting by DriveState.waiting.collectAsStateWithLifecycle()
+            LaunchedEffect(offer, running, waiting, permissions.installs) {
+                if (offer?.asked == true && !running && !waiting && permissions.installs) Updater.install(context)
             }
-            // Android's own "update?" screen, opened only while Zenith is in front (it would be blocked otherwise).
-            LaunchedEffect(update, resumeCount) {
+            // Android's own "update?" screen, opened only while Zenith is in front (it would be
+            // blocked otherwise), and never over a drive.
+            LaunchedEffect(update, resumeCount, running) {
                 val pending = update as? UpdateState.NeedsConfirmation ?: return@LaunchedEffect
+                if (running) return@LaunchedEffect
                 if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
                 runCatching { startActivity(pending.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 Updater.confirmationShown()
@@ -262,12 +268,23 @@ class MainActivity : ComponentActivity() {
             // A drive started meanwhile: the window goes, it does not come back after the drive.
             LaunchedEffect(running) { if (running) WhatsNew.close() }
             val whatsNewWanted = onboarded && !showWelcome && !showSettings && !running
+            // A new version is downloaded: its window, on home, nothing else open, once the last
+            // trip's summary has left.
+            val lastTrip by DriveState.lastTrip.collectAsStateWithLifecycle()
+            var offerReady by remember { mutableStateOf(false) }
+            val offerWanted = offer != null && !offer.asked && whatsNewWanted && !waiting && lastTrip == null && whatsNew == WhatsNewState.Closed
+            LaunchedEffect(offerWanted) {
+                offerReady = false
+                if (!offerWanted) return@LaunchedEffect
+                delay(900)
+                offerReady = true
+            }
             // Once, for whoever had turned the automatic start off ([UserSettings.autoStartInvitePending]):
             // after the "what's new" window, on home, nothing else open.
             var autoInvite by remember { mutableStateOf(UserSettings.autoStartInvitePending(context)) }
             var autoInviteReady by remember { mutableStateOf(false) }
             val autoInviteWanted = autoInvite && !settings.autoStart && whatsNewWanted && whatsNew == WhatsNewState.Closed &&
-                update !is UpdateState.Blocked
+                update !is UpdateState.Blocked && offer == null
             LaunchedEffect(autoInviteWanted) {
                 autoInviteReady = false
                 if (!autoInviteWanted) return@LaunchedEffect
@@ -287,6 +304,8 @@ class MainActivity : ComponentActivity() {
                 showSettings -> Screen.SETTINGS
                 else -> Screen.DRIVE
             }
+            // No Play Store (some head units): no Play Protect either.
+            val playStore = remember(resumeCount) { runCatching { packageManager.getPackageInfo(PLAY_STORE, 0) }.isSuccess }
             val silenceAccess = remember(resumeCount) { PracticeSilence.policyAccess(context) }
             if (pip || smallSoon) {
                 // The small window stays dark whatever the appearance: over Waze or Maps, a light
@@ -334,6 +353,7 @@ class MainActivity : ComponentActivity() {
                     onCheckUpdate = { scope.launch { Updater.checkAndDownload(context, force = true) } },
                     onWhatsNew = { scope.launch { WhatsNew.open(context) } },
                     onSamsungSleep = if (Permissions.samsung) ::openSamsungSleep else null,
+                    onPlayProtect = if (playStore) ::openPlayProtect else null,
                     onStartPractice = {
                         scope.launch {
                             // A drive under way (or waiting for the road) ends first: the practice is a drive of its own.
@@ -420,9 +440,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onInstallUpdate = {
                         // Driving: never now (Zenith restarts with the update, the alerts would stop);
-                        // it installs by itself at the stop.
+                        // it is offered again at the stop.
                         if (!permissions.installs) openSettings(Permissions.installsIntent(context))
-                        else if (!DriveState.running.value) Updater.install(context)
+                        else if (!DriveState.running.value) scope.launch { Updater.installNow(context) }
                     },
                     navApps = navApps,
                     onOpenNavApp = { it.launch(context) },
@@ -449,12 +469,23 @@ class MainActivity : ComponentActivity() {
                 )
                 }
                 }
-                // The phone refused the update (Samsung's Auto Blocker): how to let it through, then again.
+                UpdateWindow(
+                    visible = offerWanted && offerReady,
+                    offer = offer,
+                    installed = BuildConfig.VERSION_NAME,
+                    putOffs = remember(offer) { Updater.putOffs(context) },
+                    reopens = remember(resumeCount) { Updater.reopens(context) },
+                    onPlayProtect = if (playStore) ::openPlayProtect else null,
+                    onInstall = { Updater.install(context) },
+                    onLater = { Updater.putOff(context) },
+                )
+                // The phone refused the update (Play Protect, or Samsung's Auto Blocker): how to let it through, then again.
                 val blocked = update as? UpdateState.Blocked
                 UpdateBlockedWindow(
                     visible = blocked != null && screen == Screen.DRIVE && !running,
                     version = blocked?.version.orEmpty(),
-                    onSettings = ::openAutoBlocker,
+                    playProtect = blocked?.playProtect == true,
+                    onSettings = { if (blocked?.playProtect == true) openPlayProtect() else openAutoBlocker() },
                     onRetry = Updater::retry,
                     onLater = Updater::dismissBlocked,
                 )
@@ -496,6 +527,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         visible = false
+        Updater.leftFront(this)
     }
 
     override fun onResume() {
@@ -600,6 +632,22 @@ class MainActivity : ComponentActivity() {
         UiSound.failed()
     }
 
+    /**
+     * Play Protect's own screen, where the driver turns the scan off (no app can do it for them).
+     * Google documents no way to it: its screen in the Play services is tried, else the Play Store
+     * opens and the way is told.
+     */
+    private fun openPlayProtect() {
+        val screen = Intent().setClassName("com.google.android.gms", "com.google.android.gms.security.settings.VerifyAppsSettingsActivity")
+        if (runCatching { startActivity(screen) }.isSuccess) return
+        val store = packageManager.getLaunchIntentForPackage(PLAY_STORE)
+        if (store == null || runCatching { startActivity(store) }.isFailure) {
+            UiSound.failed()
+            return
+        }
+        Toast.makeText(this, "Ta photo de profil › Play Protect › roue dentée", Toast.LENGTH_LONG).show()
+    }
+
     private fun securitySettings(): Intent = Intent(Settings.ACTION_SECURITY_SETTINGS)
 
     /**
@@ -692,6 +740,7 @@ class MainActivity : ComponentActivity() {
         /** Version code the music invitation was last shown for. */
         /** The Samsung sleeping-apps screen was opened from the welcome page. */
         private const val KEY_SAMSUNG_SLEEP = "samsung_sleep"
+        private const val PLAY_STORE = "com.android.vending"
         /** Samsung's Auto Blocker ("Blocage automatique"). */
         private const val AUTO_BLOCKER = "com.samsung.android.rampart"
     }

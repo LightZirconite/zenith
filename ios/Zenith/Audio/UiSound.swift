@@ -86,11 +86,13 @@ enum UiSound {
     /**
      * Opens [url] in another app from a tap: iOS answers later, so the tap stays silent and
      * [sound] plays once iOS says the app opened (nothing installed for it: a short "no").
+     * [then]: told whether it opened.
      */
-    static func open(_ url: URL, sound: Kind = .open) {
+    static func open(_ url: URL, sound: Kind = .open, then: ((Bool) -> Void)? = nil) {
         held = true
         UIApplication.shared.open(url) { opened in
             if opened { play(sound) } else { refused() }
+            then?(opened)
         }
     }
 

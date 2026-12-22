@@ -39,6 +39,8 @@ L'auteur dicte ses demandes à la voix : phrases longues, mots approximatifs, pl
 
 **Si tu délègues** à un sous-agent, tu restes responsable : donne-lui la fiche du sujet, et relis ce qu'il rend avant de le dire fait.
 
+**Pousser `main` sans publier, quand l'auteur le demande** (« push sur main sans release ») : fusion `--no-ff` dont le message contient `[skip ci]` ; GitHub ne lance alors ni `release.yml` ni `ios.yml`. Vérifie ensuite qu'aucune exécution n'est partie. Ces changements partiront avec la prochaine publication.
+
 **Publication, quand l'auteur la demande** : fusion de la branche dans `main`, push de `main` ; la CI compile, teste et publie. Si la release casse, corrige aussitôt par un nouveau push sur `main`. Une fois publiée, la branche de travail est supprimée du dépôt (si la session ne le peut pas, dis-le : l'auteur la supprime d'un clic).
 
 ## La vision

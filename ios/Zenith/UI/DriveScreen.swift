@@ -143,8 +143,9 @@ struct DriveScreen: View {
         music.media == nil || !(model.running && flight.landed) || Cockpit.alerting(model.snapshot)
     }
 
+    /** Not during a drive: the update would end it. */
     private var updateVersion: String? {
-        if case .available(let version, _) = updater.state { return version }
+        if !model.running, case .available(let version, _) = updater.state { return version }
         return nil
     }
 

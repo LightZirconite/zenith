@@ -105,11 +105,12 @@ class MotionReceiver : BroadcastReceiver() {
     }
 }
 
-/** Renews the activity recognition registration after a reboot or an update of Zenith. */
+/** Renews the activity recognition registration after a reboot or an update of Zenith; opens Zenith again after an update. */
 class MotionBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Motion.sync(context)
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) HeadUnit.booted(context)
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Updater.replaced(context)
     }
 }
 

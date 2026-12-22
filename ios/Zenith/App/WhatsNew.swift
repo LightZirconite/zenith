@@ -88,6 +88,33 @@ final class WhatsNew {
     }
 }
 
+/** What a version brings: its sections, as short lists. */
+struct NoteList: View {
+    let sections: [NoteSection]
+
+    var body: some View {
+        ForEach(sections) { section in
+            Text(section.title.uppercased())
+                .font(.system(size: 12, weight: .semibold))
+                .kerning(0.6)
+                .foregroundStyle(Zen.dim)
+                .padding(.top, 14)
+            ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
+                HStack(alignment: .firstTextBaseline, spacing: 9) {
+                    Text(verbatim: "•")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Color(.sRGB, red: 0x0A / 255, green: 0x84 / 255, blue: 0xFF / 255, opacity: 1))
+                    Text(item)
+                        .font(.system(size: 15))
+                        .foregroundStyle(Zen.text.opacity(0.88))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 7)
+            }
+        }
+    }
+}
+
 /**
  * The window (port of WhatsNewWindow in Onboarding.kt): a glass card rising over a dim veil, the
  * sections as short lists; a loading or offline line when the notes are not there yet.
@@ -147,25 +174,7 @@ struct WhatsNewWindow: View {
     private var content: some View {
         switch state {
         case .shown(_, let sections):
-            ForEach(sections) { section in
-                Text(section.title.uppercased())
-                    .font(.system(size: 12, weight: .semibold))
-                    .kerning(0.6)
-                    .foregroundStyle(Zen.dim)
-                    .padding(.top, 14)
-                ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .firstTextBaseline, spacing: 9) {
-                        Text(verbatim: "•")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(Color(.sRGB, red: 0x0A / 255, green: 0x84 / 255, blue: 0xFF / 255, opacity: 1))
-                        Text(item)
-                            .font(.system(size: 15))
-                            .foregroundStyle(Zen.text.opacity(0.88))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.top, 7)
-                }
-            }
+            NoteList(sections: sections)
         case .failed(let message):
             Text(message)
                 .font(.system(size: 15))
