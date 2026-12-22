@@ -827,6 +827,7 @@ struct SettingsView: View {
             let what = Bridge.shared.updateSummary(text: notes)
             if !what.isEmpty { parts.append(what) }
         }
+        parts.append(Bridge.shared.updateExplained())
         return parts.joined(separator: "\n\n")
     }
 

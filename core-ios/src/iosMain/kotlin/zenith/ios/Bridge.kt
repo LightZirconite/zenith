@@ -525,6 +525,8 @@ object Bridge {
 
     fun updateSpoken(late: Boolean): String = UpdateReminder.spoken(late)
 
+    fun updateExplained(): String = UpdateReminder.EXPLAINED
+
     fun updateNoticeTitle(late: Boolean): String = UpdateReminder.noticeTitle(late)
 
     fun updateNoticeText(): String = UpdateReminder.NOTICE_TEXT

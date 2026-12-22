@@ -68,6 +68,7 @@ import kotlin.math.roundToInt
 import zenith.core.Buzz
 import zenith.core.BuzzStrength
 import zenith.core.Moves
+import zenith.core.UpdateReminder
 import zenith.core.Voices
 
 /** Grouped lists the iOS way: the system's red and green, the rest from the palette ([zen]). */
@@ -365,7 +366,7 @@ fun SettingsScreen(
                 }
             }
             SettingsPage.APP -> {
-                Section(null) {
+                Section(null, footer = UpdateReminder.EXPLAINED) {
                     InfoRow(
                         "Mises à jour",
                         when (update) {

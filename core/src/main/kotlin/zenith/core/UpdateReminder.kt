@@ -47,6 +47,11 @@ object UpdateReminder {
         if (late) "Ta version de Zenith a plus de deux semaines de retard. À l'arrivée, ouvre Zenith pour la mettre à jour."
         else "Une mise à jour de Zenith est disponible. Pense à la faire à l'arrivée."
 
+    /** The settings' words about it. */
+    const val EXPLAINED = "Quand Zenith démarre tout seul et qu'une mise à jour attend, il te le dit une fois à la voix en roulant, puis " +
+        "laisse une notification à l'arrivée. Après 2 semaines, la mise à jour devient obligatoire à l'ouverture ; sur la route, les " +
+        "alertes ne sont jamais coupées."
+
     /** The notification left at the arrival. */
     fun noticeTitle(late: Boolean): String = if (late) "Mise à jour de Zenith obligatoire" else "Mise à jour de Zenith à faire"
 
