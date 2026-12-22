@@ -151,12 +151,11 @@ struct WhatsNewWindow: View {
                     }
                 }
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) { content }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            // Many versions skipped make a long list: it scrolls, the button stays in sight.
+            ViewThatFits(in: .vertical) {
+                list
+                ScrollView { list }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: 420)
             Text("Super")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Zen.onProminent)
@@ -165,6 +164,11 @@ struct WhatsNewWindow: View {
                 .tap(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), sound: .close, glow: PressShade, action: onClose)
                 .padding(.top, 18)
         }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 0) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
