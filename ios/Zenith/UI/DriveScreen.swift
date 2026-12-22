@@ -426,7 +426,7 @@ struct DriveScreen: View {
         let tile = min(max((full.height - 200) / 3.6, 44), 64)
         let ring = f.moment.ringAcross(panel.size)
         let room = panel.width * f.moment.roomAcross
-        let across = Bridge.shared.homeAcross(width: Float(size.width), height: Float(size.height))
+        let across = Cockpit.homeAcross(size)
         return ZStack(alignment: .topLeading) {
             // Home has the whole screen: no dock, its words and its buttons at the bottom left.
             homeArea(landscape: true, screen: size)
@@ -488,7 +488,7 @@ struct DriveScreen: View {
     }
 
     /** From the bottom of the screen to home's buttons when lying down. */
-    private static func homeFoot(_ home: HomeLayout) -> CGFloat { home.low ? 12 : 36 }
+    private static func homeFoot(_ home: HomeSizes) -> CGFloat { home.low ? 12 : 36 }
 
     /** The dock's tiles pop in from a little smaller than the rest. */
     private static let dockFrom: CGFloat = 0.75
@@ -618,7 +618,7 @@ struct DriveScreen: View {
     @ViewBuilder
     private func home(landscape: Bool, screen: CGSize) -> some View {
         if landscape {
-            let sizes = Bridge.shared.homeAcross(width: Float(screen.width), height: Float(screen.height))
+            let sizes = Cockpit.homeAcross(screen)
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     UpdateBanner(version: updateVersion)
@@ -642,7 +642,7 @@ struct DriveScreen: View {
                 Color.clear.overlay { HomeLogo(size: CGFloat(sizes.logo)) }
             }
         } else {
-            let sizes = Bridge.shared.homeUpright(width: Float(screen.width), height: Float(screen.height))
+            let sizes = Cockpit.homeUpright(screen)
             VStack(spacing: 0) {
                 HomeLogo(size: CGFloat(sizes.logo))
                 HomeName(size: CGFloat(sizes.title))
@@ -956,7 +956,6 @@ extension DriveScreen {
         let view: HomeView
         let media: Bool
         let shortcuts: Bool
-        let compact: Bool
         let update: Bool
         let crash: Bool
         let trip: Bool

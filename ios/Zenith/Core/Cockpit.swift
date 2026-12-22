@@ -132,7 +132,19 @@ enum Cockpit {
 
     /** How long the trip summary stays at home. */
     static let tripShownMs: Int64 = Bridge.shared.tripShownMs()
+
+    /** Home's sizes in a room of this [size], inside the safe area: upright, then lying down. */
+    static func homeUpright(_ size: CGSize) -> HomeSizes {
+        Bridge.shared.homeUpright(width: Float(size.width), height: Float(size.height))
+    }
+
+    static func homeAcross(_ size: CGSize) -> HomeSizes {
+        Bridge.shared.homeAcross(width: Float(size.width), height: Float(size.height))
+    }
 }
+
+/** Home's sizes (core/HomeLayout.kt). */
+typealias HomeSizes = HomeLayout
 
 /** What the alert island shows, most urgent first (core Island.State, same order). */
 enum IslandMode: Int {
