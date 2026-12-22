@@ -20,6 +20,8 @@ data class SettingsState(
     val raining: Boolean = false,
     /** False: alert tones only, no voice. */
     val voice: Boolean = true,
+    /** The voice picked by ear in the settings, by the name its speech app gives it; null: the best one ([zenith.core.Voices]). */
+    val voiceName: String? = null,
     /** "Limite 80" when too fast for the road; off: the radars only. */
     val speeding: Boolean = true,
     /** Too fast from 3 km/h over the limit, instead of from the speed a radar flashes at. */
@@ -101,6 +103,7 @@ object UserSettings {
             // Set by the weather during a drive, never kept from one drive to the next.
             raining = false,
             voice = p.getBoolean("voice", true),
+            voiceName = p.getString("voice_name", null),
             speeding = p.getBoolean("say_speeding", true),
             earlySpeeding = p.getBoolean("early_speeding", false),
             passResult = p.getBoolean("say_pass", true),
@@ -144,6 +147,7 @@ object UserSettings {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
             putBoolean("probationary", next.probationary)
             putBoolean("voice", next.voice)
+            putString("voice_name", next.voiceName)
             putBoolean("say_speeding", next.speeding)
             putBoolean("early_speeding", next.earlySpeeding)
             putBoolean("say_pass", next.passResult)

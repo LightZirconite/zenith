@@ -288,7 +288,7 @@ class DriveService : Service(), LocationListener {
         // A simulated drive is never picked up again by Android: nothing to remember.
         UserSettings.rememberOrigin(this, origin.takeIf { !demo }, hidden)
         ducker = AudioDucker(this)
-        speaker = Speaker(this, ducker)
+        speaker = Speaker(this, ducker).also { Speaker.drive = it }
         tones = TonePlayer(ducker)
         // The phone silenced for the practice (not its simulated drive, tried at home); any other
         // drive first puts back what a practice that ended badly (a crash) left silenced.
@@ -704,6 +704,7 @@ class DriveService : Service(), LocationListener {
                 trip?.close()
                 runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID) }
             }
+            Speaker.drive = null
             speaker.shutdown()
             tones.release()
             ducker.shutdown()

@@ -1,15 +1,19 @@
 package zenith.app
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import zenith.core.VoiceSearch
+import zenith.core.Voices
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -18,7 +22,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * French text-to-speech. [ducker] lowers (or pauses) the music while it speaks; an urgent alert
  * drops what is still queued instead of waiting behind it, so the driver never hears a stale one.
  * The engine is another app: it may fail to start, have no French, or die during the drive (updated
- * by its store). It is then looked for again, among all those of the phone ([VoiceSearch]). Made and
+ * by its store). It is then looked for again, among all those of the phone ([VoiceSearch]). It speaks
+ * with the best French voice kept in the phone, or the one picked in the settings ([Voices]). Made and
  * shut down on the main thread; the alerts come from the drive thread.
  */
 class Speaker(private val context: Context, private val ducker: AudioDucker) {
@@ -35,11 +40,28 @@ class Speaker(private val context: Context, private val ducker: AudioDucker) {
     private val search = VoiceSearch()
     private var tts: TextToSpeech? = null
 
+    /** Google's engine, asked before the maker's rougher one ([Voices.engine]); null: the phone's own choice is asked first. */
+    private var first: String? = runCatching {
+        val installed = context.packageManager.queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), 0)
+        Voices.engine(Settings.Secure.getString(context.contentResolver, Settings.Secure.TTS_DEFAULT_SYNTH), installed.map { it.serviceInfo.packageName })
+    }.getOrNull()
+
     /** The engine opened now and its number: the answer of an earlier one no longer counts. */
     private var engine: String? = null
     private var opened = 0
     private var ready = false
     private var closed = false
+
+    private var french = Locale.FRANCE
+
+    /** The engine's French voices kept in the phone, by name, best first. */
+    private var voices: Map<String, Voice> = emptyMap()
+
+    /** The voice set on the engine; null: the one it takes by itself for French. */
+    private var heard: String? = null
+
+    /** Voices that failed to say something: not taken again by this engine. */
+    private val broken = mutableSetOf<String>()
 
     /** No usable French voice: nothing is spoken (the beeps still sound). */
     private var muted = false
@@ -59,7 +81,7 @@ class Speaker(private val context: Context, private val ducker: AudioDucker) {
     val speaking: Boolean get() = queued.isNotEmpty()
 
     init {
-        openEngine(null)
+        openEngine(first)
     }
 
     /** Opens [name] (null: the phone's own choice) in place of the engine used so far. Main thread. */
@@ -91,19 +113,27 @@ class Speaker(private val context: Context, private val ducker: AudioDucker) {
         // A device without a French voice (car head units): only the beeps, never French read
         // out by a foreign voice. Said in the settings.
         val french = if (status == TextToSpeech.SUCCESS) frenchOf(tts) else null
+        val local = if (french != null) localVoices(tts) else emptyMap()
+        val all = runCatching { tts.engines.map { it.name }.sortedBy { it != tts.defaultEngine } }.getOrDefault(emptyList())
+        if (first != null && engine == first && local.isEmpty()) {
+            // Put before the phone's own choice for its voices, it has none here: the usual order, itself included.
+            first = null
+            Log.w("Zenith", "voice engine $engine: no French voice in the phone")
+            return openEngine(null)
+        }
         val answer = when {
             french != null -> VoiceSearch.Answer.FRENCH
             status == TextToSpeech.SUCCESS -> VoiceSearch.Answer.NO_FRENCH
             else -> VoiceSearch.Answer.FAILED
         }
-        val others = runCatching { tts.engines.map { it.name } - tts.defaultEngine }.getOrDefault(emptyList())
+        val others = all - (first ?: tts.defaultEngine.orEmpty())
         if (french == null) Log.w("Zenith", "voice engine ${engine ?: "default"}: $answer")
         when (val step = search.answered(answer, others)) {
-            VoiceSearch.Step.Ready -> start(tts, french ?: return)
+            VoiceSearch.Step.Ready -> start(tts, french ?: return, local)
             is VoiceSearch.Step.Open -> openEngine(step.engine)
             is VoiceSearch.Step.Wait -> {
                 close()
-                main.postDelayed({ openEngine(null) }, step.ms)
+                main.postDelayed({ openEngine(first) }, step.ms)
             }
             VoiceSearch.Step.None -> {
                 close()
@@ -118,9 +148,23 @@ class Speaker(private val context: Context, private val ducker: AudioDucker) {
         runCatching { tts.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE }.getOrDefault(false)
     }
 
-    private fun start(tts: TextToSpeech, french: Locale) {
+    /** The French voices that speak without Internet, their data on the phone; empty as well when the engine does not list them. */
+    private fun localVoices(tts: TextToSpeech): Map<String, Voice> = runCatching {
+        tts.voices.orEmpty().filter {
+            it.locale.language in FRENCH && !it.isNetworkConnectionRequired &&
+                TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
+        }.associateBy { it.name }
+    }.getOrDefault(emptyMap())
+
+    private fun start(tts: TextToSpeech, french: Locale, local: Map<String, Voice>) {
         frenchMissing.value = false
         tts.language = french
+        this.french = french
+        val usual = runCatching { tts.voice?.name }.getOrNull()
+        voices = Voices.order(local.values.map { Voices.Voice(it.name, it.quality, it.locale.isFrance()) }, usual).associateWith(local::getValue)
+        heard = null
+        broken.clear()
+        offered.value = voices.keys.toList()
         tts.setAudioAttributes(attributes)
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String) = Unit
@@ -128,7 +172,10 @@ class Speaker(private val context: Context, private val ducker: AudioDucker) {
             override fun onStop(utteranceId: String, interrupted: Boolean) = finished(utteranceId)
 
             @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String) = finished(utteranceId)
+            override fun onError(utteranceId: String) {
+                failed()
+                finished(utteranceId)
+            }
         })
         ready = true
         val late = pending
@@ -147,9 +194,28 @@ class Speaker(private val context: Context, private val ducker: AudioDucker) {
         if (ready) speak(phrase) else pending = phrase
     }
 
+    /** Before each phrase: the voice of the settings, which may have changed since the last one. */
+    private fun useVoice(tts: TextToSpeech) {
+        val name = Voices.pick(voices.keys.filter { it !in broken }, UserSettings.state.value.voiceName)
+        if (name == heard) return
+        val set = name != null && runCatching { tts.setVoice(voices[name]) == TextToSpeech.SUCCESS }.getOrDefault(false)
+        if (!set) {
+            name?.let(broken::add)
+            tts.language = french
+        }
+        heard = name.takeIf { set }
+    }
+
+    /** A phrase was not said: the next one is with another voice, in the end the engine's own. */
+    @Synchronized
+    private fun failed() {
+        heard?.let(broken::add)
+    }
+
     /** [again]: it was already kept once for an engine to come, not twice. */
     private fun speak(p: Phrase, again: Boolean = false) {
         val tts = tts ?: return
+        useVoice(tts)
         val id = "zenith-${counter.incrementAndGet()}"
         queued[id] = p.pauseMusic
         ducker.acquire(pause = p.pauseMusic)
@@ -216,6 +282,18 @@ class Speaker(private val context: Context, private val ducker: AudioDucker) {
         private const val MIN_SPEECH_MS = 8_000L
         private const val MS_PER_CHAR = 150L
         private const val QUEUED_MS = 6_000L
+
+        private val FRENCH = setOf("fr", "fra", "fre")
+
+        /** Some engines write languages and countries on three letters. */
+        private fun Locale.isFrance() = country == "FR" || country == "FRA"
+
+        /** The voices one may choose from in the settings, best first ([Voices]); of the last engine that spoke French. */
+        val offered = MutableStateFlow<List<String>>(emptyList())
+
+        /** The one of the drive under way: the settings speak through it, or two would talk over each other. */
+        @Volatile
+        var drive: Speaker? = null
 
         /** No French voice on this device (seen at the last drive): the settings say how to get one. */
         val frenchMissing = MutableStateFlow(false)

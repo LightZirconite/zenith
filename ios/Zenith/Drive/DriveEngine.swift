@@ -166,6 +166,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         if practice && !demo { PracticeSilence.apply() } else { PracticeSilence.restore() }
         tones = TonePlayer()
         speaker = Speaker()
+        Speaker.drive = speaker
         if !hidden { UIApplication.shared.isIdleTimerDisabled = true }
         // The practice keeps Zenith in front, the only way iOS lets it vibrate softly (Buzzer): in
         // the pocket, the proximity sensor turns the screen off and its touches with it.
@@ -190,6 +191,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             self.tones?.release()
             self.tones = TonePlayer()
             self.speaker = Speaker()
+            Speaker.drive = self.speaker
         }
         // The rest after the take-off's first frames: "Démarrer" answers at once, the music slides
         // down with the animation instead of before it.

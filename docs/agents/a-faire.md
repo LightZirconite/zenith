@@ -22,6 +22,7 @@ Fiche pour les agents : ce qui reste ouvert. Les règles valables pour toute tâ
 Rien ne tourne sur un téléphone dans une session : chaque fiche finit par sa liste « Non vérifié sur un téléphone ». Les points les plus anciens, jamais confirmés :
 
 - Décollage : saut au verrouillage, boum calé sur l'éclair (haut-parleur et Bluetooth), Terre calée sur la position sans tour en trop, fluidité du globe, retour dans les étoiles.
+- Voix sur Android : laquelle des voix françaises est la plus agréable (« Choisir la voix »), et si le passage d'une voix à l'autre s'entend bien.
 - Sons sur tous les boutons et leur niveau au volume des médias ; pression liquide ; interrupteur ; transitions de pile.
 - Musique seulement baissée pendant le vol, pause pendant les alertes et reprise, Canvas selon la vitesse, Canvas sur Deezer / YouTube Music / Apple Music, glissement et boutons ±10 s.
 - Petite fenêtre 16:9 avec la carte entière et le Canvas en fond ; sur iPhone, sans allure de lecteur vidéo.

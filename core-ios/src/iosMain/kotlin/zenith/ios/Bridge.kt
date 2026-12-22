@@ -53,6 +53,7 @@ import zenith.core.Daylight
 import zenith.core.TileCache
 import zenith.core.TripStats
 import zenith.core.VehicleExit
+import zenith.core.Voices
 import zenith.core.ReleaseNotes
 import zenith.core.UpdateReminder
 import zenith.core.UpdateStep
@@ -468,6 +469,18 @@ object Bridge {
     fun tripDetails(trip: TripStats): String? = runCatching { trip.summary()?.details() }.getOrNull()
 
     fun tripShownMs(): Long = TripStats.SHOWN_MS
+
+    // ---- The voice (Voices) ----
+
+    /** Their names, best first; [usual]: the one Zenith would take by itself. */
+    fun voiceOrder(voices: List<CoreVoice>, usual: String?): List<String> =
+        Voices.order(voices.map { Voices.Voice(it.id, it.quality, it.france) }, usual)
+
+    fun voicePick(ordered: List<String>, chosen: String?): String? = Voices.pick(ordered, chosen)
+
+    fun voiceNext(ordered: List<String>, current: String?): String? = Voices.next(ordered, current)
+
+    fun voiceSample(number: Int): String = Voices.sample(number)
 
     /** What a version brings, from its release text ("what's new" window); empty if it says nothing. */
     fun releaseNotes(text: String): List<CoreNoteSection> = runCatching {
