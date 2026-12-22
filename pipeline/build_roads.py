@@ -524,6 +524,15 @@ class HazardNodes(osmium.SimpleHandler):
             self.controls[n.id] = (*control, hazard_direction(n.tags))
 
 
+def gzip_crc(path):
+    """The CRC-32 of a gzip file's content, which its last 8 bytes hold: the apps read it there too
+    (TileStamp in core/TileCache.kt). Never a checksum of the file: it holds the time it was built, so every tile
+    would look new every week. True of a file written in one go, as the tiles are."""
+    with open(path, "rb") as f:
+        f.seek(-8, os.SEEK_END)
+        return int.from_bytes(f.read(4), "little")
+
+
 class TileWriter:
     def __init__(self, out_dir):
         self.out_dir = out_dir
@@ -599,11 +608,12 @@ class TileWriter:
             f.close()
 
     def write_manifest(self, path):
-        """The tiles and their sizes (how the apps see that one was rebuilt), once closed."""
+        """The tiles, their sizes and the CRC-32 of their contents (how the apps see that one was rebuilt), once closed."""
         names = sorted(f"roads_{i}_{j}.json.gz" for i, j in self.files)
         manifest = {
             "v": 1, "schema": SCHEMA, "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "tiles": {name: os.path.getsize(os.path.join(self.out_dir, name)) for name in names},
+            "crc32": {name: gzip_crc(os.path.join(self.out_dir, name)) for name in names},
             "counts": dict(self.counts), "mean_kmh": round(self.kmh / max(self.counts["limited"], 1), 1),
         }
         with open(path, "w", encoding="utf-8") as f:

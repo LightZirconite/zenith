@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 
 SCRIPT = os.path.join(os.path.dirname(__file__), "..", "build_roads.py")
 try:
@@ -25,6 +26,14 @@ WAYS = [
 
 @unittest.skipIf(osmium is None, "pyosmium absent")
 class Tiles(unittest.TestCase):
+    def build(self, osm, tmp, name):
+        """Tiles built in <tmp>/<name>: their folder and their manifest."""
+        tiles, manifest = os.path.join(tmp, name), os.path.join(tmp, f"{name}.json")
+        run = subprocess.run([sys.executable, "-B", SCRIPT, osm, tiles, "--manifest", manifest], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        with open(manifest, encoding="utf-8") as f:
+            return tiles, json.load(f)
+
     def test_tunnels_and_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
             osm = os.path.join(tmp, "x.osm")
@@ -35,16 +44,17 @@ class Tiles(unittest.TestCase):
                     f.write(f'<way id="{i}" version="1">' + "".join(f'<nd ref="{r}"/>' for r in refs)
                             + "".join(f'<tag k="{k}" v="{v}"/>' for k, v in tags.items()) + "</way>\n")
                 f.write("</osm>\n")
-            tiles, manifest = os.path.join(tmp, "tiles"), os.path.join(tmp, "manifest.json")
-            run = subprocess.run([sys.executable, "-B", SCRIPT, osm, tiles, "--manifest", manifest], capture_output=True, text=True)
-            self.assertEqual(run.returncode, 0, run.stderr)
-            packs = {}
+            tiles, doc = self.build(osm, tmp, "tiles")
+            texts = {}
             for name in os.listdir(tiles):
-                with gzip.open(os.path.join(tiles, name), "rt", encoding="utf-8") as f:
-                    packs[name] = json.load(f)
-            with open(manifest, encoding="utf-8") as f:
-                doc = json.load(f)
+                with gzip.open(os.path.join(tiles, name), "rb") as f:
+                    texts[name] = f.read()
+            packs = {n: json.loads(t) for n, t in texts.items()}
             self.assertEqual(doc["tiles"], {n: os.path.getsize(os.path.join(tiles, n)) for n in packs})
+            self.assertEqual(doc["crc32"], {n: zlib.crc32(t) for n, t in texts.items()})
+            # The same map built again, later: nothing for the phones to download.
+            _, again = self.build(osm, tmp, "again")
+            self.assertEqual((again["tiles"], again["crc32"]), (doc["tiles"], doc["crc32"]))
         # Way 14 crosses into the next tile: written, and in its tunnels, in both.
         self.assertEqual({n: p.get("tunnels") for n, p in packs.items()},
                          {"roads_90_10.json.gz": [11_000, 14_000], "roads_91_10.json.gz": [14_000]})

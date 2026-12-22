@@ -108,7 +108,7 @@ gh api repos/LightZirconite/zenith/actions/jobs/<id de la tâche>/logs
 | `lufop.json.enc` | radars.yml | Base Lufop chiffrée (AES-256, secret `LUFOP_DB_KEY`) |
 | `lufop.json.enc.bak` | radars.yml | Copie de secours, envoyée avant la principale |
 | `roads_<i>_<j>.json.gz` | data.yml | Tuiles de 0,5° (`i = floor(lat*2)`, `j = floor(lon*2)`) de segments routiers avec limitation |
-| `manifest.json` | data.yml | `v`, `schema`, `generated`, `tiles` (nom → taille), `counts` et `mean_kmh` (ce que contiennent les tuiles en tout, pour `check_data.py`). L'appli compare les tailles et reprend une à une les tuiles reconstruites ; `schema` ne sert plus qu'aux anciennes versions, qui jettent leurs tuiles en cache quand il monte (2 = limites des zones bâties, 3 = carrefours de l'entraînement) |
+| `manifest.json` | data.yml | `v`, `schema`, `generated`, `tiles` (nom → taille), `crc32` (nom → empreinte du contenu), `counts` et `mean_kmh` (ce que contiennent les tuiles en tout, pour `check_data.py`). L'appli compare la taille et l'empreinte, et reprend une à une les tuiles reconstruites (les versions d'avant l'empreinte : la taille seule) ; `schema` ne sert plus qu'aux anciennes versions, qui jettent leurs tuiles en cache quand il monte (2 = limites des zones bâties, 3 = carrefours de l'entraînement) |
 
 - **Lister les fichiers d'une release** : toujours par `scripts/release_assets.sh` (réessais, pages de 100 ; `--digests` ajoute l'empreinte SHA-256 calculée par GitHub). Seule une release absente donne une liste vide ; toute autre erreur arrête le job.
 - **Envoyer des fichiers sur la release `data`** : toujours par `scripts/release_upload.sh` (détail dans `docs/agents/donnees.md`), jamais par `gh release upload` seul.
