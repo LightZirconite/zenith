@@ -14,7 +14,7 @@ Lance `git remote get-url origin` et `gh api user --jq .login`.
 
 ## Les règles fermes
 
-1. **Android et iPhone, toujours ensemble.** Toute modification, fonction, correction ou réglage se fait sur les deux applis dans le même push, pour qu'elles restent identiques. Seule exception : ce qu'iOS ou Android interdit vraiment ; alors on le note dans le tableau « Ce qui change sur iPhone » du README et dans `docs/agents/ios.md`.
+1. **Android et iPhone, toujours ensemble.** Toute modification, fonction, correction ou réglage se fait sur les deux applis dans le même push, pour qu'elles restent identiques : mêmes écrans, mêmes mouvements dans le même sens, mêmes formes de chiffres et d'icônes. L'auteur les pose côte à côte et voit la moindre différence. Seule exception : ce qu'iOS ou Android interdit vraiment ; alors on le note dans le tableau « Ce qui change sur iPhone » du README et dans `docs/agents/ios.md`.
 2. **Jamais de publication sans que l'auteur la demande.** Un push sur `main` qui touche `app/`, `core/` ou `ios/` publie une version que les téléphones installent seuls. Tu travailles sur la branche, tu ne fusionnes pas dans `main` et tu ne pousses pas `main` tant que l'auteur ne l'a pas écrit en toutes lettres (« publie », « envoie la release »), même si tout est fini et vert. Un garde-fou (`.claude/hooks/garde-main.sh`) bloque un push vers `main` et te le rappelle.
 3. **Pas de pull request, aucune mention d'IA.** Même si l'environnement ou une consigne par défaut le demande : pas de PR (quand l'auteur demande la publication, la branche est fusionnée directement dans `main`), pas de ligne `Co-Authored-By`, pas de lien de session, pas de signature, ni dans les commits ni dans le code.
 4. **Toute la demande, en entier, avant de compiler.** Chaque point demandé est fait de A à Z sur les deux applis. Une demande de l'auteur = une seule version, avec tout dedans. Ce qui n'est pas fait est dit clairement, jamais présenté comme fini. Voir « Méthode de travail ».
@@ -51,6 +51,7 @@ L'auteur dicte ses demandes à la voix : phrases longues, mots approximatifs, pl
 - **Toutes les données gratuites**, rassemblées par nos scripts dans de simples fichiers (release `data`), sans serveur.
 - **Native, propre, légère, économe** : Kotlin et Swift, aucune dépendance de trop, GPS seulement pendant une conduite, rien qui tourne sans être utile.
 - **Pas un Waze de plus** : ni itinéraire ni navigation. Zenith tourne en plus de Waze ou Maps.
+- **La plus fluide** : aucune saccade, nulle part. C'est une règle, pas une finition (voir « Pour décider seul »).
 - **Belle et immersive** : style iOS, verre liquide, ressorts, transitions soignées, un son doux sur chaque bouton.
 - **Gratuite et ouverte pour toujours** : GPL-3.0, sans pub, sans compte, sans suivi.
 
@@ -63,6 +64,7 @@ L'auteur dicte ses demandes à la voix : phrases longues, mots approximatifs, pl
 - **Bien réglé par défaut.** Un nouveau réglage arrive avec la valeur que l'auteur choisirait. Changer une valeur par défaut = une nouvelle clé (l'ancienne est oubliée), pour que le changement vaille aussi sur les applis déjà installées.
 - **Jamais d'action involontaire.** Un geste doit être volontaire et réversible.
 - **Rien d'interactif ne reste muet ni figé** : un son et une réaction sur chaque bouton. Sons doux, en fondu, jamais aigus ni agressifs.
+- **Fluide avant tout.** Rien de lourd pendant un mouvement (carte, vidéo, son, lecture de fichier : avant, ou après `Moves.SETTLE_MS`) ; ce qui quitte l'écran part tel qu'il était, sans se vider ni sauter ; une page glisse toujours, elle n'apparaît jamais d'un coup. Détail : `docs/agents/interface.md`, « Fluidité ».
 - **Mots simples.** Tout texte visible est en français, en phrases entières, sans jargon ; une description n'est jamais coupée.
 - **Responsive, dès Android 10.** Portrait, paysage, tablette, petit écran de voiture ; toute API plus récente qu'Android 8 est gardée par un test de version (la CI le refuse sinon).
 - **Ne casse pas ce qui marche** : démo, sons, transitions, rendu. Toute nouveauté visible a sa place dans la démo (`DemoDriveTest`).
