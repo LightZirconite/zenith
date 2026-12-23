@@ -54,7 +54,7 @@ La vision de l'auteur : **une seule Zenith, améliorée par tout le monde.** Une
 - **Propre, légère et économe** : code net, aucune dépendance de trop, appli petite ; GPS seulement en conduite, pas de travail en fond inutile, pas d'animation qui tourne sans être vue.
 - **Pas de serveur** : seul GitHub Actions récupère de temps en temps les radars et les routes et les publie en fichiers sur la release `data`.
 - **On ne réinvente pas Waze ni Maps** : pas d'itinéraire, pas de navigation. Zenith tourne **en plus** d'eux.
-- **Beau et immersif** : style iOS, verre liquide, ressorts, transitions soignées, un son doux sur chaque bouton. Une contribution moche ou qui casse l'immersion n'entre pas.
+- **Beau et immersif** : style iOS, verre liquide, ressorts, transitions soignées. Une contribution moche ou qui casse l'immersion n'entre pas.
 - **Gratuit et ouvert, pour toujours** : GPL-3.0, sans pub, sans abonnement.
 - **On récupère les données gratuites, on n'en envoie pas** : pas de signalement depuis l'appli.
 

@@ -260,7 +260,6 @@ private val WINDOW_RISE = 24.dp
 @Composable
 private fun GlassWindow(visible: Boolean, onBack: (() -> Unit)?, scroll: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     val view = LocalView.current
-    LaunchedEffect(visible) { if (visible) UiSound.play(UiSound.Kind.OPEN, view) }
     BackHandler(enabled = visible && onBack != null) {
         UiSound.play(UiSound.Kind.CLOSE, view)
         onBack?.invoke()

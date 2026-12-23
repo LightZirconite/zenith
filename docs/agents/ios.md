@@ -39,7 +39,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 | Conduite coupée par le système | le service est relancé seul, sinon une notification le dit | une notification le dit au bout de 3 min ; reprise toute seule au prochain mouvement (500 m) |
 | Sauvegarde | aucune, ni nuage ni nouveau téléphone | trajets et données hors d'iCloud ; les réglages n'en sont pas exclus |
 | Nombre de satellites | donné par Android | absent : compté par paliers de précision |
-| Sortie des alertes en Bluetooth | `SoundRouter` : la voiture ou le haut-parleur, réglage pour forcer | celle d'iOS, sans réglage : aucune appli ne peut choisir le haut-parleur pendant qu'une sortie Bluetooth est branchée |
+| Sortie des alertes en Bluetooth | `SoundRouter` : la voiture ou le haut-parleur, réglage pour forcer | celle d'iOS, sans réglage : une appli qui ne fait que jouer du son ne peut pas choisir le haut-parleur |
 | Volume monté en conduite | API du volume | glissière d'un `MPVolumeView` hors écran |
 | Batterie à l'écran | pourcentage et pile | pile seule |
 | Verre liquide | imité | celui d'iOS, interrupteurs d'iOS 27 |
@@ -133,7 +133,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 
 - **Une seule session audio par appli.** Baisse : `.playback` + `.duckOthers`. Pause : session non mixable (Spotify et Musique s'interrompent). Retour : désactivation avec `.notifyOthersOnDeactivation` (ils reprennent). Mode `.default`, pas `.voicePrompt` : les boutons de volume marchent pendant une alerte.
 - **Pas de `.interruptSpokenAudioAndMixWithOthers`** : cette option mettait en pause podcasts et vidéos, qui ne repartaient pas quand la session ne pouvait pas être rendue (vidéo Canvas ou petite fenêtre en marche).
-- Sons de boutons, vidéo Canvas, petite fenêtre, décollage : session mixable (`ensureActive`), la musique n'est jamais touchée. Elle n'est redemandée à iOS que si elle a été perdue (`mixable`), et les sons de boutons partent d'une file à part : la demande bloquait l'écran à chaque appui.
+- Sons de boutons, vidéo Canvas, petite fenêtre, décollage : session mixable (`ensureActive`), la musique n'est jamais touchée. Elle n'est redemandée à iOS que si elle a été perdue (`mixable`), et ces sons partent d'une file à part : la demande bloquait l'écran.
 - Fin de conduite : volume, musique et activité en direct sont rangés après le mouvement (`DriveEngine.putAway`), tout de suite si Zenith n'est pas devant ou s'il est fermé.
 - La session n'est jamais rendue tant qu'un son de Zenith joue (`track` sur chaque lecteur).
 - **Pause réelle pendant les alertes** (réglage `alerts_pause`) : iOS n'interrompt une autre appli que quand une session non mixable *devient active* ; pendant une conduite, celle de Zenith l'est presque toujours déjà, et changer seulement sa catégorie laissait la musique jouer, baissée. `AudioFocus.pauseNow` rend la session inactive un instant puis la réactive non mixable, dans un blanc entre deux sons de Zenith (sinon ils seraient coupés ; 4 s au plus, puis la musique reste baissée). Une phrase qui met la musique en pause attend ce moment (`acquire(pause:whenReady:)`) ; le temps passé compte dans son silence d'avant. Bips de danger : `AlertSounds.beep`.
@@ -141,11 +141,11 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 - **Retour progressif** : session rendue (les lecteurs repartent), reprise aussitôt en baisse, puis relâchée 0,7 s plus tard (`riseMs`).
 - **Services audio relancés par iOS** (`mediaServicesWereReset`) : les lecteurs de sons sont refaits. Après un appel, la session est reprise.
 - **Sons et voix** (`AlertSounds`, `SoundFiles`) : les mêmes fichiers qu'Android, embarqués en dossiers `tones`, `ui` et `voice` (`project.yml`). iOS ne lit pas l'Ogg : l'étape « Voice » d'`ios.yml` remet la voix en CAF. Tout est décrit dans `son-musique.md`.
-- **Sortie du son** : iOS ne laisse pas une appli choisir le haut-parleur pendant qu'une voiture est en Bluetooth ; l'alerte sort toujours là où iOS joue le son. Le reste de `SmartSound` (force selon la vitesse, réveil du Bluetooth) est commun.
+- **Sortie du son** : iOS ne laisse pas une appli qui ne fait que jouer du son (`.playback`) choisir le haut-parleur pendant qu'une voiture est en Bluetooth ; l'alerte sort toujours là où iOS joue le son. `overrideOutputAudioPort(.speaker)` n'existe que pour `.playAndRecord` : écarté, il faut le micro, son point orange, et la musique risque de changer de sortie. Le reste de `SmartSound` (force selon la vitesse, réveil du Bluetooth) est commun.
 - **Musique pendant le décollage** : baissée, jamais mise en pause (un lecteur en pause ne reprend qu'en rendant la session, ce qui couperait les sons de l'appli) ; la baisse se lève 0,8 s après le boum. Volume, musique et Activité en direct sont lancés 0,35 s après l'appui sur « Démarrer ».
 - **Volume monté en conduite** (`VolumeRaiser`) : iOS n'a pas d'API ; la glissière d'un `MPVolumeView` hors écran le fait, Zenith devant. Elle est retirée de la fenêtre après usage.
 - **Spotify sur un autre appareil** (`SpotifyRemoteDuck`, règles dans `core/SpotifyDuck`) : branché sur `AudioFocus`, baisse au premier son, pause une fois bas (réglage `alerts_pause`), retour dès que la baisse s'arrête (sans attendre que la session soit rendue), même si un appel a pris la session. iOS 16+ ne donne aux applis que « iPhone » comme nom d'appareil alors que Spotify dit « iPhone de … » : un téléphone n'est donc jamais baissé à distance (voir `docs/agents/son-musique.md`).
-- **Ouvrir une autre appli** : `UiSound.open(url)`, le son du bouton part quand iOS dit qu'elle s'est ouverte.
+- **Ouvrir une autre appli** : `UiSound.open(url)` ; iOS répond plus tard, appli absente = petite vibration « non ».
 
 ## Musique
 
@@ -159,7 +159,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 
 ## Petite fenêtre (`ios/Zenith/Pip/`)
 
-- iOS n'a aucune fenêtre flottante libre : c'est l'image dans l'image vidéo (`AVPictureInPictureController` sur un `AVSampleBufferDisplayLayer` nourri d'images de `PipScreen`). Elle s'ouvre seule en quittant Zenith pendant une conduite (réglage « Petite fenêtre automatique »), toujours carrée (480 × 480) comme sur Android. Le calque doit être à l'écran (`PipAnchor` dans `RootView`).
+- iOS n'a aucune fenêtre flottante libre : c'est l'image dans l'image vidéo (`AVPictureInPictureController` sur un `AVSampleBufferDisplayLayer` nourri d'images de `PipScreen`). Elle s'ouvre seule en quittant Zenith pendant une conduite (réglage « Petite fenêtre automatique »), toujours large (640 × 360, 16:9) comme sur Android ; iOS choisit seul la taille affichée, qui s'agrandit en écartant deux doigts. Le calque doit être à l'écran (`PipAnchor` dans `RootView`).
 - **La carte y est dessinée par Zenith** : MapLibre ne dessine ni hors écran ni en fond (pas de GPU pour une appli en fond). `PipMap` trace les routes déjà chargées autour de la voiture, la route suivie en surbrillance, les radars, les itinéraires et les routes des voitures radar (`PipMap.drawPatrols`).
 - **Fluide avec le Canvas** (`PipController.renderLayered`) : la vidéo est posée à 24 images/s par Core Graphics ; le reste (carte, vitesse, puces) est dessiné par SwiftUI à part, sur une image transparente refaite 4 fois par seconde (10 quand le cadre rouge pulse, 8 quand il neige). Ne pas revenir à toute la fenêtre redessinée à chaque image.
 - **Météo** : la pluie qui tombe sautait à ce rythme ; elle n'y est que des gouttes posées sur la vitre, sans glisser (`WeatherCanvas.still`). La neige garde 8 images/s.

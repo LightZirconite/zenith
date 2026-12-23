@@ -294,7 +294,7 @@ fun SettingsScreen(
                         tint = Color(0xFF5AC8FA),
                     ) { on -> onChange { it.copy(weatherFx = on) } }
                     Divider()
-                    ToggleRow("Sons des boutons", "Un petit son doux à chaque appui", settings.uiSounds, icon = Glyphs.sound, tint = Color(0xFFAF52DE)) { on ->
+                    ToggleRow("Sons des boutons", "Un son très léger quand tu changes quelque chose, jamais quand tu passes d'une page à l'autre", settings.uiSounds, icon = Glyphs.sound, tint = Color(0xFFAF52DE)) { on ->
                         onChange { it.copy(uiSounds = on) }
                     }
                 }

@@ -1749,8 +1749,8 @@ private fun StartStop(
                 shape = shape,
                 sound = when {
                     UserSettings.state.collectAsState().value.flight -> UiSound.Kind.SILENT
-                    running -> UiSound.Kind.OFF
-                    else -> UiSound.Kind.ON
+                    running -> UiSound.Kind.STOP
+                    else -> UiSound.Kind.START
                 },
                 lift = 1.04f,
                 glow = if (running) zen.press else if (zen.dark) PressShade else PressLight,

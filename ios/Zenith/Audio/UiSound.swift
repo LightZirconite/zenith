@@ -4,20 +4,22 @@ import UIKit
 
 /**
  * The sounds under the finger, of the same family as the alerts (`sounds/ui`, made by
- * `scripts/sounds.py`, the same files as on Android): short electric notes and air, each with a soft
- * attack, never a click. Played by a small pool of players per sound so quick taps overlap, on
+ * `scripts/sounds.py`, the same files as on Android): short electric notes, each with a soft
+ * attack, never a click. Changing something is heard, barely; moving between pages is silent (the
+ * air it used to make sounded like a page being turned). Played by a small pool of players per sound
+ * so quick taps overlap, on
  * Zenith's mixable session: the music is never touched. Turned down when the volume is high (core
  * Loudness), never louder than the alerts. Every press also gives a haptic, which stays when the
  * setting "Sons des boutons" turns the sounds off. Called on the main thread; iOS is asked for the
  * sound aside ([voice]), as it may take its time and the screen must not wait.
  */
 enum UiSound {
-    enum Kind: String, CaseIterable {
+    enum Kind: CaseIterable {
         /** Any button: a short round note. */
         case tap
         /** A switch going on (rising pair) or off (falling pair). */
         case on, off
-        /** A page or another app opening (rising air), a page closing (falling). */
+        /** A page or another app opening, a page closing: only the touch. */
         case open, close
         /** Something done: a permission granted, the demo. Three rising notes. */
         case success
@@ -25,12 +27,30 @@ enum UiSound {
         case like, unlike
         /** Play (two notes going up) and pause (going down). */
         case play, pause
-        /** A swipe on the music card armed: a tiny tick. Let go: air moving past. */
+        /** A swipe on the music card, armed, then let go: only the touch. */
         case tick, swipe
         /** The map comes back on the car. */
         case recenter
-        /** Start and Stop: only the touch, the flight has its own sounds. */
+        /** Start and Stop, the big actions: the notes of a switch, clearly heard. */
+        case start, stop
+        /** Start and Stop when the flight has its own sounds: only the touch. */
         case silent
+
+        /** Its sound in `sounds/ui`; nil, only the touch. */
+        var file: String? {
+            switch self {
+            case .tap: "tap"
+            case .on, .start: "on"
+            case .off, .stop: "off"
+            case .success: "success"
+            case .like: "like"
+            case .unlike: "unlike"
+            case .play: "play"
+            case .pause: "pause"
+            case .recenter: "recenter"
+            case .open, .close, .tick, .swipe, .silent: nil
+            }
+        }
     }
 
     /** Players for one sound at most: a fifth quick tap restarts the one furthest along. */
@@ -49,7 +69,7 @@ enum UiSound {
         DispatchQueue.global(qos: .utility).async {
             var made: [Kind: Data] = [:]
             for kind in Kind.allCases {
-                if kind != .silent, let wav = SoundFiles.data("ui", kind.rawValue) { made[kind] = wav }
+                if let file = kind.file, let wav = SoundFiles.data("ui", file) { made[kind] = wav }
             }
             let ready = made
             DispatchQueue.main.async {
@@ -63,6 +83,9 @@ enum UiSound {
 
     /** Set by a tap's action that did not happen, or whose answer comes later: see [attempt]. */
     private static var held = false
+
+    /** Another app was asked for and iOS has not answered yet: no "no" meanwhile. */
+    private static var waiting = false
 
     /** Called from inside a tap's action when it did not happen: that tap plays no sound. */
     static func failed() { held = true }
@@ -80,6 +103,7 @@ enum UiSound {
 
     /** An action that did not happen: a short "no" under the finger, without a sound. */
     static func refused() {
+        guard !waiting else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.error)
     }
 
@@ -90,7 +114,9 @@ enum UiSound {
      */
     static func open(_ url: URL, sound: Kind = .open, then: ((Bool) -> Void)? = nil) {
         held = true
+        waiting = true
         UIApplication.shared.open(url) { opened in
+            waiting = false
             if opened { play(sound) } else { refused() }
             then?(opened)
         }
@@ -99,7 +125,7 @@ enum UiSound {
     /** Plays [kind] (if the setting allows) and gives a haptic tick; [long]: a long press. */
     static func play(_ kind: Kind, long: Bool = false) {
         touch(kind, long: long)
-        guard kind != .silent, SettingsStore.shared.uiSounds, let data = wavs[kind] else { return }
+        guard SettingsStore.shared.uiSounds, let data = wavs[kind] else { return }
         // The driving-test practice cuts every sound, the buttons' too (the touch's tick stays).
         if DriveModel.shared.practicing { return }
         var pool = pools[kind] ?? []
@@ -119,7 +145,7 @@ enum UiSound {
         voice.async {
             AudioFocus.shared.ensureActive()
             // Turned down when the volume is high (car, loud phone): never louder than the alerts.
-            player.volume = Cockpit.tapGain(volume: AVAudioSession.sharedInstance().outputVolume)
+            player.volume = Cockpit.buttonGain(volume: AVAudioSession.sharedInstance().outputVolume, big: kind == .start || kind == .stop)
             player.currentTime = 0
             player.play()
         }
@@ -141,9 +167,9 @@ enum UiSound {
         switch kind {
         case .tick:
             UISelectionFeedbackGenerator().selectionChanged()
-        case .on:
+        case .on, .start:
             UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.75)
-        case .off:
+        case .off, .stop:
             UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.75)
         case .success, .silent:
             UINotificationFeedbackGenerator().notificationOccurred(.success)

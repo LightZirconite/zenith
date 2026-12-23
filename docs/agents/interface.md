@@ -7,7 +7,7 @@ Fichiers : Android `app/src/main/kotlin/zenith/app/` ; iPhone `ios/Zenith/UI/` (
 ## À ne pas casser
 
 - **Android et iPhone identiques** : mêmes noms, mêmes durées, mêmes couleurs, mêmes sons, mêmes textes. Toute retouche d'écran se fait des deux côtés dans le même travail.
-- **Rien d'interactif n'est muet ni figé** : chaque bouton passe par `tap` (pression liquide, son, vibration). Le son part une fois l'action réussie.
+- **Rien d'interactif n'est figé** : chaque bouton passe par `tap` (pression liquide, vibration légère).
 - **Les règles d'écran vont dans `core`** (`Cockpit`, `Island`, `Sky`…) avec des tests, et valent pareil sur l'écran de conduite et dans la petite fenêtre. Ne pas les réécrire en Compose ni en Swift.
 - **Couleurs par le thème** : tout écran passe par `zen` (Android) / `Zen` (iPhone), jamais un blanc ou un noir écrit en dur, sauf ce qui reste sombre exprès (voir « Thème »).
 - **Paysage = dock à gauche et scène dans un panneau** (façon CarPlay). Ne pas revenir à une colonne ou un rail de boutons, ni à des boutons au milieu, ni à un lecteur posé sur la scène ou tiré du dock (« dégueulasse ») : la musique a sa page.
@@ -26,7 +26,6 @@ Ce qu'il veut :
 
 - Immersion totale : transitions partout, fondus, ressorts, « satisfaisant à utiliser ». De l'imagination sur toute l'appli, pas seulement là où il demande.
 - L'allure d'iOS 27 : verre liquide, boutons qui gonflent sous le doigt, listes groupées, interrupteur et pile d'écrans d'iOS.
-- Un son doux sur chaque bouton, sans exception.
 - Simple : un écran, une vitesse, une limite, la prochaine alerte. Chaque ajout mérite sa place.
 - Le Canvas de la musique très en avant (« trop stylé », prioritaire sur la carte : « tu n'as pas besoin de voir la carte en permanence »), sauf dès qu'il y a un danger ; le fondu entre la carte et le Canvas, aussi en paysage.
 - Tout dynamique : selon la vitesse et ce qui arrive, chaque chose prend la place qu'elle mérite à ce moment-là.
@@ -38,7 +37,7 @@ Ce qu'il veut :
 Ce qu'il a refusé (ne pas y revenir) :
 
 - Une ligne ou un cadre rouge autour du téléphone ; des cartes de radar dans l'écran de conduite.
-- Clochettes aiguës, clics, impacts agressifs, fins de son nettes ; un bouton sans son.
+- Clochettes aiguës, clics, impacts agressifs, fins de son nettes ; un son en changeant de page.
 - En paysage : boutons au milieu de l'écran, boutons larges, bloc centré qui flotte.
 - Flèche à côté du texte des boutons Waze / Arrêter / Maps (« moche ») et tuiles dessinées par nous à la place des vrais logos ; icônes à côté des textes et grosses cases de chiffres sur l'accueil.
 - Accueil avec un cadran « Prêt à rouler » ou une carte des radars autour (« éclaté ») ; logo à aiguille ; logo « Z ».
@@ -48,7 +47,7 @@ Ce qu'il a refusé (ne pas y revenir) :
 - Liseré et ombre de couleur autour de l'île sur Android.
 - Pluie faite de traînées presque invisibles (« il faut de vraies gouttes »).
 - Le geste « toucher la pochette pour inverser carte et Canvas » ; un bord net entre la carte et le Canvas.
-- Petite fenêtre en bandeau 16:9, ou son réglage « carrée ».
+- Petite fenêtre carrée, ou un réglage pour sa forme : elle est large (16:9), un double appui l'agrandit.
 - Réglages en jargon, descriptions coupées, tout sur une seule longue page (« le bordel »).
 
 ## Style (`Style.kt` / `Style.swift`)
@@ -65,15 +64,13 @@ Ce qu'il a refusé (ne pas y revenir) :
 - **Listes groupées** : `Section` (titre gris en capitales, un seul bloc de verre), lignes `ToggleRow`, `InfoRow`, `ActionRow` (bleu), `MenuRow`, filet fin entre deux lignes, « Retirer » en rouge.
 - **Entre les écrans** (`PushedScreens` ; `edgeBack` et `underneath` sur iPhone) : la pile d'iOS, aussi pour les pages des réglages. L'écran poussé arrive de la droite ; celui d'en dessous glisse d'un tiers à gauche et s'assombrit, sous une ombre fine au bord de la page ; l'inverse au retour, sans rebond. **Le geste retour tient la page sous le doigt** et la laisse revenir si on change d'avis (Android 14 et plus, quand le système envoie le geste ; iPhone : glissement vers la droite depuis n'importe où sur la page). Un glissement commencé ne touche plus aucun bouton de la page. L'écran d'autorisations laisse sa place à l'accueil en fondu.
 
-## Sons d'interface (`UiSound`)
+## Sous le doigt (`UiSound`)
 
-- Famille « Cabine » (`sounds/ui/`, voir `docs/agents/son-musique.md`), jouée par un `SoundPool` (4 voix) sur Android. Doux, attaque et fin en fondu.
-- Un son par geste : `TAP`, `ON` / `OFF`, `OPEN` / `CLOSE` (réglages, autre appli, autorisation, retour), `SUCCESS` (autorisation accordée, « C'est parti », démo), `LIKE` / `UNLIKE`, `PLAY` / `PAUSE`, `TICK` et `SWIPE` (glissement de la carte Musique), `RECENTER` (carte recadrée), `SILENT`.
-- « Démarrer » et « Arrêter » sont `SILENT` quand les animations de vol sont activées (le vol est leur son) ; désactivées, ils jouent `ON` et `OFF`.
-- Chaque appui donne aussi une vibration légère du retour tactile du téléphone (`TOGGLE_ON/OFF` sur Android 14+, `CONFIRM` pour un succès).
-- **Le son vient une fois l'action faite** : `tap` lance d'abord l'action (`UiSound.attempt`). Une action qui échoue (appli absente, écran refusé, pas de lecteur) appelle `UiSound.failed()` : bouton muet et petite vibration « non » (`UiSound.refused`). Ouvrir une autre appli sur iPhone : `UiSound.open(url)`. Toute nouvelle action qui peut échouer appelle `UiSound.failed()`.
-- Volume des médias (`USAGE_GAME`), jamais le volume système (muet en mode vibreur). Aucun focus audio : la musique n'est pas touchée. Niveau : `Loudness.tapGain`, voir `docs/agents/son-musique.md`.
-- Réglage « Sons de l'interface » (clé `ui_sounds`, activé). Les alertes de conduite n'en dépendent pas.
+- **Trois règles** (goût de l'auteur) : **passer d'une page à l'autre est muet** (`OPEN`, `CLOSE` : réglages, retour, fenêtre, autre appli) ; **changer quelque chose fait un son à peine audible** (`TAP`, `ON` / `OFF`, `SUCCESS`, `LIKE` / `UNLIKE`, `PLAY` / `PAUSE`, `RECENTER`) ; **« Démarrer » et « Arrêter », les grosses actions, s'entendent** (`START` / `STOP`, les notes de l'interrupteur, 10 dB plus fort). Animations de vol activées : le vol est leur son (`SILENT`).
+- Ne pas revenir au souffle des pages : « une espèce de page qui se tourne, dégueulasse ». Ni aux petits sons au niveau de « Démarrer » : « beaucoup trop forts ».
+- Famille « Cabine » (`sounds/ui/`), `SoundPool` sur Android. Volume des médias (`USAGE_GAME`), jamais le volume système (muet en mode vibreur), sans focus audio. Niveau : `Loudness.buttonGain`, voir `docs/agents/son-musique.md`. Réglage « Sons des boutons » (clé `ui_sounds`, activé) ; les alertes n'en dépendent pas.
+- Chaque appui donne une vibration légère du retour tactile du téléphone, son ou pas. Rien ne vibre sans un geste ou une action réussie.
+- **La réponse vient une fois l'action faite** : `tap` lance d'abord l'action (`UiSound.attempt`). Une action qui échoue (appli absente, écran refusé, pas de lecteur) appelle `UiSound.failed()` : petite vibration « non » (`UiSound.refused`), sans son. Toute nouvelle action qui peut échouer l'appelle aussi. Ouvrir une autre appli sur iPhone : `UiSound.open(url)`.
 
 ## Thème (`Theme.kt` / `Theme.swift`)
 
@@ -198,7 +195,7 @@ Réglage « Animations de départ et d'arrivée » (section Écran, clé `flight
 ## Petite fenêtre, Android (`PipScreen`)
 
 - Zenith en miniature : la carte remplit toute la fenêtre, voiture au milieu (voilée, plus vers le bas), pastille du prochain radar en haut, grosse vitesse et panneau de limite en bas, cadre rouge qui pulse si trop vite près d'un radar (la fenêtre a des coins connus : c'est le seul endroit où un cadre reste). Tailles proportionnelles à la fenêtre (unité = 1 % du petit côté). Claire ou sombre comme l'appli (`ZenithTheme`), sur les deux téléphones ; en clair, la pastille a un liseré.
-- **Taille** : toujours carrée, la plus grande qu'Android donne.
+- **Taille** : large (16:9), agrandie par un double appui, voir `docs/agents/conduite.md`.
 - **Canvas** : il remplit la fenêtre **derrière** la carte, qui reste entière en haut et devient à peine transparente vers le bas (`MeltStops` ; plus à basse vitesse, `MeltStopsSlow`). Il n'apparaît qu'à sa première image, plus discret pendant une alerte, sans jamais couvrir une route.
 - **Un seul lecteur vidéo à la fois** : passer en petite fenêtre retire l'écran de conduite (lecteur libéré) avant de créer celui de la fenêtre.
 - Itinéraires de contrôle et routes des voitures radar y sont dessinés comme sur la carte.
@@ -227,4 +224,4 @@ Rien ne tourne dans le conteneur ; le Swift n'est compilé que par `ios.yml`. À
 - Position fluide entre deux points (fluidité, batterie), caméra selon la vitesse, épingles des radars.
 - Point bleu et faisceau : son sens, téléphone debout sur un support, surtout sur iPhone.
 - Météo à l'écran et goutte sur le panneau ; île sur Android (coins, trou de caméra), lumière rouge.
-- « Musique en avant », aussi en petite fenêtre ; petite fenêtre carrée avec le Canvas en fond, et en thème clair ; flou d'arrivée raccourci ; Démarrer, Arrêter et réglages sans saccade ; chiffres et icônes d'Android ; geste retour sur iPhone qui ne bascule plus un réglage.
+- « Musique en avant », aussi en petite fenêtre ; petite fenêtre large avec le Canvas en fond, et en thème clair ; flou d'arrivée raccourci ; Démarrer, Arrêter et réglages sans saccade ; chiffres et icônes d'Android ; geste retour sur iPhone qui ne bascule plus un réglage.

@@ -50,7 +50,7 @@ Android : `AudioDucker.kt`. iPhone : `AudioFocus` (détail dans `docs/agents/ios
 ## Son intelligent (`core/SmartSound.kt`, testé)
 
 - **Où sort une alerte, en Bluetooth** (`SoundRouter`, Android) : une voiture ne joue le téléphone que si elle est réglée dessus ; qui écoute la radio n'entendrait pas une alerte envoyée là. L'alerte suit donc la musique : le téléphone en joue (ou vient d'en jouer, 5 s), elle part dans la voiture ; il n'en joue pas, elle sort de son haut-parleur. Une seule sortie à la fois, voix comprise. Casque, écouteurs, intercom de casque moto (reconnus à leur nom) : toujours dans les oreilles. Autoradio et prise jack : rien à choisir.
-- Réglage « Sortie du son en Bluetooth » (clé `sound_choice`) : **Automatique** par défaut, Voiture ou Téléphone pour forcer. Android seulement : iOS ne laisse pas une appli sortir du haut-parleur pendant qu'une sortie Bluetooth est branchée.
+- Réglage « Sortie du son en Bluetooth » (clé `sound_choice`) : **Automatique** par défaut, Voiture ou Téléphone pour forcer. Android seulement, voir `docs/agents/ios.md`.
 - Haut-parleur : joué comme une alarme (`USAGE_ALARM`), le seul volume qu'Android garde à part de celui de la voiture ; monté à 60 % pour la conduite comme celui des médias (`DriveVolumes`). Volume des alarmes à zéro, ou pas de haut-parleur : la voiture.
 - **Force selon la vitesse** (`SmartSound.beepDb`) : pleine à partir de 110 km/h, jusqu'à 9 dB plus douce en ville, la voix baissée de moitié moins ; jamais plus douce si le volume est déjà bas. Pas de micro.
 - **Réveil du Bluetooth** (`leadMs`) : 300 ms de silence avant un son, 700 ms si rien ne jouait, rien si Zenith vient de parler ; sinon la voiture avale le début.
@@ -61,7 +61,7 @@ Android : `AudioDucker.kt`. iPhone : `AudioFocus` (détail dans `docs/agents/ios
 
 - **Volume monté en conduite** (`core/DriveVolume`, `DriveVolumes` sur Android, réglage « Volume monté en conduite », clé `raise_volume`, activé) : au départ d'une conduite, le volume des médias monte à 60 % (`FLOOR`) s'il est plus bas ; à l'arrêt il revient où il était, sauf si le conducteur l'a changé entre-temps (`restoreTo`). Une conduite démarrée en roulant et encore cachée ne touche pas au volume (voir `docs/agents/conduite.md`).
 - **Sons de boutons et du décollage au même niveau partout** (`core/Loudness.kt`) : ils suivent le volume des médias, que le conducteur monte pour les alertes. `Loudness` modélise la sortie par la courbe média par défaut d'Android (1 % −56 dB, 20 % −34, 60 % −11, 100 % 0) et plafonne ces sons à −17 dB (`CAP_DB`), leur niveau vers 50 % de volume : au-dessus ils baissent d'autant (80 % : −11,5 dB ; maximum : −17 dB), en dessous ils sont inchangés. Impossible de jouer plus fort que le volume réglé.
-- Sons des boutons 6 dB plus bas que ceux du décollage : `Loudness.tapGain` = `uiGain` + `TAP_DB` (−6 dB).
+- Boutons, sous le décollage (`Loudness.buttonGain`) : « Démarrer » et « Arrêter » 6 dB plus bas (`START_DB`), tous les autres 16 dB (`TAP_DB`), deux fois moins forts à l'oreille. Entre eux, aucun ne ressort (`BUTTONS` de `scripts/sounds.py`).
 - Ne pas revenir à un plafond de −10 dB sur une courbe en carré : il ne baissait que de 6 dB à 80 %, trop peu.
 
 ## Musique pendant le décollage et le retour
@@ -88,7 +88,7 @@ Android : `AudioDucker.kt`. iPhone : `AudioFocus` (détail dans `docs/agents/ios
 
 - Glisser vers la gauche = titre suivant, vers la droite = précédent.
 - Jamais par accident : glissement long (`SWIPE_THRESHOLD` 72 dp de bande, environ 120 dp de doigt, avec résistance), nettement horizontal (dérive verticale inférieure à la moitié du trajet) ; une vibration et « Suivant › / ‹ Précédent » signalent le seuil ; revenir avant de lâcher annule ; un second changement attend 1 s (`SWIPE_COOLDOWN_MS`).
-- Sons du glissement : `TICK` et `SWIPE` (`UiSound`).
+- Vibrations du glissement : `TICK` et `SWIPE` (`UiSound`).
 - Spotify par compte connecté sans Premium : aucune commande ne marche, donc boutons grisés et glissement coupé.
 
 ### Vidéos YouTube (`VideoTitle`)

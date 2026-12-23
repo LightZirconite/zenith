@@ -555,7 +555,7 @@ object Bridge {
 
     fun autoStartPausesOnStop(startedByItself: Boolean, practice: Boolean): Boolean = AutoStartPause.pausesOnStop(startedByItself, practice)
 
-    fun tapGain(volume: Int, max: Int): Float = Loudness.tapGain(volume, max)
+    fun buttonGain(volume: Int, max: Int, big: Boolean): Float = Loudness.buttonGain(volume, max, big)
 
     // ---- Music ----
 

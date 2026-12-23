@@ -9,7 +9,7 @@ Merci de vouloir améliorer Zenith. Une règle avant tout : **une seule Zenith, 
 - **Propre, légère et économe** : code net, pas de dépendance de trop ; elle ne vide pas la batterie et n'allume le GPS que pendant une conduite.
 - **Pas de serveur** : seul GitHub Actions récupère les radars et les routes et les publie en fichiers.
 - **Pas un Waze de plus** : pas d'itinéraire ni de navigation. Zenith tourne en plus de Waze ou Maps.
-- **Beau et immersif** : style iOS, verre, ressorts, transitions soignées, un son doux sur chaque bouton.
+- **Beau et immersif** : style iOS, verre, ressorts, transitions soignées.
 - **Gratuit et ouvert pour toujours** : rien de payant, pas de pub, pas de suivi.
 - **Android et iPhone ensemble** : toute modification est faite sur les deux applis.
 

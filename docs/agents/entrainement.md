@@ -16,7 +16,7 @@ Mode caché pour les leçons de conduite : la carte seule, aucun son, et le tél
 - « Commencer l'entraînement » : une conduite en cours s'arrête d'abord ; l'écran d'entraînement remplace l'écran de conduite (`PracticeScreen`).
 - « Essayer sur un trajet simulé » : la démo (`DemoDrive`) en mode entraînement, pour sentir les vibrations à la maison. Le son du téléphone n'est pas touché, le démarrage automatique n'est pas mis en pause, rien n'est gardé pour une reprise.
 - **Force des vibrations** : Légère (défaut), Moyenne, Forte ; clé `practice_buzz` (nom de `BuzzStrength`). Toucher une force la choisit et la joue.
-- **Essayer les vibrations** : une ligne par vibration. Ces lignes et les forces n'ont **ni son ni tic de bouton** : ils cacheraient si la vibration s'entend, ce que l'auteur veut juger.
+- **Essayer les vibrations** : une ligne par vibration. Ces lignes et les forces n'ont **pas de tic de bouton** : il cacherait si la vibration s'entend, ce que l'auteur veut juger.
 - L'écran d'entraînement : la carte (voiture à 62 % de la hauteur), l'étiquette « Entraînement au permis · son coupé » (« · trajet simulé » dans la démo), GPS perdu, chargement des routes, puis **la prochaine chose** (« Priorité à droite · 80 m ») avec un point par impulsion de sa vibration, la légende et « Arrêter l'entraînement ». Pas de vitesse affichée.
 
 ## Les vibrations (`Buzz`, `BuzzPattern`)

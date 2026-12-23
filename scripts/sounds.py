@@ -20,8 +20,8 @@ A4, D5, E5, FS5, A5, D6 = 440, 587.3, 659.3, 740, 880, 1174.7
 # How loud each sound is heard, in dB (A-weighted, loudest 50 ms), and never a peak above PEAK.
 PEAK = 0.96
 ALERTS = dict(approach=-8.8, danger=-5.7, danger_near=-6.0, danger_far=-6.4, overspeed=-8.1, brake=-5.6, chime=-10.1, passed=-8.4)
-BUTTONS = dict(tap=-16.7, on=-14.7, off=-17.3, open=-14.7, close=-16.1, success=-15.1, like=-12.2, unlike=-15.3, play=-14.6,
-               pause=-15.8, tick=-26.4, swipe=-15.6, recenter=-18.8)
+# on and off are also Start and Stop. None of the others stands out from the plain tap.
+BUTTONS = dict(tap=-16.7, on=-14.7, off=-17.3, success=-17.2, like=-17.2, unlike=-17.8, play=-17.2, pause=-17.8, recenter=-18.8)
 
 
 def times(seconds):
@@ -55,22 +55,6 @@ def tone(hz, length, decay, attack, fm=0.0, sub=0.0, h2=0.22, h3=0.05, glide=0.0
         x += h3 * np.exp(-t / (decay * 0.35)) * np.sin(3 * phase) + sub * np.sin(phase / 2)
         out.append(x * np.exp(-np.maximum(t - hold, 0) / decay) * rise)
     return np.array(out)
-
-
-def air(start, end, seconds, level):
-    """Air moving, its colour gliding from [start] to [end] Hz."""
-    t = times(seconds)
-    k = t / seconds
-    hz = start + (end - start) * k * k * (3 - 2 * k)
-    noise = np.random.default_rng(7).random(len(t)) * 2 - 1
-    low = band = 0.0
-    x = np.zeros(len(t))
-    for i in range(len(t)):
-        low += (noise[i] - low) * min(1, TAU * hz[i] * 2.2 / R)
-        band += (low - band) * (TAU * hz[i] * 0.35 / R)
-        x[i] = low - band
-    x *= 2.6 * level * np.sin(np.pi * k) ** 2
-    return np.array([x, np.roll(x, 37)])
 
 
 def mix(length, notes):
@@ -112,15 +96,11 @@ def buttons():
         tap=mix(0.12, [(0, 1, blip(D5, 0.018, 0.003, glide=-0.12))]),
         on=mix(0.26, [(0, 0.7, blip(D5, 0.022)), (0.06, 1, blip(A5, 0.045))]),
         off=mix(0.26, [(0, 0.8, blip(A5, 0.022)), (0.06, 1, blip(D5, 0.045))]),
-        open=mix(0.44, [(0, 1, air(260, 900, 0.36, 0.5)), (0.07, 0.28, blip(A5, 0.09, 0.03, 0.1))]),
-        close=mix(0.4, [(0, 1, air(850, 240, 0.32, 0.5)), (0.05, 0.28, blip(D5, 0.09, 0.03, 0.1))]),
         success=mix(1.0, [(0, 0.7, note(D5, 0.16, 0.010, 0.3)), (0.09, 0.8, note(FS5, 0.18, 0.010, 0.3)), (0.18, 1, note(D6, 0.32, 0.012, 0.3))]),
         like=mix(0.5, [(0, 0.7, blip(FS5, 0.04)), (0.07, 1, blip(D6, 0.10, 0.006, 0.4))]),
         unlike=mix(0.36, [(0, 0.8, blip(FS5, 0.04)), (0.07, 1, blip(A4, 0.06))]),
         play=mix(0.32, [(0, 0.6, blip(A4, 0.03)), (0.05, 1, blip(E5, 0.07))]),
         pause=mix(0.32, [(0, 0.8, blip(E5, 0.03)), (0.05, 1, blip(A4, 0.07))]),
-        tick=mix(0.05, [(0, 1, blip(D6, 0.006, 0.0015))]),
-        swipe=air(280, 760, 0.26, 0.6),
         recenter=mix(0.5, [(0, 0.7, blip(A5, 0.03)), (0.09, 1, blip(D6, 0.09, 0.006, 0.3))]),
     )
     return {name: room(x, 0.10, 0.3, 0.06) for name, x in made.items()}
