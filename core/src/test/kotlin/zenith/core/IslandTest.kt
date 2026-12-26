@@ -12,6 +12,8 @@ class IslandTest {
         assertEquals(Island.State.APPROACH, Island.state(alert = true, overLimit = false, section = true, passedAgoMs = 100))
         assertEquals(Island.State.SECTION, Island.state(alert = false, overLimit = false, section = true, passedAgoMs = 100))
         assertEquals(Island.State.PASSED, Island.state(alert = false, overLimit = false, section = false, passedAgoMs = 100))
+        assertEquals(Island.State.APPROACH, Island.state(alert = true, overLimit = false, section = true, passedAgoMs = 100, ignored = true))
+        assertEquals(Island.State.IGNORED, Island.state(alert = false, overLimit = false, section = true, passedAgoMs = 100, hazard = true, ignored = true))
         assertEquals(Island.State.NONE, Island.state(alert = false, overLimit = false, section = false, passedAgoMs = Island.PASSED_MS))
         assertEquals(Island.State.NONE, Island.state(alert = false, overLimit = false, section = false, passedAgoMs = -1))
     }

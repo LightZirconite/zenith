@@ -16,6 +16,9 @@ extension DriveScreen {
      * iPhone with a notch (or none), it sits just under the top of the safe area and is hidden at
      * rest. Across, it sits in the panel, over the map, beside the speed ([Cockpit.mapRoomAcross]). The shape springs to each size; its content fades in just after the shape
      * starts growing and fades out first when it shrinks.
+     *
+     * Under a radar's island, « Ignorer »; the island then says so for a moment, with « Annuler ». Only
+     * these two take a touch: the rest lets it through to the screen.
      */
     struct AlertIsland: View {
         let snapshot: Snapshot?
@@ -46,6 +49,9 @@ extension DriveScreen {
         private static let hardware = CGSize(width: 126, height: 37)
         private static let hardwareTop: CGFloat = 11
 
+        /** « Ignorer »: big enough for a thumb while driving. */
+        private static let ignoreSize = CGSize(width: 136, height: 48)
+
         var body: some View {
             let alert = snapshot?.alerts.first
             let mode = Cockpit.islandMode(
@@ -53,24 +59,33 @@ extension DriveScreen {
                 overLimit: alert?.overLimit == true,
                 section: snapshot?.section != nil,
                 passedAgoMs: passedAgoMs,
-                hazard: snapshot?.hazard != nil
+                hazard: snapshot?.hazard != nil,
+                ignored: snapshot?.ignored != nil
             )
             let island = dynamicIsland
             let look = shape(mode, island: island)
             let outline = RoundedRectangle(cornerRadius: look.radius, style: .continuous)
-            ZStack(alignment: .top) {
-                content(mode, alert: alert, island: island, size: look.size)
+            VStack(spacing: 8) {
+                ZStack(alignment: .top) {
+                    content(mode, alert: alert, island: island, size: look.size)
+                }
+                .frame(width: look.size.width, height: look.size.height, alignment: .top)
+                .background(outline.fill(Color.black))
+                .clipShape(outline)
+                .opacity(look.alpha)
+                // VoiceOver reads what the island says, and hears it when it changes.
+                .accessibilityElement(children: mode == .ignored ? .contain : .ignore)
+                .accessibilityLabel(spoken(mode, alert: alert))
+                .accessibilityAddTraits(.updatesFrequently)
+                .accessibilityHidden(mode == .idle)
+                .allowsHitTesting(mode == .ignored)
+                // Apart from the island: a finger that aims at it covers neither the distance nor the limit.
+                if let alert {
+                    ignoreButton(alert.radar.id)
+                        .transition(Moves.appear(delay: 0.08))
+                }
             }
-            .frame(width: look.size.width, height: look.size.height, alignment: .top)
-            .background(outline.fill(Color.black))
-            .clipShape(outline)
-            .opacity(look.alpha)
             .animation(Moves.arrive, value: mode)
-            // VoiceOver reads what the island says, and hears it when it changes.
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(spoken(mode, alert: alert))
-            .accessibilityAddTraits(.updatesFrequently)
-            .accessibilityHidden(mode == .idle)
             .padding(.top, panel.map { $0.minY + 8 } ?? (island ? Self.hardwareTop : safeTop + 6))
             .offset(x: room.middle - screenWidth / 2)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -103,6 +118,9 @@ extension DriveScreen {
                 return (CGSize(width: island ? min(wide, 346) : 230, height: 37), 19, 1)
             case .hazard:
                 return (CGSize(width: island ? min(wide, 346) : min(wide, 290), height: island ? 37 : 40), island ? 19 : 20, 1)
+            case .ignored:
+                // Under the camera: « Annuler » needs its whole height, clear of it.
+                return (CGSize(width: min(wide, 290), height: island ? Self.hardware.height + 48 : 48), island ? 36 : 24, 1)
             }
         }
 
@@ -141,7 +159,59 @@ extension DriveScreen {
                         .frame(width: size.width, height: size.height)
                         .transition(Self.contentFade)
                 }
+            case .ignored:
+                if let text = snapshot?.ignored {
+                    ignoredView(text)
+                        .frame(width: size.width, height: size.height, alignment: .bottom)
+                        .transition(Self.contentFade)
+                }
             }
+        }
+
+        private func ignoreButton(_ id: String) -> some View {
+            HStack(spacing: 8) {
+                Image(systemName: "bell.slash")
+                    .font(.system(size: 16, weight: .semibold))
+                Text(verbatim: "Ignorer")
+                    .font(.system(size: 16, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Color.white)
+            .frame(width: Self.ignoreSize.width, height: Self.ignoreSize.height)
+            .background(Capsule().fill(LinearGradient(colors: [Ink.hex(0x1C1C21), Ink.hex(0x0B0B0D)], startPoint: .top, endPoint: .bottom)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+            .contentShape(Capsule())
+            .tap(shape: Capsule(), glow: Color.white.opacity(0.22)) { DriveEngine.shared.ignore(id) }
+        }
+
+        /** A radar just ignored, and the way back: the whole right end of the island takes the touch. */
+        private func ignoredView(_ text: String) -> some View {
+            HStack(spacing: 9) {
+                ZStack {
+                    Circle().fill(Color.white.opacity(0.16)).frame(width: 24, height: 24)
+                    Image(systemName: "bell.slash")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                }
+                Text(verbatim: text)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(verbatim: "Annuler")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .lineLimit(1)
+                    .padding(.horizontal, 16)
+                    .frame(height: 36)
+                    .background(Capsule().fill(Color.white.opacity(0.16)))
+                    .frame(height: 48)
+                    .contentShape(Rectangle())
+                    .tap(shape: Capsule(), glow: Color.white.opacity(0.22)) { DriveEngine.shared.restoreIgnored() }
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 6)
+            .frame(height: 48)
         }
 
         /** In just after the shape starts growing; out at once, before it shrinks. */
@@ -404,6 +474,8 @@ extension DriveScreen {
             case .hazard:
                 guard let hazard = snapshot?.hazard else { return "" }
                 return "\(hazard.label) dans \(Words.distance(hazard.distanceM))"
+            case .ignored:
+                return snapshot?.ignored ?? ""
             }
         }
     }

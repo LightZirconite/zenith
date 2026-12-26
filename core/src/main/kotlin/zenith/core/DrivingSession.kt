@@ -43,6 +43,8 @@ data class DriveSnapshot(
     val patrol: Boolean = false,
     /** Driving-test practice ([DrivingSession.practice]): what comes, and the vibrations to play. */
     val practice: PracticeStatus? = null,
+    /** The radar the driver has just ignored ([DrivingSession.ignore]), while it can still be taken back. */
+    val ignored: Radar? = null,
 )
 
 /**
@@ -102,6 +104,38 @@ class DrivingSession(
         zoneTracker = ZoneTracker(zones)
     }
 
+    /**
+     * The driver ignores the radar [id] now alerting, for this drive ([AlertEngine.ignore]). Returns
+     * the last snapshot without it, for the screen and the sounds to stop at once; null when the
+     * radar is no longer followed. On the thread that calls [process].
+     */
+    fun ignore(id: String): DriveSnapshot? {
+        val before = last ?: return null
+        val radar = before.alerts.firstOrNull { it.radar.id == id }?.radar ?: return null
+        if (!engine.ignore(id)) return null
+        justIgnored = radar
+        ignoredAtMs = before.timeMs
+        return before.copy(
+            alerts = before.alerts.filterNot { engine.ignores(it.radar) },
+            upcoming = before.upcoming?.takeUnless { engine.ignores(it.radar) },
+            section = before.section?.takeUnless { radar.type == RadarType.SECTION_END },
+            events = emptyList(),
+            practice = before.practice?.copy(buzzes = emptyList()),
+            ignored = radar,
+        ).also { last = it }
+    }
+
+    /** Takes back the last [ignore], while it is offered: the alert is back with the next fix. */
+    fun restoreIgnored(): DriveSnapshot? {
+        val radar = justIgnored ?: return null
+        engine.restore(radar.id)
+        justIgnored = null
+        return last?.let { it.copy(events = emptyList(), practice = it.practice?.copy(buzzes = emptyList()), ignored = null) }?.also { last = it }
+    }
+
+    private var justIgnored: Radar? = null
+    private var ignoredAtMs = 0L
+
     private var last: DriveSnapshot? = null
     private var lastRealFixMs: Long? = null
     private var lastSpeedMps = 0.0
@@ -149,6 +183,7 @@ class DrivingSession(
 
     private fun step(fix: GpsFix, estimated: Boolean): DriveSnapshot? {
         val state = filter.update(fix) ?: return null
+        if (state.timeMs - ignoredAtMs >= Island.IGNORED_MS) justIgnored = null
         val net = network()
         val road = matcher.update(state)
         // Much farther than the fix's accuracy, the car is on a road the tiles lack (car park,
@@ -196,6 +231,7 @@ class DrivingSession(
             hazard = hazard,
             patrol = patrol,
             practice = practiceStatus,
+            ignored = justIgnored,
         ).also { last = it }
     }
 

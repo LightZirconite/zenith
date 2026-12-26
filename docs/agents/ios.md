@@ -26,7 +26,8 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 | Sujet | Android | iPhone |
 |---|---|---|
 | Petite fenêtre au-dessus de Waze | fenêtre libre, carte complète | image dans l'image vidéo, carte des routes proches dessinée par Zenith |
-| Écran verrouillé | notification (vitesse, « Arrêter ») | Activité en direct et Dynamic Island, avec « Arrêter » |
+| Écran verrouillé | notification (vitesse, « Arrêter », « Ignorer » pendant une alerte) | Activité en direct et Dynamic Island, avec les mêmes boutons |
+| « Ignorer » dans la petite fenêtre | dans son menu (un appui dessus) | impossible : iOS n'y met aucun bouton à nous ; c'est l'Activité en direct qui le porte |
 | Musique lue | tous les lecteurs (accès aux notifications), sinon compte Spotify | Spotify (compte connecté) et Apple Music seulement |
 | Commandes de Spotify | toujours avec l'accès aux notifications | seulement avec Spotify Premium |
 | Démarrage à la voiture | Bluetooth, par l'écran compagnon d'Android | automatisation de l'app Raccourcis |
@@ -171,7 +172,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 ## Activité en direct et Dynamic Island
 
 - Extension `ZenithLiveActivity` (`ios/ZenithWidget/`), mise à jour locale par l'appli. Jamais de push : impossible avec un identifiant Apple gratuit.
-- Une seule Activité : vitesse, limite, radar et barre, « Arrêter la conduite » ; elle montre aussi « GPS perdu » et « Voiture radar possible ».
+- Une seule Activité : vitesse, limite, radar et barre, « Arrêter la conduite », « Ignorer » pendant une alerte puis « Radar ignoré · Annuler » (`IgnoreRadarIntent`, `RestoreRadarIntent` ; aussi dans la Dynamic Island dépliée) ; elle montre aussi « GPS perdu » et « Voiture radar possible ».
 - Elle ne peut démarrer qu'avec Zenith devant, ou depuis une `LiveActivityIntent` (Raccourcis, Siri). Une conduite démarrée seule en roulant n'en a pas tant que Zenith n'est pas ouvert.
 - iOS n'affiche pas l'Activité en direct d'une appli au premier plan : dans Zenith, l'île d'alerte est dessinée par l'appli (`AlertIsland.swift`) et naît exactement sur la Dynamic Island, du même noir. Par-dessus Waze, c'est la vraie Dynamic Island.
 - La barre d'état se range pendant la conduite et tant que l'île parle (`immersiveBars`).

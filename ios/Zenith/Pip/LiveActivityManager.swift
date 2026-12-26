@@ -70,7 +70,9 @@ final class LiveActivityManager {
         }
         let now = Date()
         if state == sent && now.timeIntervalSince(sentAt) < Self.refreshEvery { return }
-        let wait = Self.minGap - now.timeIntervalSince(sentAt)
+        // « Ignorer » and « Annuler » come, go and change radar at once.
+        let pressed = state.radarId != sent?.radarId || state.ignored != sent?.ignored
+        let wait = pressed ? 0 : Self.minGap - now.timeIntervalSince(sentAt)
         pending?.cancel()
         pending = nil
         if wait > 0 {
@@ -184,7 +186,9 @@ final class LiveActivityManager {
             zone: s?.patrol == true ? "Voiture radar possible"
                 : s?.zone.map { "Itinéraire de contrôle · \(max(1, Int(($0.remainingM ?? $0.lengthM) / 1_000))) km" },
             road: outage?.label ?? s?.roadName,
-            tunnel: outage == nil && s?.estimated == true
+            tunnel: outage == nil && s?.estimated == true,
+            radarId: alert?.radar.id,
+            ignored: alert == nil ? s?.ignored : nil
         )
     }
 

@@ -272,6 +272,51 @@ class AlertEngine(
     /** Section ends whose section was started without a start camera, with the time it was. */
     private val sectionsHandled = HashMap<String, Long>()
 
+    /** Radars the driver asked to ignore ([ignore]), until the end of the drive. */
+    private val ignored = HashMap<String, Radar>()
+    /** The section under way, once the driver ignored its end camera: neither shown nor said any more. */
+    private var mutedSection: SectionTracker? = null
+    /** The section whose start was ignored: its end camera is ignored with it. */
+    private var skipped: SkippedSection? = null
+
+    /** An ignored section entered: [endM], the distance driven at its end; [endId], its end camera once met. */
+    private class SkippedSection(val startId: String, val endM: Double, val slackM: Double) {
+        var endId: String? = null
+    }
+
+    /**
+     * The driver ignores the radar [id], announced and still ahead: until the end of the drive,
+     * nothing more is said or shown of it, nor of its copies from other sources; an average-speed
+     * section goes with its camera. Every other radar stays. False when it is no longer followed.
+     */
+    fun ignore(id: String): Boolean {
+        val r = tracked[id]?.radar ?: return false
+        ignored[id] = r
+        if (r.type == RadarType.SECTION_END) mutedSection = section
+        return true
+    }
+
+    /** Takes [ignore] back: the radar, if still ahead, is shown and warned about again. */
+    fun restore(id: String) {
+        if (ignored.remove(id)?.type == RadarType.SECTION_END) mutedSection = null
+        skipped?.takeIf { it.startId == id }?.let {
+            ignored.remove(it.endId)
+            skipped = null
+        }
+    }
+
+    /** [r], or another source's copy of it, was ignored by the driver. */
+    fun ignores(r: Radar): Boolean = r.id in ignored || ignored.values.any { sameCamera(it, r) }
+
+    /** The end camera [end], [distanceM] away, is the one of a section whose start was ignored. */
+    private fun endsSkipped(end: Radar, distanceM: Double): Boolean {
+        val s = skipped ?: return false
+        if (end.type != RadarType.SECTION_END || s.endId != null || abs(distanceM - (s.endM - odometerM)) > s.slackM) return false
+        s.endId = end.id
+        ignored[end.id] = end
+        return true
+    }
+
     /**
      * One step of the drive. [road] is the matched road in [network]; both null without road data,
      * which keeps the straight-line behaviour. [motion] comes from [MotionGate]: while not moving
@@ -339,12 +384,13 @@ class AlertEngine(
             val d: Double
             if (horizon != null && snaps.isNotEmpty()) {
                 val onPath = horizon.pathDistance(snaps)?.takeUnless { turnedRound(state.position, heading, r, it) }
-                if (onPath != null && (upcoming == null || onPath.first < upcoming.distanceM)) {
+                val quiet = ignores(r) || (onPath != null && endsSkipped(r, onPath.first))
+                if (onPath != null && !quiet && (upcoming == null || onPath.first < upcoming.distanceM)) {
                     upcoming = UpcomingRadar(r, onPath.first, radarLimit(r, ownLimit(snaps), roadLimit), onPath.second.segment.name)
                 }
                 // Only when the measured direction is known: a section the other way must not show.
                 val oneWay = r.senseKnown || snaps.singleOrNull()?.segment?.oneway == true
-                if (onPath != null && r.type == RadarType.SECTION_END && r.sectionLengthM != null && oneWay) {
+                if (onPath != null && !quiet && r.type == RadarType.SECTION_END && r.sectionLengthM != null && oneWay) {
                     sectionWithoutStart(r, onPath.first, horizon.path, now, ownLimit(snaps), roadLimit, events)?.let(queue::addLast)
                 }
                 val byRoad = horizon.roadDistance(snaps) ?: continue
@@ -365,7 +411,8 @@ class AlertEngine(
                 if (!r.senseKnown && r.axisDeg != null &&
                     Geo.headingDiffDeg(heading, r.axisDeg).let { minOf(it, 180 - it) } > settings.directionToleranceDeg
                 ) continue
-                if (horizon == null && d <= settings.fallbackUpcomingM && (upcoming == null || d < upcoming.distanceM)) {
+                val quiet = ignores(r) || endsSkipped(r, d)
+                if (horizon == null && !quiet && d <= settings.fallbackUpcomingM && (upcoming == null || d < upcoming.distanceM)) {
                     upcoming = UpcomingRadar(r, d, radarLimit(r, null, roadLimit))
                 }
             }
@@ -387,7 +434,7 @@ class AlertEngine(
                     val driven = odometerM - x.odometerM
                     if (x.roadM == null) driven < DROPPED_NEAR_M else d <= x.roadM - driven + DROPPED_NEAR_M
                 } == true
-                if (!twin && !hesitated) events += AlertEvent.Approach(now, r, d, radarLimit(r, track.roadLimitKmh, roadLimit))
+                if (!twin && !hesitated && !ignores(r)) events += AlertEvent.Approach(now, r, d, radarLimit(r, track.roadLimitKmh, roadLimit))
             }
         }
 
@@ -471,8 +518,9 @@ class AlertEngine(
             // said no longer holds. Really coming to it now, it is said again, with the true distance
             // (a side branch only as near as it would be announced the first time).
             t.staleFixes = if (d > expected + STALE_M) t.staleFixes + 1 else 0
+            val quiet = t.silent || ignores(r)
             val near = roadD == null || d <= settings.branchAlertM || horizon?.pathDistance(snaps) != null
-            if (!t.silent && t.staleFixes >= STALE_FIXES && d <= triggerM && d >= REMIND_MIN_M && near) {
+            if (!quiet && t.staleFixes >= STALE_FIXES && d <= triggerM && d >= REMIND_MIN_M && near) {
                 t.staleFixes = 0
                 t.saidM = d
                 t.odometerAtSaidM = odometerM
@@ -480,7 +528,7 @@ class AlertEngine(
             }
             // "Ralentis" only from the speed the radar flashes at (like the island and the beeps),
             // early enough to hear it and still brake gently down to the limit.
-            if (rl != null && !t.brakeAnnounced && !t.silent && speedKmh >= warnAt(rl)) {
+            if (rl != null && !t.brakeAnnounced && !quiet && speedKmh >= warnAt(rl)) {
                 val vl = rl / 3.6
                 val needed = (v * v - vl * vl) / (2 * maxOf(d - 20 - v * settings.reactionS, 1.0))
                 if (v > vl && needed > settings.comfortDecelMps2) {
@@ -502,7 +550,7 @@ class AlertEngine(
         overspeed(now, speedKmh, limit, spoken, events)
 
         lastPosition = state.position
-        val active = tracked.values.filter { motion != Motion.PARKED }.map { t ->
+        val active = tracked.values.filter { motion != Motion.PARKED && !ignores(it.radar) }.map { t ->
             val rl = radarLimit(t.radar, t.roadLimitKmh, roadLimit)
             ActiveAlert(
                 radar = t.radar,
@@ -667,7 +715,7 @@ class AlertEngine(
             return Radar(startId, position, RadarType.SECTION_START, end.limitKmh ?: ownRoadLimit, bearing, sectionLengthM = length)
         }
         // Its start just reached: passing it begins the section.
-        if (startId in tracked) return null
+        if (startId in tracked || startId in ignored) return null
         val limit = radarLimit(end, ownRoadLimit, roadLimit) ?: return null
         if (section == null && distanceM >= settings.minResumeM) {
             section = SectionTracker(distanceM, limit, now)
@@ -680,6 +728,14 @@ class AlertEngine(
 
     private fun onPassed(t: Track, now: Long, roadLimit: Int?, events: MutableList<AlertEvent>) {
         val r = t.radar
+        if (ignores(r)) {
+            if (r.type == RadarType.SECTION_START && r.sectionLengthM != null) {
+                skipped = SkippedSection(r.id, odometerM + r.sectionLengthM, sectionSlackM(r.sectionLengthM))
+                if (r.id.endsWith(VIRTUAL_START)) sectionsHandled[r.id.removeSuffix(VIRTUAL_START)] = now
+            }
+            if (r.type == RadarType.SECTION_END && section != null && section === mutedSection) endSection(now, events)
+            return
+        }
         val rl = radarLimit(r, t.roadLimitKmh, roadLimit)
         val speedKmh = t.speedAtMinMps * 3.6
         // Section cameras time the car: they never flash its speed on the spot.
@@ -717,21 +773,24 @@ class AlertEngine(
      */
     private fun anchorSection(distances: Map<String, Double>, now: Long, events: MutableList<AlertEvent>) {
         val s = section ?: return
-        val slack = maxOf(SECTION_END_SLACK_M, SECTION_END_SLACK * s.lengthM)
+        val slack = sectionSlackM(s.lengthM)
         val toEnd = tracked.values.filter { it.radar.type == RadarType.SECTION_END && it.ahead }
             .mapNotNull { distances[it.radar.id] }.filter { abs(it - s.remainingM) <= slack }.minOrNull()
         if (toEnd != null) s.anchor(toEnd)
         if (s.remainingM <= 0) endSection(now, events)
     }
 
+    /** How far from where the length puts it an end camera still counts as the section's. */
+    private fun sectionSlackM(lengthM: Double) = maxOf(SECTION_END_SLACK_M, SECTION_END_SLACK * lengthM)
+
     private fun endSection(now: Long, events: MutableList<AlertEvent>) {
         val s = section ?: return
         val avg = s.averageKmh()
-        events += AlertEvent.SectionEnded(now, avg, sectionLimit, wouldFlash = SpeedRules.retainedSpeed(avg) > sectionLimit)
+        if (s !== mutedSection) events += AlertEvent.SectionEnded(now, avg, sectionLimit, wouldFlash = SpeedRules.retainedSpeed(avg) > sectionLimit)
         section = null
     }
 
-    private fun sectionStatus(): SectionStatus? = section?.let {
+    private fun sectionStatus(): SectionStatus? = section?.takeIf { it !== mutedSection }?.let {
         SectionStatus(sectionLimit, it.averageKmh(), it.remainingM, it.maxSpeedToFinishKmh(), it.lengthM)
     }
 

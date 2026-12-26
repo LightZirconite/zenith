@@ -2,10 +2,12 @@ package zenith.app
 
 import android.Manifest
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -62,6 +64,8 @@ class MainActivity : ComponentActivity() {
 
     /** Driving: leaving Zenith (for Waze, Maps…) shrinks it into a picture-in-picture window. */
     private var pipWanted = false
+    /** The radar now alerting, for the small window's « Ignorer ». */
+    private var pipRadar: String? = null
 
     /**
      * Opened by [openSmallWindow]: the activity goes into its small window once resumed, showing
@@ -215,6 +219,12 @@ class MainActivity : ComponentActivity() {
                 // The drive ended in the small window (parked, car gone, demo over): it closes
                 // instead of staying frozen on the last speed over Waze.
                 if (!running && inPip.value) finishAndRemoveTask()
+            }
+            val alerting = snapshot?.alerts?.firstOrNull()?.radar?.id.takeIf { running && !practicing }
+            LaunchedEffect(alerting) {
+                if (alerting == pipRadar) return@LaunchedEffect
+                pipRadar = alerting
+                updatePip()
             }
             // Each return to the app, then every 2 minutes while it stays in front: a new version never waits.
             LaunchedEffect(Unit) {
@@ -460,6 +470,8 @@ class MainActivity : ComponentActivity() {
                     navApps = navApps,
                     onOpenNavApp = { it.launch(context) },
                     demo = demo,
+                    onIgnore = { DriveService.ignore(context, it) },
+                    onRestoreIgnored = { DriveService.restoreIgnored(context) },
                     onDemo = { if (permissions.location) DriveService.startDemo(context) },
                     onOpenSettings = { showSettings = true },
                     media = media,
@@ -599,6 +611,14 @@ class MainActivity : ComponentActivity() {
                 setAutoEnterEnabled(pipWanted)
                 setSeamlessResizeEnabled(false)
             }
+            // The window's own menu (one tap on it) holds « Ignorer » while a radar alerts.
+            setActions(
+                listOfNotNull(
+                    pipRadar?.let {
+                        RemoteAction(Icon.createWithResource(this@MainActivity, R.drawable.ic_ignore), "Ignorer", "Ignorer ce radar", DriveService.ignoreIntent(this@MainActivity, it))
+                    },
+                ),
+            )
         }
         .build()
 

@@ -30,6 +30,10 @@ struct DriveActivityAttributes: ActivityAttributes {
         var road: String?
         /** No GPS (tunnel): the position is estimated along the road. */
         var tunnel: Bool
+        /** The radar announced, for « Ignorer »; nil before it is announced. */
+        var radarId: String?
+        /** « Radar ignoré », while « Annuler » is offered. */
+        var ignored: String?
     }
 
     /** The hidden simulated drive. */

@@ -816,6 +816,30 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         }
     }
 
+    /** « Ignorer » (screen, Live Activity): this radar's voice, beeps and island stop at once, for this drive. Main thread. */
+    func ignore(_ id: String) {
+        change { session in Bridge.shared.ignoreRadar(session: session, id: id) } then: { [weak self] in self?.sounds?.hush() }
+    }
+
+    /** « Annuler », just after [ignore]. Main thread. */
+    func restoreIgnored() {
+        change { session in Bridge.shared.restoreIgnored(session: session) } then: {}
+    }
+
+    /** [ask] of the session on the drive queue, then, if it did something, [then] and the new snapshot on the main thread. */
+    private func change(_ ask: @escaping (DrivingSession) -> CoreSnapshot?, then: @escaping () -> Void) {
+        guard running else { return }
+        let gen = generation
+        queue.async { [self] in
+            guard queueGeneration == gen, let session, let core = ask(session) else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.generation == gen else { return }
+                then()
+            }
+            show(Snapshot(core), gen)
+        }
+    }
+
     // MARK: - Sounds
 
     /**
