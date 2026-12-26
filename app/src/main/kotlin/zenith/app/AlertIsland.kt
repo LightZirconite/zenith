@@ -48,8 +48,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,7 +92,13 @@ private sealed interface IslandContent {
     data class Section(val section: SectionStatus) : IslandContent
     data class Passed(val flash: Boolean) : IslandContent
     data class Hazard(val hazard: HazardAhead) : IslandContent
+    data class Ignored(val text: String) : IslandContent
 }
+
+/** « Ignorer », under the island of a radar: big enough for a thumb while driving. */
+private val IGNORE_WIDTH = 136.dp
+private val IGNORE_HEIGHT = 48.dp
+private val IGNORE_GAP = 8.dp
 
 /**
  * The alert island: radars, sections and passes are not cards on the drive screen any more, a black
@@ -98,6 +106,8 @@ private sealed interface IslandContent {
  * iPhone's, which grows out of its Dynamic Island). The rules are [Island]'s, shared with the iPhone.
  * Upright, laid over the whole screen (edge to edge). Across, laid over the scene's panel: it sits
  * over the map, beside the speed ([Cockpit.mapRoomAcross]). [passedAtMs] changes at each radar or section passed.
+ * Under a radar's island, « Ignorer » ([onIgnore], with the radar's id); the island then says so for a
+ * moment, with « Annuler » ([onRestore]).
  */
 @Composable
 fun AlertIsland(
@@ -105,6 +115,8 @@ fun AlertIsland(
     passedAtMs: Long,
     passedFlash: Boolean,
     landscape: Boolean,
+    onIgnore: (String) -> Unit,
+    onRestore: () -> Unit,
     modifier: Modifier = Modifier,
     /** The island starts or stops saying something: the status bar steps aside meanwhile. */
     onShown: (Boolean) -> Unit = {},
@@ -120,7 +132,7 @@ fun AlertIsland(
     // Distance at first sight of this radar, for the approach bar.
     var start by remember(alert?.radar?.id) { mutableFloatStateOf(alert?.distanceM?.toFloat() ?: 0f) }
     if (alert != null && alert.distanceM > start) start = alert.distanceM.toFloat()
-    val state = Island.state(alert != null, alert?.overLimit == true, s?.section != null, if (passedShown) 0L else -1L, s?.hazard != null)
+    val state = Island.state(alert != null, alert?.overLimit == true, s?.section != null, if (passedShown) 0L else -1L, s?.hazard != null, s?.ignored != null)
     val progress = alert?.let { Island.progress(it.distanceM, start.toDouble()) } ?: 0f
     val up = state != Island.State.NONE
     LaunchedEffect(up) { onShown(up) }
@@ -131,6 +143,7 @@ fun AlertIsland(
         Island.State.SECTION -> IslandContent.Section(s!!.section!!)
         Island.State.PASSED -> IslandContent.Passed(passedFlash)
         Island.State.HAZARD -> IslandContent.Hazard(s!!.hazard!!)
+        Island.State.IGNORED -> IslandContent.Ignored(Island.ignoredText(s!!.ignored!!.type))
         Island.State.NONE -> IslandContent.None
     }
 
@@ -164,6 +177,7 @@ fun AlertIsland(
             Island.State.SECTION -> Triple(bigWidth, 110.dp, 32.dp)
             Island.State.PASSED -> Triple(230.dp, 37.dp, 19.dp)
             Island.State.HAZARD -> Triple(minOf(bigWidth, 290.dp), 40.dp, 20.dp)
+            Island.State.IGNORED -> Triple(minOf(bigWidth, 290.dp), 48.dp, 24.dp)
         }
         val grow = Moves.ARRIVE.spec<Dp>()
         val width by animateDpAsState(w, grow, label = "islandW")
@@ -177,6 +191,7 @@ fun AlertIsland(
                 Island.State.SECTION -> IslandBlue
                 Island.State.PASSED -> if (passedFlash) IslandRed else IslandGreen
                 Island.State.HAZARD -> IslandYellow
+                Island.State.IGNORED -> IslandDim
                 Island.State.NONE -> Color.Transparent
             },
             tween(Moves.FADE_IN_MS),
@@ -224,11 +239,38 @@ fun AlertIsland(
                     is IslandContent.Section -> SectionUnderWay(shownContent.section)
                     is IslandContent.Passed -> Passed(shownContent.flash)
                     is IslandContent.Hazard -> HazardRow(shownContent.hazard)
+                    is IslandContent.Ignored -> IgnoredRow(shownContent.text, onRestore)
                     IslandContent.None -> Box(Modifier.fillMaxSize())
                 }
                 }
             }
         }
+        // Under the island, apart from it: a finger that aims at it covers neither the distance nor the limit.
+        val ignorable = heldWhile(alert != null, alert?.radar?.id)
+        Appear(
+            alert != null,
+            Modifier.offset { IntOffset(((room - IGNORE_WIDTH) / 2).roundToPx(), (top + height + IGNORE_GAP).roundToPx()) },
+            delayMs = ISLAND_WORDS_MS,
+        ) {
+            IgnoreButton { ignorable?.let(onIgnore) }
+        }
+    }
+}
+
+@Composable
+private fun IgnoreButton(onClick: () -> Unit) {
+    Row(
+        Modifier.size(IGNORE_WIDTH, IGNORE_HEIGHT)
+            .tap(shape = CircleShape, glow = Color.White.copy(alpha = 0.22f), onClick = onClick)
+            .background(Brush.verticalGradient(listOf(Color(0xFF1C1C21), Color(0xFF0B0B0D))), CircleShape)
+            .border(0.5.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+            .semantics { role = Role.Button },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(Glyphs.bellOff, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Ignorer", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
 }
 
@@ -259,6 +301,7 @@ private fun describe(c: IslandContent): String = when (c) {
     is IslandContent.Section -> "Tronçon, moyenne ${c.section.averageKmh.roundToInt()} km/h"
     is IslandContent.Passed -> if (c.flash) "Trop vite au radar" else "Radar passé"
     is IslandContent.Hazard -> "${c.hazard.kind.label} dans ${distanceText(c.hazard.distanceM)}"
+    is IslandContent.Ignored -> c.text
     IslandContent.None -> ""
 }
 
@@ -394,5 +437,25 @@ private fun HazardRow(h: HazardAhead) {
         Spacer(Modifier.width(9.dp))
         Text(h.kind.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text(distanceText(h.distanceM), color = IslandYellow, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+    }
+}
+
+/** A radar just ignored, and the way back: the whole right end of the island takes the touch. */
+@Composable
+private fun IgnoredRow(text: String, onRestore: () -> Unit) {
+    Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(24.dp).background(Color.White.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Glyphs.bellOff, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+        }
+        Spacer(Modifier.width(9.dp))
+        Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Box(
+            Modifier.fillMaxHeight().tap(shape = CircleShape, glow = Color.White.copy(alpha = 0.22f), onClick = onRestore)
+                .semantics { role = Role.Button }.padding(vertical = 6.dp)
+                .background(Color.White.copy(alpha = 0.16f), CircleShape).padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Annuler", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        }
     }
 }

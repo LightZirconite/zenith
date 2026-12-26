@@ -233,7 +233,8 @@ struct DriveScreen: View {
             overLimit: alert?.overLimit == true,
             section: model.snapshot?.section != nil,
             passedAgoMs: passedRecent ? 0 : -1,
-            hazard: model.snapshot?.hazard != nil
+            hazard: model.snapshot?.hazard != nil,
+            ignored: model.snapshot?.ignored != nil
         ) != .idle
     }
 
@@ -592,7 +593,6 @@ struct DriveScreen: View {
                 .environment(\.colorScheme, .dark)
             }
             .ignoresSafeArea()
-            .allowsHitTesting(false)
             .transition(Moves.fade(Moves.fadeIn))
         }
     }

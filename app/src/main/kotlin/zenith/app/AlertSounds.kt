@@ -127,6 +127,11 @@ class AlertSounds(private val context: Context, private val ducker: AudioDucker,
         }.onFailure { beeping.set(false) }
     }
 
+    /** The driver ignored a radar: the alert under way and those waiting stop now. */
+    fun hush() {
+        cutBefore = numbers.get() + 1
+    }
+
     fun shutdown() {
         closed = true
         player.shutdown()

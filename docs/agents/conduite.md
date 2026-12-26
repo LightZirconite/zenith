@@ -42,6 +42,7 @@ Les règles de décision sont dans `core/` et valent pour Android et iOS ; ce qu
 
 - Vitesse et limite en titre, prochain radar en texte ; « GPS perdu » ou « Localisation désactivée » en titre quand c'est le cas ; une ligne pour l'itinéraire de contrôle et pour « Voiture radar possible ».
 - **Solide tant que « Arrêter » n'est pas touché** : balayée (permis depuis Android 14), elle revient aussitôt (`setDeleteIntent` → `ACTION_RESHOW`) et elle est reposée toutes les 30 s.
+- Pendant une alerte radar, bouton « Ignorer » (puis « Annuler ») : il vient, part et change de radar tout de suite, sans attendre les 2 s entre deux mises à jour. Le menu de la petite fenêtre a le même (`RemoteAction`).
 - Android 16 : puce de vitesse dans la barre d'état (`setRequestPromotedOngoing`, `POST_PROMOTED_NOTIFICATIONS`). Ne pas la coloriser, sinon Android refuse la promotion.
 - Pendant l'attente d'un démarrage caché : seulement la notification obligatoire, silencieuse, « Zenith attend que la voiture roule ».
 

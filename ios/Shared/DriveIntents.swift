@@ -66,3 +66,40 @@ struct StopDriveIntent: AppIntent, LiveActivityIntent {
         return .result()
     }
 }
+
+/** The Live Activity's « Ignorer »: nothing more of this radar for the drive under way. */
+struct IgnoreRadarIntent: AppIntent, LiveActivityIntent {
+    static let title: LocalizedStringResource = "Ignorer le radar"
+    /** Only the Live Activity's button: it needs the radar's id. */
+    static let isDiscoverable = false
+
+    @Parameter(title: "Radar")
+    var radar: String
+
+    init() {}
+
+    init(radar: String) {
+        self.radar = radar
+    }
+
+    func perform() async throws -> some IntentResult {
+        #if ZENITH_APP
+        let id = radar
+        await MainActor.run { DriveEngine.shared.ignore(id) }
+        #endif
+        return .result()
+    }
+}
+
+/** « Annuler », just after: the radar alerts again. */
+struct RestoreRadarIntent: AppIntent, LiveActivityIntent {
+    static let title: LocalizedStringResource = "Ne plus ignorer le radar"
+    static let isDiscoverable = false
+
+    func perform() async throws -> some IntentResult {
+        #if ZENITH_APP
+        await MainActor.run { DriveEngine.shared.restoreIgnored() }
+        #endif
+        return .result()
+    }
+}

@@ -63,7 +63,8 @@ Zenith ne vient pas de l'App Store : il s'installe avec [SideStore](https://side
 | | Android | iPhone |
 |---|---|---|
 | Petite fenêtre au-dessus de Waze | fenêtre libre, carte complète | fenêtre image dans l'image, carte des routes autour de toi dessinée par Zenith (mêmes infos) |
-| Écran verrouillé | notification avec la vitesse et « Arrêter » | Activité en direct et Dynamic Island, avec « Arrêter » |
+| Écran verrouillé | notification avec la vitesse, « Arrêter », et « Ignorer » pendant une alerte | Activité en direct et Dynamic Island, avec les mêmes boutons |
+| « Ignorer » un radar avec Waze devant | touche la petite fenêtre : il est dans son menu ; ou dans la notification | garde le doigt sur la Dynamic Island, ou sur l'écran verrouillé (iOS n'accepte pas ce bouton dans la petite fenêtre) |
 | Logos de Waze et de Google Maps sur leurs boutons | donnés par le téléphone (l'icône de l'appli installée) | demandés une fois à l'App Store d'Apple, puis gardés 30 jours ; rien sur toi n'est envoyé |
 | Musique | tous les lecteurs (Spotify, YouTube, Deezer…) avec l'accès aux notifications ; sinon Spotify par compte connecté | Spotify (compte connecté) et Apple Music seulement |
 | Musique en pause pendant une alerte | tous les lecteurs ; relancés s'ils ne repartent pas seuls (accès aux notifications) | tous, sauf si iOS refuse avec Waze ou Maps devant : alors Spotify (compte connecté) et Apple Music, les autres baissent seulement |
@@ -96,6 +97,7 @@ Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tourn
 
 - Ta vitesse et la limitation de la route, en grand
 - Radars fixes, feux rouges, tronçons et itinéraires de contrôle, uniquement sur ta route
+- « Ignorer » pendant une alerte : tu es sûr de toi, ce radar se tait aussitôt et jusqu'à la fin du trajet ; les autres continuent de t'avertir
 - Radars autonomes possibles : les endroits où il en est parfois posé un, annoncés comme possibles
 - Voitures radar privées : personne ne sait où elles roulent aujourd'hui, mais Zenith te prévient sur les routes et aux heures où elles ont vraiment roulé souvent (mesures publiées par l'État ; il n'en publie presque aucune en Île-de-France, Auvergne-Rhône-Alpes, Provence-Alpes-Côte d'Azur, Occitanie et Corse)
 - Alertes vocales en français avec la voix de Zenith, la même sur tous les téléphones et sans Internet, et bips qui se rapprochent en douceur si tu roules trop vite ; la musique ou la vidéo baisse, se met en pause le temps de l'alerte, puis remonte en douceur (ou baisse seulement, au choix)

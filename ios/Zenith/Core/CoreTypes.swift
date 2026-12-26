@@ -167,6 +167,8 @@ struct Snapshot: Equatable {
     var patrol = false
     /** Driving-test practice (core PracticeWatch); nil out of it. */
     var practice: PracticeInfo? = nil
+    /** « Radar ignoré », while the driver can still take it back; nil otherwise. */
+    var ignored: String? = nil
 }
 
 /** Driving-test practice: the next thing ahead, the vibrations to play now. */
@@ -316,7 +318,8 @@ extension Snapshot {
             patrol: s.patrol,
             practice: s.practice
                 ? PracticeInfo(label: s.practiceLabel, distanceM: s.practiceM, pulses: Int(s.practicePulses), buzzes: s.practiceBuzzes.map { $0.intValue }, noJunctions: s.practiceNoJunctions)
-                : nil
+                : nil,
+            ignored: s.ignored
         )
     }
 }

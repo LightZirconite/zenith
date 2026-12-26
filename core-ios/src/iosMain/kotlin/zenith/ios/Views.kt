@@ -7,6 +7,7 @@ import zenith.core.AnnouncePrefs
 import zenith.core.Announcer
 import zenith.core.ControlZone
 import zenith.core.DriveSnapshot
+import zenith.core.Island
 import zenith.core.OverspeedLevel
 import zenith.core.Radar
 import zenith.core.SkyLook
@@ -182,6 +183,8 @@ class CoreSnapshot(
     val practiceBuzzes: List<Int>,
     /** The roads loaded have no junctions yet (data made before them): only dangers, radars and speed vibrate. */
     val practiceNoJunctions: Boolean,
+    /** « Radar ignoré », while the driver can still take it back (Bridge.restoreIgnored); nil otherwise. */
+    val ignored: String?,
 ) {
     internal companion object {
         fun of(s: DriveSnapshot, prefs: AnnouncePrefs) = CoreSnapshot(
@@ -214,6 +217,7 @@ class CoreSnapshot(
             practicePulses = s.practice?.next?.buzz?.pulses ?: 0,
             practiceBuzzes = s.practice?.buzzes.orEmpty().map { it.pulses },
             practiceNoJunctions = s.practice?.noJunctions == true,
+            ignored = s.ignored?.let { Island.ignoredText(it.type) },
         )
     }
 }

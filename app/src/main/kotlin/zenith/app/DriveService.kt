@@ -43,6 +43,7 @@ import zenith.core.DriveConfirm
 import zenith.core.DriveSnapshot
 import zenith.core.DrivingSession
 import zenith.core.GpsFix
+import zenith.core.Island
 import zenith.core.Puck
 import zenith.core.GpsLoss
 import zenith.core.GpsLossVoice
@@ -172,6 +173,8 @@ class DriveService : Service(), LocationListener {
     private var locationOff = false
     private var lastNotified: Triple<Int?, Int?, String?>? = null
     private var lastNotifiedAtMs = 0L
+    /** The radars « Ignorer » and « Annuler » were last offered for in the notification. */
+    private var lastButton: Pair<String?, String?>? = null
     private val dangerBeeps = DangerBeeps()
     /** The radar the driver is too fast for, as last seen: time since boot, distance, speed (m/s). Null: none. */
     @Volatile
@@ -236,6 +239,16 @@ class DriveService : Service(), LocationListener {
                 return START_NOT_STICKY
             }
             repostNotification()
+            return if (demo) START_NOT_STICKY else START_STICKY
+        }
+        if (intent?.action == ACTION_IGNORE || intent?.action == ACTION_RESTORE) {
+            // « Ignorer » and « Annuler », from the screen, the small window or the notification.
+            if (!started) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            val id = intent.getStringExtra(EXTRA_RADAR)
+            scope.launch(drive) { guarded { if (id != null) ignoreRadar(id) else session.restoreIgnored()?.let(::show) } }
             return if (demo) START_NOT_STICKY else START_STICKY
         }
         if (started) {
@@ -620,6 +633,13 @@ class DriveService : Service(), LocationListener {
     /** Drive thread only. */
     private fun process(fix: GpsFix) = guarded { session.process(fix)?.let(::show) }
 
+    /** The driver ignores this radar: its voice, its beeps and its island stop at once. Drive thread only. */
+    private fun ignoreRadar(id: String) {
+        val quiet = session.ignore(id) ?: return
+        if (!destroyed) sounds.hush()
+        show(quiet)
+    }
+
     /** A failing step must not end the drive (nor crash the app, which could then no longer update). */
     private inline fun guarded(block: () -> Unit) {
         try {
@@ -708,12 +728,16 @@ class DriveService : Service(), LocationListener {
 
     /**
      * Updates the notification when speed, limit or next radar changes, at most every 2 s, and
-     * re-posts it every 30 s anyway so it comes back if it was dismissed.
+     * re-posts it every 30 s anyway so it comes back if it was dismissed. Its « Ignorer » comes,
+     * goes and changes radar at once.
      */
     private fun refreshNotification(s: DriveSnapshot) {
         val key = Triple(s.speedKmh, s.limitKmh, listOfNotNull(sectionText(s), nextRadarText(s), zoneText(s), "patrol".takeIf { s.patrol }, s.practice?.next?.label).joinToString())
         val stale = s.timeMs - lastNotifiedAtMs >= 30_000
-        if (!stale && (key == lastNotified || s.timeMs - lastNotifiedAtMs < 2_000)) return
+        val button = s.alerts.firstOrNull()?.radar?.id to s.ignored?.id
+        val pressed = button != lastButton
+        lastButton = button
+        if (!stale && !pressed && (key == lastNotified || s.timeMs - lastNotifiedAtMs < 2_000)) return
         lastNotified = key
         lastNotifiedAtMs = s.timeMs
         // The drive may have ended meanwhile: never a notification left behind, attached to nothing.
@@ -783,14 +807,20 @@ class DriveService : Service(), LocationListener {
         val zone = s?.let(::zoneText)
         val section = s?.let(::sectionText)
         val patrol = "Voiture radar possible sur cette route".takeIf { s?.patrol == true }
-        val text = section ?: next ?: patrol ?: zone ?: s?.road?.segment?.name ?: "Aucun radar sur ta route pour l'instant"
+        val alert = s?.alerts?.firstOrNull()
+        val ignored = s?.ignored?.takeIf { alert == null }?.let { Island.ignoredText(it.type) }
+        val text = ignored ?: section ?: next ?: patrol ?: zone ?: s?.road?.segment?.name ?: "Aucun radar sur ta route pour l'instant"
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull(section, next, patrol, zone, s?.road?.segment?.name).joinToString("\n").ifEmpty { text }))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull(ignored, section, next, patrol, zone, s?.road?.segment?.name).joinToString("\n").ifEmpty { text }))
             .setContentIntent(open)
             .setDeleteIntent(reshow)
+            .apply {
+                if (alert != null) addAction(0, "Ignorer", ignoreIntent(this@DriveService, alert.radar.id))
+                else if (ignored != null) addAction(0, "Annuler", ignoreIntent(this@DriveService, null))
+            }
             .addAction(0, "Arrêter", stop)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -845,6 +875,9 @@ class DriveService : Service(), LocationListener {
         private const val ROUGH_EVERY_MS = 3_000L
         private const val ACTION_MOTION_EXIT = "zenith.app.MOTION_EXIT"
         private const val ACTION_RESHOW = "zenith.app.RESHOW"
+        private const val ACTION_IGNORE = "zenith.app.IGNORE"
+        private const val ACTION_RESTORE = "zenith.app.RESTORE"
+        private const val EXTRA_RADAR = "radar"
         private const val WEATHER_EVERY_MS = 10 * 60_000L
 
         /** How far around the car the radar cars' roads are drawn on the map. */
@@ -919,6 +952,24 @@ class DriveService : Service(), LocationListener {
             if (!canLocate(context)) return
             ContextCompat.startForegroundService(context, Intent(context, DriveService::class.java).setAction(ACTION_DEMO))
         }
+
+        /** Ignores the radar [id] for this drive ([DrivingSession.ignore]). */
+        fun ignore(context: Context, id: String) = askIgnore(context, id)
+
+        /** Takes the last [ignore] back. */
+        fun restoreIgnored(context: Context) = askIgnore(context, null)
+
+        private fun askIgnore(context: Context, id: String?) {
+            if (DriveState.running.value) context.startService(ignoreAsk(context, id))
+        }
+
+        /** « Ignorer » the radar [id], null: « Annuler ». */
+        private fun ignoreAsk(context: Context, id: String?) = Intent(context, DriveService::class.java)
+            .setAction(if (id != null) ACTION_IGNORE else ACTION_RESTORE).putExtra(EXTRA_RADAR, id)
+
+        /** The same, for the notification and the small window. */
+        fun ignoreIntent(context: Context, id: String?): PendingIntent =
+            PendingIntent.getService(context, 4, ignoreAsk(context, id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
         fun stop(context: Context) {
             context.stopService(Intent(context, DriveService::class.java))

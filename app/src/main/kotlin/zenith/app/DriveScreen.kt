@@ -305,6 +305,9 @@ fun DriveScreen(
     onOpenNavApp: (NavApp) -> Unit = {},
     demo: Boolean = false,
     onDemo: () -> Unit = {},
+    /** « Ignorer » under an alert, with the radar's id, and « Annuler » just after. */
+    onIgnore: (String) -> Unit = {},
+    onRestoreIgnored: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     /** Track playing in Spotify or another player (notification access granted). */
     media: MediaInfo? = null,
@@ -1038,6 +1041,8 @@ fun DriveScreen(
                 passedAtMs,
                 passFlash,
                 landscape,
+                onIgnore,
+                onRestoreIgnored,
                 if (landscape) Modifier.landPanel() else Modifier.fillMaxSize(),
                 onShown = { islandUp = it },
             )

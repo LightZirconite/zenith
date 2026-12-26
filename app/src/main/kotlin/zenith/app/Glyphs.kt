@@ -74,6 +74,7 @@ object Glyphs {
     val battery by lazy { line("battery", "M4 8h13a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 17 16H4a1.5 1.5 0 0 1-1.5-1.5v-5A1.5 1.5 0 0 1 4 8zM21.5 11v2M11 9.5l-2 2.7h3l-2 2.7") }
     val touch by lazy { line("touch", "M9 12V5a1.8 1.8 0 0 1 3.6 0v5.5l5 1.2a2 2 0 0 1 1.5 2.3l-.8 4.3a3 3 0 0 1-3 2.7h-3a4 4 0 0 1-3.2-1.6L5.6 15a1.7 1.7 0 0 1 2.6-2.1z", 1.8f) }
     val bell by lazy { line("bell", "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0") }
+    val bellOff by lazy { line("bellOff", "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0M4 4l16 16") }
 }
 
 /** The coloured rounded square of a settings row, the iOS way, with its white glyph. */

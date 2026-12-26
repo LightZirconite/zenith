@@ -68,10 +68,14 @@ struct DriveLiveActivity: Widget {
                                     }
                                 }
                                 Countdown(progress: s.radarProgress ?? 0)
+                                IgnoreButton(state: s)
                             }
                         } else {
-                            InfoRow(info: s.infos.first { $0.kind != .road } ?? s.fallback, primary: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                            VStack(spacing: 10) {
+                                InfoRow(info: s.infos.first { $0.kind != .road } ?? s.fallback, primary: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                IgnoreButton(state: s)
+                            }
                         }
                     }
                     .padding(.horizontal, 6)
@@ -190,7 +194,10 @@ private struct DriveBanner: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: 27)
             }
-            StopButton()
+            HStack(spacing: 8) {
+                IgnoreButton(state: state)
+                StopButton()
+            }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
@@ -452,14 +459,40 @@ private struct LogoArc: Shape {
 /** "Arrêter la conduite", like the Android notification's action: stops the drive in the app's process. */
 private struct StopButton: View {
     var body: some View {
-        Button(intent: StopDriveIntent()) {
-            Text("Arrêter la conduite")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .frame(height: 30)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.1)))
+        Button(intent: StopDriveIntent()) { ActionLabel(text: "Arrêter la conduite", light: 0.1) }
+            .buttonStyle(.plain)
+    }
+}
+
+/** « Ignorer » while a radar alerts, then « Radar ignoré · Annuler » for a moment; nothing otherwise. */
+private struct IgnoreButton: View {
+    let state: DriveActivityAttributes.ContentState
+
+    var body: some View {
+        if let id = state.radarId {
+            Button(intent: IgnoreRadarIntent(radar: id)) { ActionLabel(text: "Ignorer", light: 0.24) }
+                .buttonStyle(.plain)
+        } else if let ignored = state.ignored {
+            Button(intent: RestoreRadarIntent()) { ActionLabel(text: "\(ignored) · Annuler", light: 0.24) }
+                .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
+    }
+}
+
+private struct ActionLabel: View {
+    let text: String
+    /** Opacity of the white behind the words. */
+    let light: Double
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
+            .frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(light)))
     }
 }

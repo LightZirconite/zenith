@@ -115,6 +115,17 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 - Rappel avec la vraie distance : un radar annoncé dont la distance dépasse de 150 m (`STALE_M`) ce que le trajet depuis l'annonce laisse attendre est redit, sur 2 points de suite, à 120 m au moins (`REMIND_MIN_M`), seulement sur le chemin probable ou à moins de 500 m.
 - Ne pas refaire : compter « passé » un radar dont la distance n'était pas presque nulle en ajoutant ce qui a été roulé depuis (points perdus). Essayé : un virage 80 m avant le radar donnait un faux « flash probable » sur certaines graines.
 
+### Ignorer un radar (`AlertEngine.ignore`, `DrivingSession.ignore`)
+
+- Bouton « Ignorer » dès qu'un radar est annoncé, pour quand le conducteur est sûr de lui. Tout s'arrête aussitôt pour **ce** radar : voix en cours, bips, « Ralentis », lumière rouge, île, « prochain radar », résultat au passage. Ses copies d'autres sources (`sameCamera`) se taisent avec lui ; tous les autres radars continuent. Il reste dessiné sur la carte.
+- **Jusqu'à la fin de la conduite**, même au retour devant lui ; à la conduite suivante il alerte de nouveau. Rien n'est enregistré : un appui par erreur ne doit pas cacher un vrai radar pour toujours.
+- **« Annuler »** pendant 5 s (`Island.IGNORED_MS`, `DriveSnapshot.ignored`) : l'alerte revient au point GPS suivant.
+- Le radar ignoré reste suivi en silence : c'est ainsi qu'on sait quand il est passé.
+- **Tronçon** : ignorer son début ignore tout le tronçon (ni moyenne, ni caméra de fin, reconnue par la longueur : `SkippedSection`) ; ignorer sa fin fait taire aussi la moyenne en cours. Le tronçon suivant compte normalement.
+- « Limite X » n'est pas touchée : elle parle de la route, pas du radar.
+- Aussi hors de l'écran de conduite : notification et menu de la petite fenêtre (Android), Activité en direct (iPhone).
+- La demande passe par le fil de conduite et rend le dernier instantané sans ce radar : l'écran et le son n'attendent pas le point GPS suivant. Tests : `IgnoreRadarTest`.
+
 ### Radars autonomes possibles (`RadarType.WORKZONE`, `RadarType.possible`)
 
 - Ce sont les « Chantier » de Lufop : des emplacements où un radar autonome est parfois posé, personne ne sait s'il y est aujourd'hui.

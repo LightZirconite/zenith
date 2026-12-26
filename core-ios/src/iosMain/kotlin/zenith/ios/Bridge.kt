@@ -96,6 +96,14 @@ object Bridge {
     fun coast(session: DrivingSession, nowMs: Long): CoreSnapshot? =
         runCatching { session.coast(nowMs)?.let { CoreSnapshot.of(it, prefs) } }.getOrNull()
 
+    /** « Ignorer »: nothing more of the radar [id] for this drive; the last snapshot without it, nil when it is no longer followed. */
+    fun ignoreRadar(session: DrivingSession, id: String): CoreSnapshot? =
+        runCatching { session.ignore(id)?.let { CoreSnapshot.of(it, prefs) } }.getOrNull()
+
+    /** « Annuler », just after [ignoreRadar]; nil when it is no longer offered. */
+    fun restoreIgnored(session: DrivingSession): CoreSnapshot? =
+        runCatching { session.restoreIgnored()?.let { CoreSnapshot.of(it, prefs) } }.getOrNull()
+
     /**
      * [earlySpeeding]: too fast from 3 km/h over the limit, instead of from the radar's flash speed.
      * [possibleRadars]: also the places where a movable radar may stand.
@@ -407,9 +415,9 @@ object Bridge {
 
     // ---- Alert island, speed ring, night, trip summary ----
 
-    /** [passedAgoMs]: -1 when no radar was passed. 0 none, 1 approach, 2 slow down, 3 section, 4 passed. */
-    fun islandState(alert: Boolean, overLimit: Boolean, section: Boolean, passedAgoMs: Long, hazard: Boolean): Int =
-        Island.state(alert, overLimit, section, passedAgoMs, hazard).ordinal
+    /** [passedAgoMs]: -1 when no radar was passed. 0 none, 1 approach, 2 slow down, 3 section, 4 passed, 5 hazard, 6 ignored. */
+    fun islandState(alert: Boolean, overLimit: Boolean, section: Boolean, passedAgoMs: Long, hazard: Boolean, ignored: Boolean): Int =
+        Island.state(alert, overLimit, section, passedAgoMs, hazard, ignored).ordinal
 
     fun islandPassedMs(): Long = Island.PASSED_MS
 

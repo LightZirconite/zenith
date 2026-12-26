@@ -115,6 +115,13 @@ final class AlertSounds {
         if bluetooth { bluetoothUntil = Date().addingTimeInterval(Double(lengthMs) / 1000) }
     }
 
+    /** The driver ignored a radar: the alert under way and those waiting stop now. */
+    func hush() {
+        let all = alerts
+        alerts = []
+        all.forEach(stop)
+    }
+
     func shutdown() {
         let all = alerts
         alerts = []
