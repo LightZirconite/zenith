@@ -65,6 +65,9 @@ struct DataStatus: Equatable {
     var roadsReady = false
     var radarError: String?
     var tileError: String?
+    /** How long the last road tile took to be read on the phone; [readPacked]: from its ready-to-read copy. */
+    var readMs: Int?
+    var readPacked = false
 
     var error: String? { tileError ?? radarError }
 }

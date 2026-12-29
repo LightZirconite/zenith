@@ -23,12 +23,15 @@ final class DriveData {
     /** How often a fresh radars.json is looked at again during a drive. */
     private static let radarsCheck: TimeInterval = 600
 
+    /** The tiles ahead are looked at again this often. */
+    private static let aheadEvery: TimeInterval = 60
+
     private static let tileUseKey = "tile_use"
 
     private let queue = DispatchQueue(label: "zenith-data")
     /** The radar lists: downloaded, read and delivered there, never behind a road tile download. */
     private let fetch = DispatchQueue(label: "zenith-data-radars")
-    /** Outdated tiles, fetched again one at a time without holding the others back. */
+    /** Outdated tiles, and those ahead, fetched one at a time without holding the others back. */
     private let renewing = DispatchQueue(label: "zenith-data-renew", qos: .utility)
     private let lock = NSLock()
     /** The status, changed from both queues. */
@@ -51,6 +54,9 @@ final class DriveData {
     private var abroadAsked = false
     /** Old tiles are cleared once per drive. */
     private var tilesPurged = false
+    /** Tiles read from their text, and the size of their file: their ready-to-read copy is to be written. */
+    private var unpacked: [String: Int64] = [:]
+    private var aheadAt = Date.distantPast
 
     // Radar queue only.
     private var onRadars: ((RadarData) -> Void)?
@@ -110,7 +116,7 @@ final class DriveData {
             var wait = Self.radarsCheck
             let exists = FileManager.default.fileExists(atPath: radarFile.path)
             if !exists || age(radarFile) > Self.radarsMaxAge {
-                if download("radars.json", to: radarFile, valid: Self.isRadarList) {
+                if downloadRadars("radars.json", to: radarFile) {
                     publishRadars()
                 } else if !exists {
                     // With a cached list the drive goes on with it: nothing to warn about.
@@ -131,9 +137,10 @@ final class DriveData {
     /**
      * Makes sure the road tiles around the point are loaded; cheap to call on every fix. What the
      * phone already has comes first, whatever its age and the network: an outdated tile still knows
-     * the road, and its fresh copy takes its place once it is there ([renew]).
+     * the road, and its fresh copy takes its place once it is there ([renew]). Those the car is
+     * heading for ([headingDeg], nil unknown) are put on the phone in advance ([fetchAhead]).
      */
-    func ensureTiles(lat: Double, lon: Double) {
+    func ensureTiles(lat: Double, lon: Double, headingDeg: Double? = nil) {
         queue.async { [self] in
             let names = Self.tileNames(lat: lat, lon: lon, marginM: 5_000)
             lastWanted = names
@@ -145,6 +152,7 @@ final class DriveData {
             if missing.isEmpty {
                 let ready = settled(names)
                 if currentStatus.roadsReady != ready { change { $0.roadsReady = ready } }
+                if ready, let headingDeg { fetchAhead(lat: lat, lon: lon, headingDeg: headingDeg) }
                 return
             }
             let opened = missing.filter(openCached)
@@ -170,13 +178,45 @@ final class DriveData {
                 tilesPurged = true
                 purgeTiles()
             }
+            // Once the roads are in the drive: the next opening of these tiles takes no time.
+            for name in missing {
+                if let bytes = unpacked.removeValue(forKey: name) { pack(name, bytes) }
+            }
             opened.forEach(renew)
+        }
+    }
+
+    /**
+     * The tiles ahead (core RoadTiles.keysAhead) that are published and not on the phone, downloaded
+     * one at a time and left there: opened when the car comes near, with or without network by then
+     * (data queue).
+     */
+    private func fetchAhead(lat: Double, lon: Double, headingDeg: Double) {
+        guard let availableTiles, abs(Date().timeIntervalSince(aheadAt)) >= Self.aheadEvery else { return }
+        aheadAt = Date()
+        let names = Self.names(Bridge.shared.tilesAhead(lat: lat, lon: lon, headingDeg: headingDeg)).filter {
+            availableTiles[$0] != nil && !FileManager.default.fileExists(atPath: tileDir.appendingPathComponent($0).path)
+        }
+        guard !names.isEmpty else { return }
+        renewing.async { [weak self] in
+            for name in names {
+                guard let self else { return }
+                let file = tileDir.appendingPathComponent(name)
+                if FileManager.default.fileExists(atPath: file.path) { continue }
+                // No network: the next ones would fail too.
+                guard download(name, to: file, aside: "ahead") else { return }
+            }
         }
     }
 
     /** Names of the road tiles within [marginM] of the point. */
     private static func tileNames(lat: Double, lon: Double, marginM: Double) -> [String] {
-        let flat = Bridge.shared.tilesAround(lat: lat, lon: lon, marginM: marginM).map { Int32($0.intValue) }
+        names(Bridge.shared.tilesAround(lat: lat, lon: lon, marginM: marginM))
+    }
+
+    /** [keys]: i0, j0, i1, j1… */
+    private static func names(_ keys: [KotlinInt]) -> [String] {
+        let flat = keys.map { Int32($0.intValue) }
         return stride(from: 0, to: flat.count - 1, by: 2).map { Bridge.shared.tileFileName(i: flat[$0], j: flat[$0 + 1]) }
     }
 
@@ -184,15 +224,34 @@ final class DriveData {
     private func openCached(_ name: String) -> Bool {
         let file = tileDir.appendingPathComponent(name)
         guard FileManager.default.fileExists(atPath: file.path) else { return false }
+        let from = ProcessInfo.processInfo.systemUptime
+        let bytes = Self.size(of: file)
+        let packed = Bridge.shared.tilePacked(path: packOf(name).path, sourceBytes: bytes)
         // Read as it inflates, never whole in memory (as on Android).
-        guard let segments = Bridge.shared.tileFile(path: file.path) else {
+        guard let segments = packed ?? Bridge.shared.tileFile(path: file.path) else {
             try? FileManager.default.removeItem(at: file)
             return false
         }
+        let took = Int((ProcessInfo.processInfo.systemUptime - from) * 1000)
+        change { $0.readMs = took; $0.readPacked = packed != nil }
+        if packed == nil { unpacked[name] = bytes }
         tiles[name] = segments
         failedAt[name] = nil
         touchTile(name)
         return true
+    }
+
+    /** The tile's ready-to-read copy (core TilePack), beside it. */
+    private func packOf(_ tile: String) -> URL { tileDir.appendingPathComponent(Bridge.shared.packName(name: tile)) }
+
+    /** Writes the ready-to-read copy of a tile in memory, read from a file of [bytes] (data queue). Not worth a failure: it is read as text next time. */
+    private func pack(_ name: String, _ bytes: Int64) {
+        guard let segments = tiles[name], !segments.isEmpty else { return }
+        _ = Bridge.shared.packTile(segments: segments, path: packOf(name).path, sourceBytes: bytes)
+    }
+
+    private static func size(of file: URL) -> Int64 {
+        ((try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber) ?? nil)?.int64Value ?? -1
     }
 
     /**
@@ -237,14 +296,14 @@ final class DriveData {
                 guard self.tiles[name] != nil else { return }
                 self.tiles[name] = fresh
                 self.publish()
+                self.pack(name, Self.size(of: file))
             }
         }
     }
 
     /** The tile on the phone is no longer the published one (core TileCache.outdated). */
     private func outdated(_ name: String, _ file: URL, in sizes: [String: Int64?]?) -> Bool {
-        let bytes = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int64) ?? -1
-        return Bridge.shared.tileOutdated(bytes: bytes, published: (sizes?[name] ?? nil) ?? -1, ageMs: Int64(min(age(file), 1e9) * 1000))
+        Bridge.shared.tileOutdated(bytes: Self.size(of: file), published: (sizes?[name] ?? nil) ?? -1, ageMs: Int64(min(age(file), 1e9) * 1000))
     }
 
     /** A cached tile is in use: its last use written, at most once a day (data queue). */
@@ -273,6 +332,11 @@ final class DriveData {
             wanted: Array(Set(lastWanted).union(tiles.keys))
         ) else { return }
         for name in plan.stale { try? FileManager.default.removeItem(at: tileDir.appendingPathComponent(name)) }
+        // A ready-to-read copy goes with its tile.
+        let left = Set(cached).subtracting(plan.stale).map { Bridge.shared.packName(name: $0) }
+        for file in files where file.lastPathComponent.hasSuffix(Bridge.shared.packSuffix()) && !left.contains(file.lastPathComponent) {
+            try? FileManager.default.removeItem(at: file)
+        }
         let kept = plan.lastUsed.mapValues { $0.int64Value }
         if kept != use { UserDefaults.standard.set(kept, forKey: Self.tileUseKey) }
     }
@@ -352,7 +416,7 @@ final class DriveData {
         fetch.async { [weak self] in
             guard let self else { return }
             if !FileManager.default.fileExists(atPath: abroadFile.path) || age(abroadFile) > Self.abroadMaxAge {
-                _ = download("radars_abroad.json", to: abroadFile, valid: Self.isRadarList)
+                _ = downloadRadars("radars_abroad.json", to: abroadFile)
             }
             guard let text = try? String(contentsOf: abroadFile, encoding: .utf8), let pack = Bridge.shared.radarData(text: text) else {
                 fetch.asyncAfter(deadline: .now() + Self.retry) { [weak self] in self?.fetchAbroad() }
@@ -384,35 +448,57 @@ final class DriveData {
     }
 
     /**
-     * Blocking download (data or radar queue); true when [target] was replaced. A file [valid]
-     * refuses is dropped; the new file takes the place of the old one in one step (rename), so a
-     * reader never finds the place empty.
+     * A radar list, from its compressed copy (four times smaller), else from the plain file, which the
+     * data release always has. Kept plain on the phone.
      */
-    private func download(_ name: String, to target: URL, valid: ((URL) -> Bool)? = nil) -> Bool {
-        guard let url = URL(string: "\(Self.base)/\(name)") else { return false }
+    private func downloadRadars(_ name: String, to target: URL) -> Bool {
+        let answer = ask("\(name).gz", to: target, unzip: true, valid: Self.isRadarList)
+        return answer == .absent ? download(name, to: target, valid: Self.isRadarList) : answer == .done
+    }
+
+    private func download(_ name: String, to target: URL, aside: String = "part", valid: ((URL) -> Bool)? = nil) -> Bool {
+        ask(name, to: target, aside: aside, valid: valid) == .done
+    }
+
+    /** [absent]: GitHub answered, without the file. */
+    private enum Answer { case done, absent, failed }
+
+    /**
+     * Blocking download (data, radar or renewing queue); [done] when [target] was replaced. A file
+     * [valid] refuses is dropped; the new file takes the place of the old one in one step (rename), so a
+     * reader never finds the place empty. [aside]: the end of its name until then.
+     */
+    private func ask(_ name: String, to target: URL, unzip: Bool = false, aside: String = "part", valid: ((URL) -> Bool)? = nil) -> Answer {
+        guard let url = URL(string: "\(Self.base)/\(name)") else { return .failed }
         let done = DispatchSemaphore(value: 0)
-        var ok = false
+        var answer = Answer.failed
         let task = http.downloadTask(with: url) { tmp, response, error in
             defer { done.signal() }
-            guard error == nil, let tmp, (response as? HTTPURLResponse)?.statusCode == 200 else {
-                NSLog("Zenith data \(name): \(error?.localizedDescription ?? "HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")")
-                return
-            }
-            if let valid, !valid(tmp) {
-                NSLog("Zenith data \(name): unreadable file dropped")
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard error == nil, let tmp, status == 200 else {
+                if error == nil && status == 404 { answer = .absent }
+                NSLog("Zenith data \(name): \(error?.localizedDescription ?? "HTTP \(status)")")
                 return
             }
             // Same volume first (rename needs it), then over the old file.
-            let staged = target.appendingPathExtension("part")
+            let staged = target.appendingPathExtension(aside)
             let fm = FileManager.default
             try? fm.removeItem(at: staged)
-            guard (try? fm.moveItem(at: tmp, to: staged)) != nil else { return }
-            ok = rename(staged.path, target.path) == 0
-            if !ok { try? fm.removeItem(at: staged) }
+            let moved = unzip ? Bridge.shared.unzip(source: tmp.path, target: staged.path) : (try? fm.moveItem(at: tmp, to: staged)) != nil
+            guard moved else {
+                NSLog("Zenith data \(name): not written")
+                return
+            }
+            if let valid, !valid(staged) {
+                NSLog("Zenith data \(name): unreadable file dropped")
+            } else if rename(staged.path, target.path) == 0 {
+                answer = .done
+            }
+            if answer != .done { try? fm.removeItem(at: staged) }
         }
         task.resume()
         done.wait()
-        return ok
+        return answer
     }
 }
 

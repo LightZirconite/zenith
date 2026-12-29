@@ -1,6 +1,7 @@
 package zenith.app
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +23,9 @@ import zenith.core.RoadNetwork
 import zenith.core.RoadSegment
 import zenith.core.RoadTiles
 import zenith.core.TileCache
+import zenith.core.TilePack
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
@@ -41,6 +44,9 @@ data class DataStatus(
     val radarError: String? = null,
     /** Road tiles around the car unavailable; cleared once they load. */
     val tileError: String? = null,
+    /** How long the last road tile took to be read on the phone; [readPacked]: from its ready-to-read copy. */
+    val readMs: Long? = null,
+    val readPacked: Boolean = false,
 ) {
     val error: String? get() = tileError ?: radarError
 }
@@ -90,6 +96,12 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
     private var abroad: RadarData? = null
     @Volatile
     private var abroadAsked = false
+    /** Tiles read from their text, and the size of their file: their ready-to-read copy is to be written. */
+    private val unpacked = ConcurrentHashMap<RoadTiles.Key, Long>()
+    /** Held while tiles ahead are downloaded. */
+    private val ahead = Mutex()
+    @Volatile
+    private var aheadAskedMs = 0L
 
     private val _status = MutableStateFlow(DataStatus())
     val status: StateFlow<DataStatus> = _status
@@ -108,7 +120,7 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
                 delay(RADARS_CHECK_MS)
                 continue
             }
-            runCatching { download("radars.json", radarFile) { RadarPack.parseAll(it.readText()) } }
+            runCatching { downloadRadars("radars.json", radarFile) }
                 .onSuccess { publishRadars() }
                 // With a cached list the drive goes on with it: nothing to warn about.
                 .onFailure { if (radarFile.exists()) Log.w("Zenith", "data radars refresh", it) else fail("radars", it) }
@@ -119,9 +131,10 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
     /**
      * Makes sure the road tiles around [p] are loaded; cheap to call on every fix. What the phone
      * already has comes first, whatever its age and the network: an outdated tile still knows the
-     * road, and its fresh copy takes its place once it is there ([renew]).
+     * road, and its fresh copy takes its place once it is there ([renew]). Those the car is heading
+     * for ([headingDeg], null unknown) are put on the phone in advance ([fetchAhead]).
      */
-    fun ensureTiles(p: LatLon) {
+    fun ensureTiles(p: LatLon, headingDeg: Double? = null) {
         val wanted = RoadTiles.keysAround(p, 5_000.0)
         lastWanted = wanted
         here = p
@@ -131,6 +144,7 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
         if (missing.isEmpty()) {
             val ready = settled(wanted)
             if (_status.value.roadsReady != ready) _status.update { it.copy(roadsReady = ready) }
+            if (ready && headingDeg != null) fetchAhead(p, headingDeg)
             return
         }
         _status.update { it.copy(roadsReady = false) }
@@ -166,7 +180,33 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
                 }
                 opened
             }
+            // Once the roads are in the drive: the next opening of these tiles takes no time.
+            for (key in missing) unpacked.remove(key)?.let { pack(key, it) }
             opened.forEach { renew(it) }
+        }
+    }
+
+    /**
+     * The tiles ahead ([RoadTiles.keysAhead]) that are published and not on the phone, downloaded one
+     * at a time and left there: opened when the car comes near, with or without network by then.
+     */
+    private fun fetchAhead(p: LatLon, headingDeg: Double) {
+        val available = availableTiles ?: return
+        val now = System.currentTimeMillis()
+        if (now - aheadAskedMs in 0 until AHEAD_EVERY_MS || !ahead.tryLock()) return
+        aheadAskedMs = now
+        scope.launch(Dispatchers.IO) {
+            try {
+                for (key in RoadTiles.keysAhead(p, headingDeg)) {
+                    val file = File(tileDir, key.fileName)
+                    if (key.fileName !in available || file.exists() || key in pending) continue
+                    val fetched = runCatching { download(key.fileName, file, aside = AHEAD_PART) }.onFailure { Log.w("Zenith", "data tile ahead ${key.fileName}", it) }
+                    // No network: the next ones would fail too.
+                    if (fetched.isFailure) break
+                }
+            } finally {
+                ahead.unlock()
+            }
         }
     }
 
@@ -174,14 +214,36 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
     private fun openCached(key: RoadTiles.Key): Boolean {
         val file = File(tileDir, key.fileName)
         if (!file.exists()) return false
-        val segments = runCatching { read(file) }.onFailure {
+        val from = SystemClock.elapsedRealtime()
+        val packed = runCatching { packOf(file).takeIf { it.exists() }?.let { TilePack.decode(it.readBytes(), file.length()) } }.getOrNull()
+        val segments = packed ?: runCatching { read(file) }.onFailure {
             Log.w("Zenith", "data tile ${key.fileName}", it)
             file.delete()
         }.getOrNull() ?: return false
+        _status.update { it.copy(readMs = SystemClock.elapsedRealtime() - from, readPacked = packed != null) }
+        if (packed == null) unpacked[key] = file.length()
         tiles[key] = segments
         pending -= key
         touchTile(key.fileName)
         return true
+    }
+
+    /** The tile's ready-to-read copy ([TilePack]), beside it. */
+    private fun packOf(tile: File) = File(tileDir, TilePack.fileName(tile.name))
+
+    /** Writes the ready-to-read copy of a tile in memory, read from a file of [bytes]. Not worth a failure: it is read as text next time. */
+    private fun pack(key: RoadTiles.Key, bytes: Long) {
+        val segments = tiles[key]?.takeIf { it.isNotEmpty() } ?: return
+        val target = packOf(File(tileDir, key.fileName))
+        val tmp = File(tileDir, target.name + ".part")
+        runCatching {
+            val packed = TilePack.encode(segments, bytes) ?: return
+            tmp.writeBytes(packed)
+            check(tmp.renameTo(target)) { "renommage de ${target.name}" }
+        }.onFailure {
+            Log.w("Zenith", "data tile pack ${key.fileName}", it)
+            tmp.delete()
+        }
     }
 
     private fun read(file: File): List<RoadSegment> =
@@ -218,8 +280,10 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
                 if (segments != null && tiles.containsKey(key)) {
                     tiles[key] = segments
                     publish()
+                    unpacked[key] = file.length()
                 }
             }
+            unpacked.remove(key)?.let { pack(key, it) }
         }
     }
 
@@ -242,6 +306,10 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
         val wanted = (lastWanted + tiles.keys).mapTo(HashSet()) { it.fileName }
         val plan = TileCache.plan(files.map { it.name }, record, System.currentTimeMillis(), wanted)
         plan.stale.forEach { File(tileDir, it).delete() }
+        // A ready-to-read copy goes with its tile.
+        tileDir.listFiles { f -> f.name.endsWith(TilePack.SUFFIX) }?.forEach { pack ->
+            if (files.none { it.exists() && packOf(it).name == pack.name }) pack.delete()
+        }
         if (plan.lastUsed == record) return
         val edit = tileUse.edit().clear()
         plan.lastUsed.forEach { (name, ms) -> edit.putLong(name, ms) }
@@ -255,7 +323,7 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
     private fun loadManifest(again: Boolean = false) {
         if (again || !manifestFile.exists() || age(manifestFile) > DAY_MS) {
             // Without it every tile is simply tried: a failing tile says so itself.
-            runCatching { download("manifest.json", manifestFile, ::sizes) }.onFailure { Log.w("Zenith", "data manifest", it) }
+            runCatching { download("manifest.json", manifestFile, valid = ::sizes) }.onFailure { Log.w("Zenith", "data manifest", it) }
         }
         runCatching { sizes(manifestFile) }.onSuccess { availableTiles = it }
     }
@@ -296,7 +364,7 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
             // Tried until it is there (roaming data slow to come up after the border).
             while (true) {
                 if (!abroadFile.exists() || age(abroadFile) > ABROAD_MAX_AGE_MS) {
-                    runCatching { download("radars_abroad.json", abroadFile) { RadarPack.parseAll(it.readText()) } }
+                    runCatching { downloadRadars("radars_abroad.json", abroadFile) }
                         .onFailure { Log.w("Zenith", "data radars abroad", it) }
                 }
                 if (abroadFile.exists()) break
@@ -314,16 +382,39 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
 
     private fun age(f: File) = System.currentTimeMillis() - f.lastModified()
 
-    /** [valid] reads the downloaded file and throws on a bad one: the cached copy is then kept. */
-    private fun download(name: String, target: File, valid: (File) -> Any = {}) {
-        val tmp = File(target.parentFile, target.name + ".part")
+    /**
+     * A radar list, from its compressed copy (four times smaller), else from the plain file, which the
+     * data release always has. Kept plain on the phone.
+     */
+    private fun downloadRadars(name: String, target: File) {
+        val valid = { file: File -> RadarPack.parseAll(file.readText()) }
+        try {
+            download("$name.gz", target, unzip = true, valid = valid)
+        } catch (e: NotThere) {
+            download(name, target, valid = valid)
+        }
+    }
+
+    /** GitHub answered, without the file. */
+    private class NotThere(message: String) : IOException(message)
+
+    /**
+     * [valid] reads the downloaded file and throws on a bad one: the cached copy is then kept.
+     * [aside]: the end of the name it is written under until it is whole.
+     */
+    private fun download(name: String, target: File, unzip: Boolean = false, aside: String = ".part", valid: (File) -> Any = {}) {
+        val tmp = File(target.parentFile, target.name + aside)
         val conn = URL("$BASE/$name").openConnection() as HttpURLConnection
         conn.connectTimeout = 15_000
         conn.readTimeout = 60_000
         conn.instanceFollowRedirects = true
         try {
+            if (conn.responseCode == 404) throw NotThere("$name absent")
             check(conn.responseCode == 200) { "HTTP ${conn.responseCode} pour $name" }
-            conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            conn.inputStream.use { raw ->
+                val input = if (unzip) GZIPInputStream(raw) else raw
+                tmp.outputStream().use { input.copyTo(it) }
+            }
             valid(tmp)
             check(tmp.renameTo(target)) { "renommage de $name" }
         } finally {
@@ -340,6 +431,10 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
         const val MANIFEST_AGAIN_MS = 3_600_000L
         /** How often a fresh radars.json is looked at again during a drive. */
         const val RADARS_CHECK_MS = 10 * 60_000L
+        /** The tiles ahead are looked at again this often. */
+        const val AHEAD_EVERY_MS = 60_000L
+        /** Apart from the ".part" of the same tile, asked for around the car meanwhile. */
+        const val AHEAD_PART = ".ahead"
         /** Road tiles within this distance stay in memory (5 km are wanted around the car). */
         const val KEEP_M = 12_000.0
         /** radars.json is rebuilt six times a day (new official cameras, Lufop). */
