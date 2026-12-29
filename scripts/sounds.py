@@ -15,7 +15,7 @@ import numpy as np
 OUT = Path(__file__).resolve().parent.parent / "sounds"
 R = 48_000
 TAU = 2 * np.pi
-A4, D5, E5, FS5, A5, D6 = 440, 587.3, 659.3, 740, 880, 1174.7
+G4, C5, D5, E5, G5, C6 = 392, 523.3, 587.3, 659.3, 784, 1046.5
 
 # How loud each sound is heard, in dB (A-weighted, loudest 50 ms), and never a peak above PEAK.
 PEAK = 0.96
@@ -76,13 +76,13 @@ def blip(hz, decay=0.03, attack=0.004, fm=0.25, **more):
 
 def alerts():
     made = dict(
-        approach=mix(0.95, [(0, 0.8, note(D5, 0.2, 0.014, sub=0.15)), (0.13, 1, note(A5, 0.26, 0.012))]),
-        danger=mix(0.34, [(0, 1, note(A5, 0.075, 0.011, 0.35, sub=0.22, h2=0.3))]),
-        overspeed=mix(0.62, [(0, 0.9, note(FS5, 0.07, 0.010, 0.4, sub=0.2)), (0.17, 1, note(FS5, 0.11, 0.010, 0.4, sub=0.2))]),
-        brake=mix(0.72, [(0, 0.85, note(A5, 0.06, 0.007, 0.9)), (0.115, 0.92, note(A5, 0.06, 0.007, 0.9)),
-                         (0.23, 1, note(D6, 0.13, 0.007, 0.9))]),
-        chime=mix(0.95, [(0, 0.9, note(A4, 0.26, 0.016, 0.3, h2=0.4)), (0.02, 0.55, note(E5, 0.24, 0.018, 0.3))]),
-        passed=mix(0.95, [(0, 0.8, note(A5, 0.14, 0.012, 0.3)), (0.13, 1, note(D5, 0.26, 0.014, 0.3, sub=0.2))]),
+        approach=mix(0.95, [(0, 0.8, note(C5, 0.2, 0.014, sub=0.15)), (0.13, 1, note(G5, 0.26, 0.012))]),
+        danger=mix(0.34, [(0, 1, note(G5, 0.075, 0.011, 0.35, sub=0.22, h2=0.3))]),
+        overspeed=mix(0.62, [(0, 0.9, note(E5, 0.07, 0.010, 0.4, sub=0.2)), (0.17, 1, note(E5, 0.11, 0.010, 0.4, sub=0.2))]),
+        brake=mix(0.72, [(0, 0.85, note(G5, 0.06, 0.007, 0.9)), (0.115, 0.92, note(G5, 0.06, 0.007, 0.9)),
+                         (0.23, 1, note(C6, 0.13, 0.007, 0.9))]),
+        chime=mix(0.95, [(0, 0.9, note(G4, 0.26, 0.016, 0.3, h2=0.4)), (0.02, 0.55, note(D5, 0.24, 0.018, 0.3))]),
+        passed=mix(0.95, [(0, 0.8, note(G5, 0.14, 0.012, 0.3)), (0.13, 1, note(C5, 0.26, 0.014, 0.3, sub=0.2))]),
     )
     made = {name: room(x, 0.17) for name, x in made.items()}
     # The same beep heard from farther away: rounder, duller.
@@ -93,15 +93,15 @@ def alerts():
 
 def buttons():
     made = dict(
-        tap=mix(0.12, [(0, 1, blip(D5, 0.018, 0.003, glide=-0.12))]),
-        on=mix(0.26, [(0, 0.7, blip(D5, 0.022)), (0.06, 1, blip(A5, 0.045))]),
-        off=mix(0.26, [(0, 0.8, blip(A5, 0.022)), (0.06, 1, blip(D5, 0.045))]),
-        success=mix(1.0, [(0, 0.7, note(D5, 0.16, 0.010, 0.3)), (0.09, 0.8, note(FS5, 0.18, 0.010, 0.3)), (0.18, 1, note(D6, 0.32, 0.012, 0.3))]),
-        like=mix(0.5, [(0, 0.7, blip(FS5, 0.04)), (0.07, 1, blip(D6, 0.10, 0.006, 0.4))]),
-        unlike=mix(0.36, [(0, 0.8, blip(FS5, 0.04)), (0.07, 1, blip(A4, 0.06))]),
-        play=mix(0.32, [(0, 0.6, blip(A4, 0.03)), (0.05, 1, blip(E5, 0.07))]),
-        pause=mix(0.32, [(0, 0.8, blip(E5, 0.03)), (0.05, 1, blip(A4, 0.07))]),
-        recenter=mix(0.5, [(0, 0.7, blip(A5, 0.03)), (0.09, 1, blip(D6, 0.09, 0.006, 0.3))]),
+        tap=mix(0.12, [(0, 1, blip(C5, 0.018, 0.003, glide=-0.12))]),
+        on=mix(0.26, [(0, 0.7, blip(C5, 0.022)), (0.06, 1, blip(G5, 0.045))]),
+        off=mix(0.26, [(0, 0.8, blip(G5, 0.022)), (0.06, 1, blip(C5, 0.045))]),
+        success=mix(1.0, [(0, 0.7, note(C5, 0.16, 0.010, 0.3)), (0.09, 0.8, note(E5, 0.18, 0.010, 0.3)), (0.18, 1, note(C6, 0.32, 0.012, 0.3))]),
+        like=mix(0.5, [(0, 0.7, blip(E5, 0.04)), (0.07, 1, blip(C6, 0.10, 0.006, 0.4))]),
+        unlike=mix(0.36, [(0, 0.8, blip(E5, 0.04)), (0.07, 1, blip(G4, 0.06))]),
+        play=mix(0.32, [(0, 0.6, blip(G4, 0.03)), (0.05, 1, blip(D5, 0.07))]),
+        pause=mix(0.32, [(0, 0.8, blip(D5, 0.03)), (0.05, 1, blip(G4, 0.07))]),
+        recenter=mix(0.5, [(0, 0.7, blip(G5, 0.03)), (0.09, 1, blip(C6, 0.09, 0.006, 0.3))]),
     )
     return {name: room(x, 0.10, 0.3, 0.06) for name, x in made.items()}
 
