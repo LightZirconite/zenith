@@ -459,7 +459,7 @@ private struct LogoArc: Shape {
 /** "Arrêter la conduite", like the Android notification's action: stops the drive in the app's process. */
 private struct StopButton: View {
     var body: some View {
-        Button(intent: StopDriveIntent()) { ActionLabel(text: "Arrêter la conduite", light: 0.1) }
+        Button(intent: EndDriveIntent()) { ActionLabel(text: "Arrêter la conduite", light: 0.1) }
             .buttonStyle(.plain)
     }
 }
