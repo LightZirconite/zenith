@@ -33,7 +33,8 @@ L'auteur dicte ses demandes à la voix : phrases longues, mots approximatifs, pl
 5. **Vérifie, une fois, à la fin.** `./gradlew :core:test`, la compilation du cœur pour iOS, la relecture de tout ton diff ; puis **une seule** compilation de la branche (`build-apk.yml` lancé à la main, `ios.yml` part seul au push). Pas de push ni de compilation après chaque morceau. Corrige jusqu'au vert.
 6. **Mets la doc à jour** dans le même push (voir « Tenir la doc à jour »).
 7. **Commits et push de la branche seulement.** Jamais `main` (règle 2).
-8. **Compte rendu.** Reprends la liste du point 1 : pour chaque point, fait (Android, iOS), pas fait et pourquoi, ou non vérifié sur un téléphone. Explique en mots simples ce qui a changé. Puis demande s'il faut publier.
+8. **Compte rendu.** Reprends la liste du point 1 : pour chaque point, fait (Android, iOS), pas fait et pourquoi, ou non vérifié sur un téléphone. Explique en mots simples ce qui a changé.
+9. **Dis toujours si c'est publié.** L'auteur croyait à chaque fois que c'était sorti. Tant que ça ne l'est pas, **tout** message qui parle du travail (point d'étape, compilation, compte rendu) finit par une ligne à part, en gras : « **PAS ENCORE PUBLIÉ : tes téléphones ont toujours l'ancienne version. Écris « publie » pour l'envoyer.** » S'il l'a déjà demandé, dis à la place que la publication part seule dès que tout est vert. N'écris jamais « fini » ou « prêt » sans cette ligne. Une fois sortie : « **PUBLIÉ : version X** », Android et iPhone, seulement après l'avoir vérifié dans les releases.
 
 **Questions.** Seulement ce que l'auteur seul peut trancher (un goût, un compromis, une publication), sous forme de choix dont chaque option dit son effet concret. Jamais pour ce qui se trouve dans le code ou la doc. Pendant qu'il répond, continue ce qui n'en dépend pas. À la fin d'un travail, propose de la même façon ce qu'on peut améliorer ou ajouter.
 
