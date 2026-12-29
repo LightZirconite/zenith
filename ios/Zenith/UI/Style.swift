@@ -488,9 +488,9 @@ struct ZenithLogo: View {
     var body: some View {
         let ink = scheme == .dark ? Color.white : ZenithLogo.nearBlack
         Canvas { context, size in
-            // The arc's centre sits 3 under the middle: the drawing is top-heavy, so it looks centred.
+            // The arc's centre is the middle's, as in the icon.
             let unit = size.width / 108
-            let centre = CGPoint(x: 54 * unit, y: 57 * unit)
+            let centre = CGPoint(x: 54 * unit, y: 54 * unit)
             let line = StrokeStyle(lineWidth: 7.5 * unit, lineCap: .round)
             // 270° clockwise from the bottom left (135°): the ink to 66 %, the red zone from 82 %.
             var dial = Path()
