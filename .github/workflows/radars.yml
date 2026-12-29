@@ -122,7 +122,10 @@ jobs:
         if: hashFiles('out/radars.json') != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/release_upload.sh data out/radars.json out/official.json out/radars_abroad.json
+        run: |
+          # The apps take the .gz (four times smaller); the plain files stay for the versions before it.
+          gzip -9 -n -k -f out/radars.json out/radars_abroad.json
+          scripts/release_upload.sh data out/radars.json out/official.json out/radars_abroad.json out/radars.json.gz out/radars_abroad.json.gz
 
   # Outside the data-release group: its long pause must not hold back data.yml.
   # Worst case: 290 min of pause, then every gh call timed out and retried: ≤ 25 min until the next

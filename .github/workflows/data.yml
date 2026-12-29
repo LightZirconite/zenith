@@ -226,7 +226,9 @@ jobs:
         run: |
           python pipeline/check_data.py radars out/previous_radars.json out/radars.json --france out/manifest.json \
             --abroad out/radars_abroad.json --previous-abroad out/previous_abroad.json
-          scripts/release_upload.sh data out/radars.json out/official.json out/radars_abroad.json
+          # The apps take the .gz (four times smaller); the plain files stay for the versions before it.
+          gzip -9 -n -k -f out/radars.json out/radars_abroad.json
+          scripts/release_upload.sh data out/radars.json out/official.json out/radars_abroad.json out/radars.json.gz out/radars_abroad.json.gz
 
   # Revives the radars chain (radars.yml starts itself again every few hours) if it ever stopped,
   # whatever came of the jobs above.
