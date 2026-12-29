@@ -58,8 +58,10 @@ jobs:
       - name: France extract
         run: |
           mkdir -p out
-          # Geofabrik is sometimes unreachable for a few minutes (30/11/2026: refused at once, plain --retry gave up).
-          curl -sSL --fail --retry 8 --retry-delay 90 --retry-all-errors --connect-timeout 30 -o france.osm.pbf https://download.geofabrik.de/europe/france-latest.osm.pbf
+          # Geofabrik is sometimes unreachable for a few minutes (30/11/2026: refused at once, plain --retry
+          # gave up), or stops sending without closing (14/12/2026: three hours lost, until the job's
+          # limit): under 100 kB/s for two minutes, the download is cut and tried again.
+          curl -sSL --fail --retry 8 --retry-delay 90 --retry-all-errors --connect-timeout 30 --speed-limit 100000 --speed-time 120 -o france.osm.pbf https://download.geofabrik.de/europe/france-latest.osm.pbf
           osmium tags-filter france.osm.pbf w/highway n/highway=speed_camera r/type=enforcement \
             wr/landuse=residential,retail,commercial -o drive.osm.pbf
           # Towns and communes, to read the official "from A to B" of each radar (build_radars.py
@@ -171,7 +173,7 @@ jobs:
         if: steps.due.outputs.run == 'true'
         run: |
           for country in $COUNTRIES; do
-            curl -sSL --fail --retry 8 --retry-delay 90 --retry-all-errors --connect-timeout 30 -o country.osm.pbf "https://download.geofabrik.de/europe/$country-latest.osm.pbf"
+            curl -sSL --fail --retry 8 --retry-delay 90 --retry-all-errors --connect-timeout 30 --speed-limit 100000 --speed-time 120 -o country.osm.pbf "https://download.geofabrik.de/europe/$country-latest.osm.pbf"
             # Cameras and enforcement relations, with the nodes and ways they refer to.
             osmium tags-filter country.osm.pbf n/highway=speed_camera r/type=enforcement -o "cameras-$country.osm.pbf"
             rm country.osm.pbf
