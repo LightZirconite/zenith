@@ -31,7 +31,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -64,6 +63,7 @@ import kotlin.math.sin
 import kotlin.math.tanh
 import kotlin.random.Random
 import kotlin.math.cos
+import zenith.core.Fluidity
 import zenith.core.LatLon
 import zenith.core.Loudness
 import zenith.core.Moves
@@ -152,8 +152,9 @@ fun Starfield(
     /** Light appearance: home's sky is a pale day sky; the flight itself is always in dark space. */
     light: Boolean = false,
 ) {
-    val sky = remember { Stars(380, tube = false) }
-    val tube = remember { Stars(900, tube = true) }
+    val sky = remember { Stars((380 * Fluid.level.particles).toInt(), tube = false) }
+    // Only a flight needs it.
+    val tube by remember { lazy(LazyThreadSafetyMode.NONE) { Stars(900, tube = true) } }
     val globe = remember {
         Globe().apply {
             home?.let { aimAt(it.lat, it.lon) }
@@ -183,54 +184,59 @@ fun Starfield(
     val inPhase by rememberUpdatedState(phase)
     var frame by remember { mutableLongStateOf(0L) }
     var speed by remember { mutableFloatStateOf(0.035f) }
-    LaunchedEffect(Unit) {
+    val still = !Fluid.level.idleMoves
+    LaunchedEffect(still) {
+        // A still sky, drawn once (such a device never flies either).
+        if (still) return@LaunchedEffect
         var last = 0L
         var searchingSince = 0L
         var arriveFrom = 0L
         var backFrom = 0L
         var sent = 0
-        while (true) {
-            withFrameNanos { now ->
-                if (inPhase == FlightPhase.SEARCH && searchingSince == 0L) searchingSince = now
-                if (inPhase == FlightPhase.IDLE) searchingSince = 0L
-                // The arrival's clock: from its sound once heard (on the phone's own clock), never going back.
-                val real = now + SteadyClock.behindNs
-                if (inPhase == FlightPhase.ARRIVE) {
-                    if (arriveFrom == 0L) arriveFrom = real
-                    val anchor = heard(FlightSound.ARRIVE)?.takeIf { abs(it - arriveFrom) < 700_000_000L } ?: arriveFrom
-                    arriveMs = max(arriveMs, ((real - anchor) / 1e6f).coerceAtLeast(0f))
-                    if (sent == 0 && arriveMs >= HOLD_MS) sent = 1.also { dive() }
-                    if (sent == 1 && arriveMs >= JUMP_IMPACT_MS) sent = 2.also { landed() }
-                    if (sent == 2 && arriveMs >= HOLD_MS + DIVE_MS) sent = 3.also { gone() }
-                } else {
-                    arriveFrom = 0L
-                    arriveMs = -1f
-                    sent = 0
-                }
-                if (backMs >= 0f) {
-                    if (backFrom == 0L) backFrom = real
-                    val anchor = heard(FlightSound.HOMECOMING)?.takeIf { abs(it - backFrom) < 700_000_000L } ?: backFrom
-                    backMs = max(backMs, ((real - anchor) / 1e6f).coerceAtLeast(0f))
-                    if (backMs >= HOMECOMING_MS) backMs = -1f
-                } else {
-                    backFrom = 0L
-                }
-                val searched = if (searchingSince == 0L) 0f else (now - searchingSince) / 1e9f
-                // Progressive: from a cruise to a race over the first seconds, a little more per satellite.
-                val cruise = 0.035f + tunnel * (0.45f + 0.9f * (searched / 5f).coerceAtMost(1f) + 0.06f * locked.coerceAtMost(8))
-                val a = Jump(arriveMs)
-                // The rush, from the very start of the dive.
-                speed = cruise + 18f * a.dive.pow(2) + Back(backMs).speed
-                if (last != 0L) {
-                    val dt = ((now - last) / 1e9f).coerceAtMost(0.05f)
-                    sky.step(dt, speed * 0.35f + 0.02f)
+        // Home's sky drifts slowly: it does not need every picture; the flight does.
+        val calm = { inPhase == FlightPhase.IDLE && tunnel == 0f && backMs < 0f }
+        everyFrame({ if (calm()) Fluid.level.skyFrameMs else 0L }) { now ->
+            if (inPhase == FlightPhase.SEARCH && searchingSince == 0L) searchingSince = now
+            if (inPhase == FlightPhase.IDLE) searchingSince = 0L
+            // The arrival's clock: from its sound once heard (on the phone's own clock), never going back.
+            val real = now + SteadyClock.behindNs
+            if (inPhase == FlightPhase.ARRIVE) {
+                if (arriveFrom == 0L) arriveFrom = real
+                val anchor = heard(FlightSound.ARRIVE)?.takeIf { abs(it - arriveFrom) < 700_000_000L } ?: arriveFrom
+                arriveMs = max(arriveMs, ((real - anchor) / 1e6f).coerceAtLeast(0f))
+                if (sent == 0 && arriveMs >= HOLD_MS) sent = 1.also { dive() }
+                if (sent == 1 && arriveMs >= JUMP_IMPACT_MS) sent = 2.also { landed() }
+                if (sent == 2 && arriveMs >= HOLD_MS + DIVE_MS) sent = 3.also { gone() }
+            } else {
+                arriveFrom = 0L
+                arriveMs = -1f
+                sent = 0
+            }
+            if (backMs >= 0f) {
+                if (backFrom == 0L) backFrom = real
+                val anchor = heard(FlightSound.HOMECOMING)?.takeIf { abs(it - backFrom) < 700_000_000L } ?: backFrom
+                backMs = max(backMs, ((real - anchor) / 1e6f).coerceAtLeast(0f))
+                if (backMs >= HOMECOMING_MS) backMs = -1f
+            } else {
+                backFrom = 0L
+            }
+            val searched = if (searchingSince == 0L) 0f else (now - searchingSince) / 1e9f
+            // Progressive: from a cruise to a race over the first seconds, a little more per satellite.
+            val cruise = 0.035f + tunnel * (0.45f + 0.9f * (searched / 5f).coerceAtMost(1f) + 0.06f * locked.coerceAtMost(8))
+            val a = Jump(arriveMs)
+            // The rush, from the very start of the dive.
+            speed = cruise + 18f * a.dive.pow(2) + Back(backMs).speed
+            if (last != 0L) {
+                val dt = ((now - last) / 1e9f).coerceAtMost(0.05f)
+                sky.step(dt, speed * 0.35f + 0.02f)
+                if (!calm()) {
                     tube.step(dt, speed)
                     val arriving = inPhase == FlightPhase.ARRIVE
                     globe.step(dt, lock, aim = arriving || backMs >= 0f || lock >= 0.98f, firm = arriving)
                 }
-                last = now
-                frame = now
             }
+            last = now
+            frame = now
         }
     }
 
@@ -361,9 +367,10 @@ private fun DrawScope.tubeRings(cx: Float, cy: Float, scale: Float, t: Float, sp
 
 /** The arrival's shock ring: a bright circle racing out from the tunnel's heart as the scene opens. */
 @Composable
-fun ShockRing(progress: Float, modifier: Modifier = Modifier) {
-    if (progress <= 0f || progress >= 1f) return
+fun ShockRing(at: () -> Float, modifier: Modifier = Modifier) {
     Canvas(modifier) {
+        val progress = at()
+        if (progress <= 0f || progress >= 1f) return@Canvas
         val reach = kotlin.math.hypot(size.width, size.height)
         val k = FastOutSlowInEasing.transform(progress)
         drawCircle(
@@ -553,6 +560,7 @@ class WarpSound(context: Context) {
 
     /** Builds the sounds off the main thread; anything asked before is silently skipped. */
     suspend fun prepare() = withContext(Dispatchers.Default) {
+        if (arrivePcm != null) return@withContext
         runCatching {
             engage = track(engageWave())
             hum = track(humWave()).apply { setLoopPoints(0, HUM_SAMPLES, -1) }
@@ -826,15 +834,16 @@ class WarpSound(context: Context) {
 }
 
 /**
- * Sounds of the flight for this screen, built once, released with it. The music is given back as
+ * Sounds of the flight for this screen, built once if it is [wanted] (ten seconds of sound to compute),
+ * released with it. The music is given back as
  * soon as the screen goes off or away: the flight is not watched, nothing to step aside for.
  */
 @Composable
-fun rememberWarpSound(): WarpSound {
+fun rememberWarpSound(wanted: Boolean): WarpSound {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val sound = remember { WarpSound(context) }
-    LaunchedEffect(sound) { sound.prepare() }
+    LaunchedEffect(sound, wanted) { if (wanted) sound.prepare() }
     DisposableEffect(sound, lifecycle) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) sound.musicNow() }
         lifecycle.addObserver(observer)
@@ -874,10 +883,11 @@ fun DangerGlow(on: Boolean, modifier: Modifier = Modifier, from: Dp? = null) {
 
 /** A radar just passed: a band of light sweeps down the screen as under a gantry, green, or red if it would flash. */
 @Composable
-fun RadarPassWave(progress: Float, flash: Boolean, modifier: Modifier = Modifier) {
-    if (progress <= 0f || progress >= 1f) return
+fun RadarPassWave(at: () -> Float, flash: Boolean, modifier: Modifier = Modifier) {
     val color = if (flash) Color(0xFFFF3B30) else Green
     Canvas(modifier) {
+        val progress = at()
+        if (progress <= 0f || progress >= 1f) return@Canvas
         val y = size.height * (-0.2f + 1.4f * progress)
         val band = size.height * 0.22f
         val fade = 1f - progress * progress
@@ -907,17 +917,18 @@ fun RadarPassWave(progress: Float, flash: Boolean, modifier: Modifier = Modifier
  */
 @Composable
 fun SpaceBackdrop(modifier: Modifier = Modifier) {
-    val sky = remember { Stars(260, tube = false) }
+    val sky = remember { Stars((260 * Fluid.level.particles).toInt(), tube = false) }
     var frame by remember { mutableLongStateOf(0L) }
+    // On a device to spare the page scrolls over a still sky.
+    val still = Fluid.level != Fluidity.FULL
     val day = if (zen.dark) 0f else 1f
-    LaunchedEffect(Unit) {
+    LaunchedEffect(still) {
+        if (still) return@LaunchedEffect
         var last = 0L
-        while (true) {
-            withFrameNanos { now ->
-                if (last != 0L) sky.step(((now - last) / 1e9f).coerceAtMost(0.05f), 0.025f)
-                last = now
-                frame = now
-            }
+        everyFrame({ Fluid.level.skyFrameMs }) { now ->
+            if (last != 0L) sky.step(((now - last) / 1e9f).coerceAtMost(0.05f), 0.025f)
+            last = now
+            frame = now
         }
     }
     Canvas(modifier) {

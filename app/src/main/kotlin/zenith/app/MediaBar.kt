@@ -100,38 +100,44 @@ fun MusicBackdrop(
     media: MediaInfo,
     canvas: Boolean,
     calm: Boolean,
-    focus: Float = 0f,
+    /** Read while drawing only, like [whole]: the screen around is not computed again at each picture. */
+    focus: () -> Float = { 0f },
     modifier: Modifier = Modifier,
     fromRight: Boolean = false,
     /** Landscape, the music's page (0 to 1): no fade at all, the video has the whole panel. */
-    whole: Float = 0f,
+    whole: () -> Float = { 0f },
 ) {
     val video = rememberCanvas(media, canvas)
     var videoShown by remember(video) { mutableStateOf(false) }
     var videoFailed by remember(video) { mutableStateOf(false) }
     val videoAlpha by animateFloatAsState(if (!videoShown) 0f else if (calm) 0.45f else 1f, tween(900), label = "canvas")
     val artAlpha by animateFloatAsState(if (calm) 0.3f else 0.62f, Moves.DRIFT.spec(), label = "backdrop")
-    val backdrop = remember(media.art) { media.art?.let(::tiny) }
+    val backdrop = remember(media.art) { media.art?.let(::tiny)?.asImageBitmap() }
     // The top fades to transparent (a mask, not a black band): faint high up, whole where the map has gone.
     // In landscape it comes in from the right instead, under the speed, beside the map.
     val veil = zen.bg
-    val mask = if (fromRight) Modifier.horizontalFade(blendStops(blendStops(LandBackdropMask, LandBackdropMaskFocus, focus), LandBackdropWhole, whole))
-    else Modifier.verticalFade(blendStops(BackdropMask, BackdropMaskFocus, focus))
+    val mask = when {
+        // No map to melt into: the page alone, faded in as a whole.
+        !Fluid.level.backdrop -> Modifier.graphicsLayer { alpha = whole() }
+        fromRight -> Modifier.horizontalFade { blendStops(blendStops(LandBackdropMask, LandBackdropMaskFocus, focus()), LandBackdropWhole, whole()) }
+        else -> Modifier.verticalFade { blendStops(BackdropMask, BackdropMaskFocus, focus()) }
+    }
     Box(modifier.then(mask)) {
         // Blurred cover: a tiny copy upscaled is already soft, the blur (Android 12+) smooths it out.
         backdrop?.let {
             Image(
-                it.asImageBitmap(),
+                it,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(24.dp).alpha((artAlpha + 0.3f * focus).coerceAtMost(1f)),
+                modifier = Modifier.fillMaxSize().then(if (Fluid.level.blur) Modifier.blur(24.dp) else Modifier)
+                    .graphicsLayer { alpha = (artAlpha + 0.3f * focus()).coerceAtMost(1f) },
             )
         }
         if (video != null && !videoFailed) {
             CanvasVideo(
                 video,
                 playing = media.playing,
-                modifier = Modifier.fillMaxSize().alpha((videoAlpha + 0.15f * focus).coerceAtMost(1f)),
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = (videoAlpha + 0.15f * focus()).coerceAtMost(1f) },
                 onShown = { videoShown = true },
                 onFailed = {
                     videoFailed = true
@@ -142,13 +148,16 @@ fun MusicBackdrop(
         // Darkening for the speed and the buttons to stay readable, stronger at the bottom; lighter in
         // music mode. Kept light (13/11/2026, the author: "le Canvas n'est pas assez visible").
         Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    0f to veil.copy(alpha = 0.12f - 0.08f * focus),
-                    0.5f to veil.copy(alpha = 0.24f - 0.12f * focus),
-                    1f to veil.copy(alpha = 0.58f - 0.08f * focus),
-                ),
-            ),
+            Modifier.fillMaxSize().drawBehind {
+                val k = focus()
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to veil.copy(alpha = 0.12f - 0.08f * k),
+                        0.5f to veil.copy(alpha = 0.24f - 0.12f * k),
+                        1f to veil.copy(alpha = 0.58f - 0.08f * k),
+                    ),
+                )
+            },
         )
     }
 }

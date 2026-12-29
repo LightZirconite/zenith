@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import ZenithCore
 
 /**
  * User choices, kept in UserDefaults with the same keys as the Android app. Shared by the screens
@@ -66,6 +67,13 @@ final class SettingsStore {
      * stop; off: straight to the speed and the map, and straight back home.
      */
     var flight: Bool { didSet { defaults.set(flight, forKey: "flight_fx") } }
+    /** How much is drawn (Fluid), the place in the core's Fluidity.Choice: 0, automatic, by default. Kept by name, as on Android. */
+    var fluidity: Int {
+        didSet {
+            defaults.set(Bridge.shared.fluidityKey(choice: Int32(fluidity)), forKey: "fluidity")
+            if fluidity != oldValue { Fluid.shared.chosen() }
+        }
+    }
     /** iOS: speed, limit and next radar on the lock screen and in the Dynamic Island; where that cannot be, the radar's notification. */
     var liveActivity: Bool { didSet { defaults.set(liveActivity, forKey: "live_activity") } }
     /** iOS: the small window opens by itself when Zenith goes to the background during a drive. */
@@ -130,6 +138,7 @@ final class SettingsStore {
         canvasFirst = bool("canvas_first", true)
         uiSounds = bool("ui_sounds", true)
         flight = bool("flight_fx", false)
+        fluidity = Int(Bridge.shared.fluidityChoice(key: d.string(forKey: "fluidity")))
         d.removeObject(forKey: "flight")
         d.removeObject(forKey: "voice_pause")
         d.removeObject(forKey: "voice_name")

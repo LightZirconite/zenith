@@ -300,6 +300,7 @@ class DriveService : Service(), LocationListener {
         started = true
         CarLink.cancelTapToStart(this)
         UserSettings.init(this)
+        Fluid.init(this)
         // A simulated drive is never picked up again by Android: nothing to remember.
         UserSettings.rememberOrigin(this, origin.takeIf { !demo }, hidden)
         ducker = AudioDucker(this)
@@ -500,7 +501,7 @@ class DriveService : Service(), LocationListener {
                 // Off, the detector starts over: turned back on under a dry sky, no "Pluie" from the old rain.
                 if (!s.autoRain) rain = RainDetector()
                 // The same report draws the sky on screen ([SkyWatch]), even with the rain limits off.
-                if (p == null || (!s.autoRain && !s.weatherFx)) {
+                if (p == null || (!s.autoRain && !s.skyDrawn)) {
                     delay(20_000)
                     continue
                 }

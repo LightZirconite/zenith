@@ -894,8 +894,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
                 // Turned on again later: the rain is judged afresh, not from reports of long ago.
                 if !autoRain { rain = Bridge.shared.rainDetector() }
                 // The same report draws the sky on screen (SkyWatch), even with the rain limits off.
-                let weatherFx = await MainActor.run { self.settings.weatherFx }
-                guard autoRain || weatherFx, let position else {
+                let skyDrawn = await MainActor.run { self.settings.skyDrawn }
+                guard autoRain || skyDrawn, let position else {
                     try? await Task.sleep(nanoseconds: 20_000_000_000)
                     continue
                 }

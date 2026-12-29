@@ -89,6 +89,26 @@ private final class DriveMapView: MLNMapView {
     }
 }
 
+/** The car as drawn on the map. */
+private struct Me: Equatable {
+    let at: GeoPoint
+    let heading: Double
+    let dot: Double
+    let dotAlpha: Double
+    let beam: Double
+    let beamAlpha: Double
+}
+
+/** The camera as given to the map. */
+private struct Framing: Equatable {
+    let at: GeoPoint
+    let zoom: Double
+    let tilt: Double
+    let heading: Double
+    let padding: UIEdgeInsets
+    let size: CGSize
+}
+
 /** Owns the map view and its style objects; every call is a no-op for the style until it is loaded. */
 private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecognizerDelegate, CLLocationManagerDelegate {
     private static let styleDark = "https://tiles.openfreemap.org/styles/dark"
@@ -107,6 +127,8 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
     private static let srcRadars = "radars"
     private static let srcZones = "zones"
     private static let srcPatrols = "patrols"
+    /** The view tilts from 26 to 48 degrees: above this (25), an iPhone to spare gets simpler tiles far away. */
+    private static let farTilesFrom = 25 * Double.pi / 180
     /** The camera comes back this long after a look around. */
     private static let lookAround: TimeInterval = 5
     /** If the end of a gesture is never reported. */
@@ -117,6 +139,9 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
 
     private var map: DriveMapView?
     private var style: MLNStyle?
+    /** The car and the camera as last given to the map: given again only when they change. */
+    private var shownMe: Me?
+    private var shownCamera: Framing?
     /** Told once, when the first style is in ([DriveMap.onReady]). */
     var onReady: (() -> Void)?
     private var told = false
@@ -182,6 +207,8 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         map.isRotateEnabled = false
         map.isPitchEnabled = false
         map.delegate = self
+        // Far away, larger and simpler tiles: fewer of them to load and to draw.
+        if Fluid.shared.level.number > 0 { map.tileLodPitchThreshold = Self.farTilesFrom }
         // A tap brings the camera back at once (a double tap still zooms).
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         tap.delegate = self
@@ -205,6 +232,7 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         stopCompass()
         link?.invalidate()
         link = nil
+        Fluid.shared.pause()
         map?.delegate = nil
         map?.onResize = nil
         onReady = nil
@@ -225,6 +253,7 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         guard dark != self.dark, let map else { return }
         self.dark = dark
         style = nil
+        shownMe = nil
         pins.removeAll()
         map.backgroundColor = dark ? .black : mapColor(0xF2F2F7)
         if let url = URL(string: dark ? Self.styleDark : Self.styleLight) { map.styleURL = url }
@@ -290,11 +319,13 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
 
     @objc private func wentAway() {
         inBackground = true
+        Fluid.shared.pause()
         updateCompass()
     }
 
     @objc private func cameBack() {
         inBackground = false
+        Fluid.shared.pause()
         updateCompass()
     }
 
@@ -350,16 +381,20 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         tick(force: true)
     }
 
-    /** About 30 frames a second while the map is shown: the car moves on between two fixes. */
+    /** About 30 frames a second (20 on an old iPhone) while the map is shown: the car moves on between two fixes. */
     private func startTicking() {
         guard link == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(frameTick))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+        let fps = Float(Fluid.shared.level.mapFps.rounded(.down) >= 30 ? 30 : 20)
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: fps, preferred: fps)
         link.add(to: .main, forMode: .common)
         self.link = link
     }
 
-    @objc private func frameTick() { tick(force: false) }
+    @objc private func frameTick() {
+        if let link, !inBackground { Fluid.shared.picture(at: link.timestamp, period: max(link.targetTimestamp - link.timestamp, 1.0 / 30)) }
+        tick(force: false)
+    }
 
     /**
      * One frame: the arrow and the camera where the car is now (core Glide: carried on at its speed
@@ -379,7 +414,8 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
                 var d = h - b
                 if d > 180 { d -= 360 }
                 if d < -180 { d += 360 }
-                bearing = (b + d * (1 - exp(-dt / turn))).truncatingRemainder(dividingBy: 360)
+                // There once near: what is still stops being drawn again.
+                bearing = abs(d) < 0.05 ? h : (b + d * (1 - exp(-dt / turn))).truncatingRemainder(dividingBy: 360)
                 if bearing! < 0 { bearing! += 360 }
             } else {
                 bearing = h
@@ -387,33 +423,41 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         }
         let heading = bearing ?? 0
         // Pace, 0 in town to 1 on the motorway, eased over two seconds.
-        pace += (min(max((kmh - 40) / 80, 0), 1) - pace) * (1 - exp(-dt / 2))
+        pace = Self.ease(pace, min(max((kmh - 40) / 80, 0), 1), 1 - exp(-dt / 2), near: 0.002)
         // Arrow and dot melt into each other (a quarter of a second); the beam shows only with a
         // fresh compass reading.
-        let ease = 1 - exp(-dt / 0.25)
-        dotness += ((arrow ? 0 : 1) - dotness) * ease
+        let melt = 1 - exp(-dt / 0.25)
+        dotness = Self.ease(dotness, arrow ? 0 : 1, melt, near: 0.01)
         if let target = beamTarget { beamNow = Cockpit.compassEase(from: beamNow, target: target, dtMs: Int64(dt * 1000)) }
         let fresh = beamTarget != nil && t - beamAt < Self.beamStale
-        beamShown += ((fresh ? dotness : 0) - beamShown) * ease
+        beamShown = Self.ease(beamShown, fresh ? dotness : 0, melt, near: 0.01)
         if let compass, map?.window != nil {
             let o = headingOrientation()
             if compass.headingOrientation != o { compass.headingOrientation = o }
         }
-        (style?.source(withIdentifier: Self.srcMe) as? MLNShapeSource)?.shape = Self.point(pose.position, [
-            "h": heading,
-            "a": 1 - dotness,
-            "d": dotness * (provisional ? 0.55 : 1),
-            "b": beamNow ?? 0,
-            "bo": beamShown * (provisional ? 0.6 : 1),
-        ])
+        // Any change makes the map draw itself whole again: nothing is given to it while nothing moves
+        // (stopped at a light, parked), nor for less than the eye sees (half a degree of the compass).
+        let me = Me(
+            at: pose.position,
+            heading: heading,
+            dot: dotness,
+            dotAlpha: dotness * (provisional ? 0.55 : 1),
+            beam: ((beamNow ?? 0) * 2).rounded() / 2,
+            beamAlpha: beamShown * (provisional ? 0.6 : 1)
+        )
+        if me != shownMe, let source = style?.source(withIdentifier: Self.srcMe) as? MLNShapeSource {
+            shownMe = me
+            source.shape = Self.point(me.at, ["h": me.heading, "a": 1 - me.dot, "d": me.dotAlpha, "b": me.beam, "bo": me.beamAlpha])
+        }
         guard let map, map.bounds.width > 0, map.bounds.height > 0 else { return }
         if t < freeUntil {
             wasFree = true
+            shownCamera = nil
             return
         }
         guard let target = zoomTarget else { return }
         // Zoom eased over about a second, as the old per-fix animation did.
-        let z = zoom.map { $0 + (target - $0) * (1 - exp(-dt / 0.9)) } ?? target
+        let z = zoom.map { Self.ease($0, target, 1 - exp(-dt / 0.9), near: 0.002) } ?? target
         zoom = z
         // Faster, the view rises (38° in town, 48° on the motorway) and the car sits a little lower,
         // to see further down the road; zoomed out for a far radar, it looks more from above.
@@ -437,11 +481,20 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
         if wasFree {
             wasFree = false
             flyingUntil = t + Self.returnS
+            shownCamera = nil
             map.setCamera(camera, withDuration: Self.returnS, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut), edgePadding: padding, completionHandler: nil)
             return
         }
         guard t >= flyingUntil else { return }
+        let view = Framing(at: pose.position, zoom: z, tilt: tilt, heading: heading, padding: padding, size: map.bounds.size)
+        guard view != shownCamera else { return }
+        shownCamera = view
         map.setCamera(camera, withDuration: 0, animationTimingFunction: nil, edgePadding: padding, completionHandler: nil)
+    }
+
+    /** [from] moved by [k] of the way to [to]; there once [near], so that what is still stops being drawn again. */
+    private static func ease(_ from: Double, _ to: Double, _ k: Double, near: Double) -> Double {
+        abs(to - from) < near ? to : from + (to - from) * k
     }
 
     private func resized() {
@@ -483,6 +536,7 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
         guard style.source(withIdentifier: Self.srcMe) == nil else { return }
         pins.removeAll()
+        shownMe = nil
         setUp(style)
         self.style = style
         if let last { follow(last) }
@@ -649,6 +703,8 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
                 id.hasPrefix("label_country") || id.hasPrefix("label_state") {
                 layer.isVisible = false
             }
+            // Thousands of little shapes in a town, hardly seen: the roads are what matters.
+            if !Fluid.shared.level.buildings && id.hasPrefix("building") { layer.isVisible = false }
         }
     }
 

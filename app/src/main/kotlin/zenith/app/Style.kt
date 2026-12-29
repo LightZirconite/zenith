@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -199,7 +200,8 @@ fun LargeTitlePage(
 
 /** The rows soften as they pass under the title, as iOS's scroll edge does; at the top, nothing to soften. */
 fun Modifier.scrollEdge(scroll: ScrollState): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    // A layer apart costs a second drawing of the page: only once there is an edge to soften.
+    graphicsLayer { compositingStrategy = if (collapse(scroll) > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
         .drawWithContent {
             drawContent()
             val k = collapse(scroll)
@@ -291,18 +293,37 @@ fun Modifier.tap(
  * Fades the content out along its height: [stops] are (height fraction, opacity), 1 whole, 0 gone.
  * A mask on its own layer, not a dark band: what lies beneath shows through, as in a crossfade.
  */
-fun Modifier.verticalFade(stops: List<Pair<Float, Float>>): Modifier =
-    fadeMask(Brush.verticalGradient(*stops.map { (y, a) -> y to Color.Black.copy(alpha = a.coerceIn(0f, 1f)) }.toTypedArray()))
+fun Modifier.verticalFade(stops: List<Pair<Float, Float>>): Modifier = verticalFade { stops }
+
+/** The same, moving: [stops] are read while drawing, so an animation redraws the mask alone, not the screen. */
+fun Modifier.verticalFade(stops: () -> List<Pair<Float, Float>>): Modifier = fadeMask { Brush.verticalGradient(*stops().shades(Color.Black)) }
 
 /** Same as [verticalFade], across the width: [stops] are (width fraction, opacity). */
-fun Modifier.horizontalFade(stops: List<Pair<Float, Float>>): Modifier =
-    fadeMask(Brush.horizontalGradient(*stops.map { (x, a) -> x to Color.Black.copy(alpha = a.coerceIn(0f, 1f)) }.toTypedArray()))
+fun Modifier.horizontalFade(stops: () -> List<Pair<Float, Float>>): Modifier = fadeMask { Brush.horizontalGradient(*stops().shades(Color.Black)) }
 
-private fun Modifier.fadeMask(mask: Brush): Modifier =
+/**
+ * [horizontalFade] for what lies on a plain [background]: the background drawn over the content
+ * instead of a mask. Same picture, without the layer apart that a mask needs.
+ */
+fun Modifier.horizontalCover(background: Color, stops: List<Pair<Float, Float>>): Modifier = drawWithCache {
+    val cover = Brush.horizontalGradient(*stops.map { (x, a) -> x to 1f - a }.shades(background))
+    onDrawWithContent {
+        drawContent()
+        drawRect(cover)
+    }
+}
+
+private fun List<Pair<Float, Float>>.shades(color: Color): Array<Pair<Float, Color>> =
+    Array(size) { i -> this[i].first to color.copy(alpha = this[i].second.coerceIn(0f, 1f)) }
+
+private fun Modifier.fadeMask(mask: () -> Brush): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            drawRect(mask, blendMode = BlendMode.DstIn)
+        .drawWithCache {
+            val brush = mask()
+            onDrawWithContent {
+                drawContent()
+                drawRect(brush, blendMode = BlendMode.DstIn)
+            }
         }
 
 /** The same fade seen from the other side: a stop at x goes to 1 − x. */

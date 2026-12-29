@@ -7,6 +7,7 @@ import zenith.core.AnnouncePrefs
 import zenith.core.Announcer
 import zenith.core.ControlZone
 import zenith.core.DriveSnapshot
+import zenith.core.Fluidity
 import zenith.core.Island
 import zenith.core.OverspeedLevel
 import zenith.core.Radar
@@ -244,3 +245,18 @@ class CoreBeep(val tone: CoreTone, val softDb: Double)
 
 /** One part of a version's notes ("Nouveautés", "Corrections"…) and its lines (ReleaseNotes). */
 class CoreNoteSection(val title: String, val items: List<String>)
+
+/** What a level of core Fluidity draws; [number]: its place, 0 everything to 2 the essentials. */
+class FluidLevel internal constructor(level: Fluidity) {
+    val number: Int = level.ordinal
+    val lighter: Int = level.lighter().ordinal
+    val mapFps: Double = 1_000.0 / level.mapFrameMs
+    val skyFrameS: Double = level.skyFrameMs / 1_000.0
+    val particles: Double = level.particles.toDouble()
+    val blur: Boolean = level.blur
+    val flight: Boolean = level.flight
+    val backdrop: Boolean = level.backdrop
+    val weather: Boolean = level.weather
+    val idleMoves: Boolean = level.idleMoves
+    val buildings: Boolean = level.buildings
+}

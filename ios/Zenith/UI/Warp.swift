@@ -77,7 +77,10 @@ struct Starfield: View {
     @StateObject private var scene = FlightScene()
 
     var body: some View {
-        TimelineView(.animation) { timeline in
+        let level = Fluid.shared.level
+        // Home's sky drifts slowly: it does not need every picture; the flight does. On an old iPhone it stands still.
+        let calm = phase == .idle && !comingHome
+        TimelineView(.animation(minimumInterval: calm ? level.skyFrameS : nil, paused: calm && !level.idleMoves)) { timeline in
             Canvas { ctx, size in
                 scene.advance(timeline.date.timeIntervalSinceReferenceDate, self)
                 scene.draw(ctx, size: size, gps: gps)
@@ -92,8 +95,9 @@ struct Starfield: View {
  * redraws every frame, nothing re-renders on it.
  */
 private final class FlightScene: ObservableObject {
-    private let sky = FlightStars(count: 380, tube: false)
-    private let tube = FlightStars(count: 900, tube: true)
+    private let sky = FlightStars(count: Int(380 * Fluid.shared.level.particles), tube: false)
+    /** Only a flight needs it. */
+    private lazy var tube = FlightStars(count: 900, tube: true)
     private let globe = Globe()
     private var started = false
     private var lock = FlightTween(0, seconds: 0.9)
@@ -163,7 +167,8 @@ private final class FlightScene: ObservableObject {
         lockNow = lock.value(at: now)
         tunnelNow = tunnel.value(at: now)
         orbitNow = orbit.value(at: now)
-        dayNow = day.value(at: now)
+        // A sky standing still has no next picture to ease into.
+        dayNow = Fluid.shared.level.idleMoves ? day.value(at: now) : dayGoal
 
         if view.phase == .search && searchingSince == nil { searchingSince = now }
         if view.phase == .idle { searchingSince = nil }
@@ -211,9 +216,11 @@ private final class FlightScene: ObservableObject {
         if let last {
             let dt = min(now - last, 0.05)
             sky.step(dt: dt, speed: speed * 0.35 + 0.02)
-            tube.step(dt: dt, speed: speed)
-            let arriving = view.phase == .arrive
-            globe.step(dt: dt, lock: lockNow, aim: arriving || backMs >= 0 || lockNow >= 0.98, firm: arriving)
+            if view.phase != .idle || tunnelNow > 0 || backMs >= 0 {
+                tube.step(dt: dt, speed: speed)
+                let arriving = view.phase == .arrive
+                globe.step(dt: dt, lock: lockNow, aim: arriving || backMs >= 0 || lockNow >= 0.98, firm: arriving)
+            }
         }
         last = now
         t = now - epoch
@@ -807,7 +814,8 @@ struct SpaceBackdrop: View {
 
     var body: some View {
         let day = scheme == .light
-        TimelineView(.animation) { timeline in
+        // On an iPhone to spare the page scrolls over a still sky.
+        TimelineView(.animation(minimumInterval: Fluid.shared.level.skyFrameS, paused: Fluid.shared.level.number > 0)) { timeline in
             Canvas { ctx, size in
                 sky.draw(ctx, size: size, now: timeline.date.timeIntervalSinceReferenceDate, day: day)
             }
@@ -823,7 +831,7 @@ private final class HomeSky: ObservableObject {
     private static let highBlue = Gradient(colors: [FlightPalette.blue.opacity(0.12), .clear])
     private static let violet = Gradient(colors: [FlightPalette.nebula.opacity(0.08), .clear])
 
-    private let stars = FlightStars(count: 260, tube: false)
+    private let stars = FlightStars(count: Int(260 * Fluid.shared.level.particles), tube: false)
     private var epoch: Double?
     private var last: Double?
 
