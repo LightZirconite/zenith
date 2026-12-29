@@ -13,7 +13,7 @@ enum WhatsNewState: Equatable {
 
 /**
  * Port of WhatsNew.kt. What changed since the build the driver had, every one skipped in between
- * included, from the texts kept in the SideStore source (written by the CI from the commit titles,
+ * included, from the texts kept in the update source (written by the CI from the commit titles,
  * `scripts/release_notes.py`; the core reads them as one). Once after each update, on home, a window
  * says it; the settings open it again. A first install says nothing (everything is new). The text is
  * kept, so the settings show it offline. Main thread.
@@ -71,7 +71,7 @@ final class WhatsNew {
         state = .closed
     }
 
-    /** What changed since the build seen last, kept or from the SideStore source (no line: nothing was written); nil: not reachable now. */
+    /** What changed since the build seen last, kept or from the update source (no line: nothing was written); nil: not reachable now. */
     private func notes() async -> (since: String?, sections: [NoteSection])? {
         if defaults.object(forKey: Self.notesForKey) != nil && defaults.integer(forKey: Self.notesForKey) == build {
             return shown(defaults.string(forKey: Self.notesKey) ?? "", since: defaults.integer(forKey: Self.notesSinceKey))

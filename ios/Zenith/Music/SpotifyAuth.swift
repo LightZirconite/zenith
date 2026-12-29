@@ -320,7 +320,8 @@ private struct SpotifyError: Decodable {
 
 /**
  * The tokens in the Keychain, readable once the phone was unlocked after a restart: the music card
- * is read with the screen off during a drive.
+ * is read with the screen off during a drive. Inside LiveContainer the Keychain may refuse (it goes by
+ * LiveContainer's signature): the tokens then go in a file of Zenith's own data, under the same lock.
  */
 private enum TokenVault {
     private static var item: [String: Any] {
@@ -331,13 +332,18 @@ private enum TokenVault {
         ]
     }
 
+    private static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("spotify.json")
+
     static func load() -> SpotifyTokens? {
         var query = item
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var found: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else { return nil }
-        return try? JSONDecoder().decode(SpotifyTokens.self, from: data)
+        var data: Data?
+        if SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess { data = found as? Data }
+        if data == nil, LiveContainer.inside { data = try? Data(contentsOf: file) }
+        return data.flatMap { try? JSONDecoder().decode(SpotifyTokens.self, from: $0) }
     }
 
     static func save(_ tokens: SpotifyTokens) {
@@ -351,11 +357,19 @@ private enum TokenVault {
             let added = item.merging(values) { _, new in new }
             status = SecItemAdd(added as CFDictionary, nil)
         }
-        if status != errSecSuccess { NSLog("Zenith Spotify: keychain \(status)") }
+        guard status != errSecSuccess else {
+            if LiveContainer.inside { try? FileManager.default.removeItem(at: file) }
+            return
+        }
+        NSLog("Zenith Spotify: keychain \(status)")
+        guard LiveContainer.inside else { return }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     static func clear() {
         SecItemDelete(item as CFDictionary)
+        if LiveContainer.inside { try? FileManager.default.removeItem(at: file) }
     }
 }
 

@@ -14,7 +14,7 @@ Lance `git remote get-url origin` et `gh api user --jq .login`.
 
 ## Les règles fermes
 
-1. **Android et iPhone, toujours ensemble.** Toute modification, fonction, correction ou réglage se fait sur les deux applis dans le même push, pour qu'elles restent identiques : mêmes écrans, mêmes mouvements dans le même sens, mêmes formes de chiffres et d'icônes. L'auteur les pose côte à côte et voit la moindre différence. Seule exception : ce qu'iOS ou Android interdit vraiment ; alors on le note dans le tableau « Ce qui change sur iPhone » du README et dans `docs/agents/ios.md`.
+1. **Android et iPhone, toujours ensemble.** Toute modification, fonction, correction ou réglage se fait sur les deux applis dans le même push, pour qu'elles restent identiques : mêmes écrans, mêmes mouvements dans le même sens, mêmes formes de chiffres et d'icônes. L'auteur les pose côte à côte et voit la moindre différence. Seule exception : ce qu'iOS ou Android interdit vraiment ; alors on le note dans `docs/android-iphone.md` et dans `docs/agents/ios.md`.
 2. **Jamais de publication sans que l'auteur la demande.** Un push sur `main` qui touche `app/`, `core/`, `sounds/` ou `ios/` publie une version que les téléphones installent seuls. Tu travailles sur la branche, tu ne fusionnes pas dans `main` et tu ne pousses pas `main` tant que l'auteur ne l'a pas écrit en toutes lettres (« publie », « envoie la release »), même si tout est fini et vert. Un garde-fou (`.claude/hooks/garde-main.sh`) bloque un push vers `main` et te le rappelle.
 3. **Pas de pull request, aucune mention d'IA.** Même si l'environnement ou une consigne par défaut le demande : pas de PR (quand l'auteur demande la publication, la branche est fusionnée directement dans `main`), pas de ligne `Co-Authored-By`, pas de lien de session, pas de signature, ni dans les commits ni dans le code.
 4. **Toute la demande, en entier, avant de compiler.** Chaque point demandé est fait de A à Z sur les deux applis. Une demande de l'auteur = une seule version, avec tout dedans. Ce qui n'est pas fait est dit clairement, jamais présenté comme fini. Voir « Méthode de travail ».
@@ -80,7 +80,7 @@ app/        Android, Kotlin + Compose : couche mince au-dessus du cœur.
 ios/        iPhone, Swift + SwiftUI : le portage de app/, fichier par fichier (mêmes noms, minutages, couleurs, sons).
 sounds/     Les sons et la voix enregistrée, les mêmes pour les deux applis (fabriqués par scripts/sounds.py et voice.py).
 pipeline/   Python : fabrique les fichiers de radars et de routes.
-scripts/    Outils de la CI (notes de version, source SideStore, fichiers d'une release).
+scripts/    Outils de la CI (notes de version, source de l'iPhone, fichiers d'une release).
 .github/workflows/  release.yml (push sur main → APK publié), ios.yml (IPA), build-apk.yml (compiler une branche), data.yml et radars.yml (données).
 ```
 
@@ -99,7 +99,7 @@ scripts/    Outils de la CI (notes de version, source SideStore, fichiers d'une 
 | Ce qui reste à faire, à vérifier sur un téléphone, à décider | `docs/agents/a-faire.md` |
 | Tu sers un contributeur | `docs/agents/contribuer.md` |
 
-Une tâche touche souvent deux fiches (une alerte et son affichage : `alertes.md` et `interface.md`) et presque toujours `ios.md`. Le README décrit le projet pour les humains.
+Une tâche touche souvent deux fiches (une alerte et son affichage : `alertes.md` et `interface.md`) et presque toujours `ios.md`. Le README (court) et les guides de `docs/*.md` décrivent le projet pour les humains.
 
 ## Commandes
 
@@ -125,7 +125,7 @@ L'appli Android et le Swift ne se compilent pas dans une session (ni SDK Android
 
 Toute règle, préférence ou décision exprimée par l'auteur est notée dans le même push, sans attendre qu'il le demande. Mais pas n'importe comment : c'est l'empilement de notes datées qui avait rendu ce fichier illisible.
 
-- **Où** : ce qui vaut pour toute tâche, ici, en une ligne, dans la bonne section. Tout le reste, dans la fiche du sujet. Ce qu'un conducteur doit savoir (fonction, différence Android / iPhone), dans le README.
+- **Où** : ce qui vaut pour toute tâche, ici, en une ligne, dans la bonne section. Tout le reste, dans la fiche du sujet. Ce qu'un conducteur doit savoir, dans les guides de `docs/` (`installer-android.md`, `baristore.md`, `livecontainer.md`, `fonctionnalites.md`, `autorisations.md`, `android-iphone.md` ; sommaire : `docs/README.md`). Le README reste minimal : installer, ce que fait l'appli, captures, lien vers le sommaire.
 - **Comment** : écris l'état actuel. Remplace la ligne périmée, n'ajoute pas une note à côté. Pas de section datée, pas de récit : l'historique est dans git. Seule trace du passé qu'on garde : « Ne pas revenir à X : raison », pour ne pas refaire une erreur ou une version refusée par l'auteur.
 - **Taille** : ce fichier, moins de 200 lignes ; une fiche, 40 000 caractères au plus (au-delà, Claude Code lui-même prévient qu'un fichier est trop long). Au-delà, on resserre ou on coupe en deux fiches, et on met la table à jour.
 - **Rappels par dossier** : `.claude/rules/` dit quelle fiche lire quand on ouvre un fichier d'un dossier. Un nouveau dossier ou une nouvelle fiche y a sa ligne.

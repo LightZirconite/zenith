@@ -12,6 +12,7 @@ import zenith.core.CanvasSearch
 import zenith.core.CanvasService
 import zenith.core.Cockpit
 import zenith.core.Compass
+import zenith.core.ContainerLink
 import zenith.core.DangerBeeps
 import zenith.core.Daylight
 import zenith.core.DemoDrive
@@ -38,6 +39,7 @@ import zenith.core.PlayerSession
 import zenith.core.Puck
 import zenith.core.RadarData
 import zenith.core.RadarIndex
+import zenith.core.RadarNotice
 import zenith.core.RadarPack
 import zenith.core.RainDetector
 import zenith.core.ReleaseNotes
@@ -512,6 +514,27 @@ object Bridge {
 
     fun rainSpoken(raining: Boolean): String = RainDetector.spoken(raining)
 
+    // ---- Inside LiveContainer, or without the Live Activity (ContainerLink, RadarNotice) ----
+
+    fun containerCarLink(scheme: String, bundle: String, container: String): String = ContainerLink.car(scheme, bundle, container)
+
+    fun containerLauncher(scheme: String): String = ContainerLink.launcher(scheme)
+
+    fun isCarLink(url: String): Boolean = ContainerLink.isCar(url)
+
+    fun radarNotice(): RadarNotice = RadarNotice()
+
+    /** 1: post the notification of [radar] (empty: none announced); -1: take it away; 0: nothing to do. */
+    fun radarNoticeStep(notice: RadarNotice, radar: String, inFront: Boolean): Int =
+        when (notice.update(radar.ifEmpty { null }, inFront)) {
+            RadarNotice.Step.POST -> 1
+            RadarNotice.Step.REMOVE -> -1
+            RadarNotice.Step.NONE -> 0
+        }
+
+    /** [limitKmh] -1 when unknown. */
+    fun radarNoticeText(limitKmh: Int, road: String): String = RadarNotice.text(limitKmh.takeIf { it >= 0 }, road)
+
     // ---- Updates ----
 
     /** The one text of every build after [since] and up to [upTo]; [builds] and [texts] go together. */
@@ -527,7 +550,7 @@ object Bridge {
     /** The same in one short sentence, for the window that offers the update; empty if it says nothing. */
     fun updateSummary(text: String): String = runCatching { ReleaseNotes.summary(text) }.getOrDefault("")
 
-    /** The [latest] build is not to be offered now: put off or handed to SideStore [agoMs] ago, for [holdMs]. */
+    /** The [latest] build is not to be offered now: put off or handed to BariStore [agoMs] ago, for [holdMs]. */
     fun updateHeld(latest: Long, installed: Long, refused: Long, agoMs: Long, holdMs: Long): Boolean =
         UpdateStep.of(latest, installed, refused, agoMs, kept = false, forced = false, holdMs = holdMs) == UpdateStep.REFUSED
 

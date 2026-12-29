@@ -66,7 +66,7 @@ final class SettingsStore {
      * stop; off: straight to the speed and the map, and straight back home.
      */
     var flight: Bool { didSet { defaults.set(flight, forKey: "flight_fx") } }
-    /** iOS: speed, limit and next radar on the lock screen and in the Dynamic Island. */
+    /** iOS: speed, limit and next radar on the lock screen and in the Dynamic Island; where that cannot be, the radar's notification. */
     var liveActivity: Bool { didSet { defaults.set(liveActivity, forKey: "live_activity") } }
     /** iOS: the small window opens by itself when Zenith goes to the background during a drive. */
     var autoPip: Bool { didSet { defaults.set(autoPip, forKey: "auto_pip") } }
@@ -89,6 +89,9 @@ final class SettingsStore {
      * does not start a new one (MotionStarter).
      */
     var motionQuietSince: Int64 { didSet { defaults.set(motionQuietSince, forKey: "motion_quiet_since") } }
+
+    /** Inside LiveContainer: what is lost there was said (the welcome's page). */
+    var containerTold: Bool { didSet { defaults.set(containerTold, forKey: "container_told") } }
 
     /** The start by riding is wanted: its own switch and the master one. */
     var motionWanted: Bool { autoStart && motionStart }
@@ -120,6 +123,7 @@ final class SettingsStore {
         autoPauseSince = (d.object(forKey: "auto_pause_since") as? NSNumber)?.int64Value ?? 0
         motionQuietSince = (d.object(forKey: "motion_quiet_since") as? NSNumber)?.int64Value ?? 0
         motionStart = bool("motion_start", true)
+        containerTold = bool("container_told", false)
         autoRain = bool("auto_rain", true)
         weatherFx = bool("weather_fx", true)
         spotifyCanvas = bool("spotify_canvas", true)

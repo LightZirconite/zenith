@@ -17,7 +17,7 @@ object UpdateReminder {
     private const val MINUTE_MS = 60_000L
     private const val HOUR_MS = 60 * MINUTE_MS
 
-    /** Handed over to SideStore (iPhone): the window leaves it this long before asking again. */
+    /** Handed over to BariStore (iPhone): the window leaves it this long before asking again. */
     const val HANDED_OVER_MS = 10 * MINUTE_MS
 
     /** Behind for this long, the update is no longer a choice at home. */

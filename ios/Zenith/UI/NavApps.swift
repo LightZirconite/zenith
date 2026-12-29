@@ -9,20 +9,46 @@ struct NavApp: Identifiable, Equatable {
     let storeId: String?
     var id: String { label }
 
-    /** Waze and Google Maps when installed, Apple Plans otherwise. */
+    /**
+     * Waze and Google Maps when installed, Apple Plans otherwise. Inside LiveContainer iOS never says
+     * which are: both are offered, until one refuses to open ([NavAppsGone]).
+     */
     @MainActor
     static func installed() -> [NavApp] {
         var apps: [NavApp] = []
-        if let waze = URL(string: "waze://"), UIApplication.shared.canOpenURL(waze) {
+        if let waze = URL(string: "waze://"), there(waze, "Waze") {
             apps.append(NavApp(label: "Waze", url: waze, storeId: "323229106"))
         }
-        if let google = URL(string: "comgooglemaps://"), UIApplication.shared.canOpenURL(google) {
+        if let google = URL(string: "comgooglemaps://"), there(google, "Maps") {
             apps.append(NavApp(label: "Maps", url: google, storeId: "585027354"))
         } else if let plans = URL(string: "maps://") {
             apps.append(NavApp(label: "Plans", url: plans, storeId: nil))
         }
         return apps
     }
+
+    @MainActor
+    private static func there(_ url: URL, _ label: String) -> Bool {
+        LiveContainer.inside ? !NavAppsGone.shared.labels.contains(label) : UIApplication.shared.canOpenURL(url)
+    }
+
+    /** Opens it, Zenith's small window over it whatever the setting. Main thread. */
+    func open() {
+        PipController.shared.start()
+        UiSound.open(url) { opened in
+            guard !opened else { return }
+            PipController.shared.stop()
+            if LiveContainer.inside { NavAppsGone.shared.labels.insert(label) }
+        }
+    }
+}
+
+/** Inside LiveContainer, the navigation apps that did not open: not installed, no longer offered until Zenith restarts. */
+@Observable
+final class NavAppsGone {
+    static let shared = NavAppsGone()
+
+    var labels: Set<String> = []
 }
 
 /**

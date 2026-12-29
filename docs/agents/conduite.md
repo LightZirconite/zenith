@@ -2,7 +2,7 @@
 
 Fiche pour les agents : la vie d'une conduite et de l'appli hors écran, surtout sur Android (service, démarrage et arrêt automatiques, données sur le téléphone, autorisations, mises à jour, plantages, autoradio Android 10). Les règles valables pour toute tâche sont dans `AGENTS.md`.
 
-Les règles de décision sont dans `core/` et valent pour Android et iOS ; ce qui est propre à l'iPhone (réveils d'iOS, Raccourcis, SideStore) est dans `docs/agents/ios.md`.
+Les règles de décision sont dans `core/` et valent pour Android et iOS ; ce qui est propre à l'iPhone (réveils d'iOS, Raccourcis, BariStore) est dans `docs/agents/ios.md`.
 
 ## À ne pas casser
 

@@ -60,6 +60,8 @@ struct SettingsView: View {
     /** Zenith's voice heard from here, outside a drive. */
     @State private var trial: AlertSounds?
     @State private var page: SettingsPage?
+    /** Inside LiveContainer: the address for the car's automation is on the clipboard. */
+    @State private var carLinkCopied = false
     /** The same for the open page over the one beneath. */
     @State private var pagePull: CGFloat = 0
     @AppStorage(Appearance.key) private var appearance = Appearance.system.rawValue
@@ -530,6 +532,13 @@ struct SettingsView: View {
         SettingsSeparator()
         SettingsInfoRow(icon: .shortcuts, title: "Voiture connectée", text: "Zenith démarre quand ta voiture se connecte, grâce à Raccourcis")
         SettingsSeparator()
+        if LiveContainer.inside {
+            SettingsActionRow(label: carLinkCopied ? "Lien copié" : "Copier le lien de démarrage", sound: .success) {
+                UIPasteboard.general.string = LiveContainer.carLink
+                carLinkCopied = true
+            }
+            SettingsSeparator()
+        }
         SettingsActionRow(label: "Ouvrir Raccourcis", sound: .open) {
             if let url = URL(string: "shortcuts://") { UiSound.open(url) }
         }
@@ -569,22 +578,20 @@ struct SettingsView: View {
                 on: settings.autoPip
             ) { settings.autoPip = $0 }
             SettingsSeparator()
-            if !LiveActivityManager.installed {
-                // SideStore's "Remove extension" at the install takes the Live Activity away with it.
-                SettingsInfoRow(icon: .liveActivity, title: "Activité en direct", text: "Indisponible : l'extension a été retirée à l'installation")
-            } else {
-                SettingsToggleRow(
-                    icon: .liveActivity,
-                    title: "Activité en direct",
-                    text: "Vitesse, limite et prochain radar sur l'écran verrouillé et la Dynamic Island",
-                    on: settings.liveActivity
-                ) { on in
-                    settings.liveActivity = on
-                    // Changed during a drive: shown or taken away at once.
-                    let model = DriveModel.shared
-                    guard model.running && !model.practicing else { return }
-                    if on { LiveActivityManager.shared.start(demo: model.demo) } else { LiveActivityManager.shared.end() }
-                }
+            // Without the widget extension, the radar's notification stands in (RadarNotices).
+            SettingsToggleRow(
+                icon: .liveActivity,
+                title: LiveActivityManager.installed ? "Activité en direct" : "Radar en notification",
+                text: LiveActivityManager.installed
+                    ? "Vitesse, limite et prochain radar sur l'écran verrouillé et la Dynamic Island"
+                    : "Le radar annoncé par-dessus Waze et sur l'écran verrouillé, avec « Ignorer »",
+                on: settings.liveActivity
+            ) { on in
+                settings.liveActivity = on
+                // Changed during a drive: shown or taken away at once.
+                let model = DriveModel.shared
+                guard model.running && !model.practicing else { return }
+                if on { LiveActivityManager.shared.start(demo: model.demo) } else { LiveActivityManager.shared.end() }
             }
         }
     }
@@ -598,15 +605,26 @@ struct SettingsView: View {
             SettingsActionRow(label: "Nouveautés de la version \(updater.currentVersion)", sound: .open) { WhatsNew.shared.open() }
             if updateAvailable {
                 SettingsSeparator()
-                SettingsActionRow(label: "Installer avec SideStore", sound: .open) { updater.install() }
+                SettingsActionRow(label: LiveContainer.inside ? "Ouvrir LiveContainer" : "Installer avec BariStore", sound: .open) { updater.install() }
             }
-            SettingsSeparator()
-            SettingsActionRow(label: "Ajouter la source à SideStore", sound: .open) { updater.addSource() }
+            if !LiveContainer.inside {
+                SettingsSeparator()
+                SettingsActionRow(label: "Ajouter la source à BariStore", sound: .open) { updater.addSource() }
+            }
             if let trip {
                 SettingsSeparator()
                 SettingsInfoRow(icon: .trip, title: "Dernier trajet", text: "Envoie-le si une alerte a manqué ou était fausse")
                 SettingsSeparator()
                 SettingsShareRow(label: "Partager le trajet", file: trip)
+            }
+        }
+        if LiveContainer.inside {
+            SettingsGroup(nil, footer: containerFooter) {
+                SettingsInfoRow(icon: .container, title: "Zenith dans LiveContainer", text: "Les alertes fonctionnent, quelques fonctions manquent")
+                SettingsSeparator()
+                SettingsActionRow(label: "Ce qui marche et ce qui manque", sound: .open) { UiSound.open(LiveContainer.guide) }
+                SettingsSeparator()
+                SettingsActionRow(label: "Tout avoir : installer avec BariStore", sound: .open) { UiSound.open(LiveContainer.nativeGuide) }
             }
         }
         SettingsGroup(nil, footer: "Pour les leçons de conduite : la carte seule, aucun son, et le téléphone vibre doucement dans ta poche avant chaque carrefour.") {
@@ -772,9 +790,19 @@ struct SettingsView: View {
             "Mieux vaut laisser le démarrage automatique activé."]
         if motionMissing != nil {
             parts.append("Démarrage en roulant : sans la position « Toujours » et « Mouvements et forme », iOS ne réveille pas Zenith.")
+        } else if settings.motionStart && LiveContainer.inside {
+            parts.append("En roulant, Zenith se lance seul tant qu'il reste ouvert en arrière-plan. Une fois fermé, LiveContainer ne peut pas le rouvrir : " +
+                "utilise « Voiture connectée ».")
         } else if settings.motionStart {
             parts.append("En roulant, Zenith se lance seul même fermé, presque sans batterie ; une notification le dit, touche-la " +
                 "pour ouvrir la petite fenêtre.")
+        }
+        if LiveContainer.inside {
+            parts.append("Voiture connectée : copie le lien, puis dans l'app Raccourcis : Automatisation → + → « CarPlay » (ou « Bluetooth » → " +
+                "ta voiture) → « Est connecté » → action « Ouvrir les URL », colle le lien → « Exécuter immédiatement ». L'iPhone doit être " +
+                "déverrouillé : LiveContainer s'ouvre, puis Zenith démarre.")
+            parts.append("L'arrêt automatique ne coupe jamais sur autoroute ni dans un bouchon. Il vaut aussi pour une conduite lancée par ta voiture.")
+            return parts.joined(separator: "\n\n")
         }
         parts.append("Voiture connectée : iOS ne prévient pas les applis, il faut une automatisation dans l'app Raccourcis. " +
             "Automatisation → + → « CarPlay » (ou « Bluetooth » → ta voiture) → « Est connecté » → action Zenith " +
@@ -795,6 +823,9 @@ struct SettingsView: View {
             parts.append("Spotify : titre, pochette et Canvas pendant la conduite ; les commandes (pause, suivant) " +
                 "seulement avec Premium. Spotify n'accepte que 5 comptes, ajoutés par l'auteur.")
         }
+        if LiveContainer.inside {
+            parts.append("Dans LiveContainer, Spotify et Apple Music ne sont pas garantis : essaie, et installe Zenith avec BariStore si rien ne s'affiche.")
+        }
         return parts.joined(separator: "\n\n")
     }
 
@@ -802,20 +833,27 @@ struct SettingsView: View {
         var parts = ["Petite fenêtre automatique désactivée : elle ne s'ouvre qu'avec les boutons Waze ou Maps de l'écran " +
             "de conduite. Un pincement la redimensionne."]
         if !LiveActivityManager.installed {
-            parts.append("Activité en direct : l'extension a été retirée à l'installation. Pour l'écran verrouillé et la Dynamic " +
-                "Island, réinstalle Zenith depuis SideStore en choisissant « Keep extension » (un App ID de plus, une seule fois).")
+            parts.append("Radar en notification : elle remplace l'activité en direct (écran verrouillé, Dynamic Island), qui demande Zenith " +
+                "installé par BariStore avec ses extensions." +
+                (LiveContainer.inside ? " Rien ne s'affiche ? Dans LiveContainer, appui long sur Zenith → Settings → « Fix Local Notification »." : ""))
         }
         return parts.joined(separator: "\n\n")
     }
 
     private var applicationFooter: String {
-        var parts = ["Zenith cherche une nouvelle version à chaque ouverture, puis toutes les 2 minutes ; SideStore l'installe."]
+        var parts = ["Zenith cherche une nouvelle version à chaque ouverture, puis toutes les 2 minutes ; " +
+            (LiveContainer.inside ? "tu l'installes depuis les sources de LiveContainer." : "BariStore l'installe.")]
         if case .available(_, let notes) = updater.state {
             let what = Bridge.shared.updateSummary(text: notes)
             if !what.isEmpty { parts.append(what) }
         }
         parts.append(Bridge.shared.updateExplained())
         return parts.joined(separator: "\n\n")
+    }
+
+    private var containerFooter: String {
+        "Il manque ici : l'activité en direct et la Dynamic Island, les actions Siri et Raccourcis, et le démarrage quand Zenith est fermé. " +
+            "Tes réglages et ta connexion Spotify ne passent pas d'une installation à l'autre."
     }
 
     // MARK: - What the rows say
@@ -841,7 +879,9 @@ struct SettingsView: View {
     private var motionText: String {
         if !motionAvailable { return "Pas de coprocesseur de mouvement" }
         if motionMissing != nil { return "Position « Toujours » requise" }
-        if settings.motionStart { return "Zenith sent que tu es en voiture, même fermé" }
+        if settings.motionStart {
+            return LiveContainer.inside ? "Zenith sent que tu es en voiture, s'il reste ouvert en fond" : "Zenith sent que tu es en voiture, même fermé"
+        }
         return "Désactivé : seulement par Raccourcis"
     }
 
@@ -1015,6 +1055,7 @@ private struct SettingsIcon {
     static let weather = SettingsIcon(symbol: "cloud.snow.fill", rgb: 0x5AC8FA)
     static let uiSounds = SettingsIcon(symbol: "hand.tap.fill", rgb: 0x30B0C7)
     static let updates = SettingsIcon(symbol: "arrow.triangle.2.circlepath", rgb: 0x0A84FF)
+    static let container = SettingsIcon(symbol: "shippingbox.fill", rgb: 0x5E5CE6)
     static let trip = SettingsIcon(symbol: "point.topleft.down.curvedto.point.bottomright.up", rgb: 0x8E8E93)
     // The menu's categories.
     static let appearance = SettingsIcon(symbol: "circle.lefthalf.filled", rgb: 0x636366)

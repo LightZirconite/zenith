@@ -38,7 +38,7 @@ pipeline/  Python : build_roads.py, build_radars.py (osm | merge), check_data.py
            publication), build_patrols.py, harvest_lufop.py, lufop_db.sh ; tests/ (unittest).
 scripts/   release_assets.sh (liste des fichiers d'une release), release_upload.sh (envoi vérifié),
            sounds.py et voice.py (fabriquent sounds/, à la main), voice_caf.py et check_voice.swift (la voix pour iOS),
-           release_notes.py (texte « Nouveautés »), sidestore_source.py (source SideStore),
+           release_notes.py (texte « Nouveautés »), sidestore_source.py (source de l'iPhone),
            setup-signing.sh (clé de signature, une seule fois).
 .github/workflows/   release, build-apk, ios, data, radars, pipeline.
 ```
@@ -66,7 +66,7 @@ scripts/   release_assets.sh (liste des fichiers d'une release), release_upload.
 - **`ios.yml`** : runner `xcode-27` (macOS, Xcode 27, SDK d'iOS 27), aucune signature (`CODE_SIGNING_ALLOWED=NO`), projet Xcode généré par XcodeGen (jamais de `.xcodeproj` dans git). Les erreurs de compilation Swift sont regroupées dans l'étape « Build errors » ; l'étape « Core as Swift sees it » affiche ce que Swift voit du pont. Groupe `ios-<branche>` : sur une branche, un nouveau push annule la compilation en cours ; jamais sur `main`.
 - **Identifiant Spotify** : variable de dépôt `SPOTIFY_CLIENT_ID`, donnée par la CI aux deux applis (`BuildConfig` sur Android, `Info.plist` sur iOS). Une PR venue d'un fork ne reçoit ni secrets ni variables : l'appli compilée n'a pas l'identifiant, c'est normal.
 - **Texte des nouveautés** (`scripts/release_notes.py`) : titres des commits `feat:`, `fix:`, `perf:` qui touchent `app/`, `ios/`, `core/`, `core-ios/`, depuis la version précédente (tag `v0.1.*` sur Android, champ `commit` du premier build de la source sur iPhone ; les textes passés y restent dans `history`). Le titre d'un tel commit est donc lu par les conducteurs.
-- **Source SideStore** (`scripts/sidestore_source.py`) : les 5 derniers builds y sont listés ; la CI retire de la release les IPA qui n'y sont plus. La source précédente doit se relire avant de publier, sinon le job s'arrête (les anciennes IPA seraient supprimées).
+- **Source de l'iPhone** (`sidestore.json`, format AltStore, lue par BariStore et LiveContainer ; `scripts/sidestore_source.py`) : les 5 derniers builds y sont listés ; la CI retire de la release les IPA qui n'y sont plus. La source précédente doit se relire avant de publier, sinon le job s'arrête (les anciennes IPA seraient supprimées).
 
 ### Groupes de concurrence
 
@@ -169,7 +169,7 @@ GH_REPO=LightZirconite/zenith LUFOP_DB_KEY=$(cat ~/.zenith/lufop-db.key) pipelin
 - Ni JDK ni SDK Android sur sa machine, pas de Mac : la CI est la référence de compilation (le runner macOS pour iOS).
 - Pour `:core:test` en local, un JDK portable (Temurin 21) dans un dossier temporaire suffit.
 - Android : il installe depuis `https://github.com/LightZirconite/zenith/releases/latest/download/zenith.apk`, puis l'app se met à jour seule. Il teste aussi sur un autoradio Android 10.
-- iPhone (iOS 27, Dynamic Island) : SideStore avec un identifiant Apple gratuit, source `https://github.com/LightZirconite/zenith/releases/download/ios/sidestore.json`.
+- iPhone (iOS 27, Dynamic Island) : BariStore avec un identifiant Apple gratuit, source `https://github.com/LightZirconite/zenith/releases/download/ios/sidestore.json`.
 - Clé de signature : `~/.zenith/` (keystore + mot de passe), copiée dans les secrets `ZENITH_KEYSTORE_BASE64`, `ZENITH_KEYSTORE_PASSWORD`, `ZENITH_KEY_ALIAS`, `ZENITH_KEY_PASSWORD` (`scripts/setup-signing.sh`, une seule fois, refuse d'écraser une clé).
 - Clé de la base Lufop : `~/.zenith/lufop-db.key`, copiée dans le secret `LUFOP_DB_KEY`. Clé de l'API Lufop : secret `LUFOP_API_KEY`.
 - Remotes : `origin` = GitHub, `gitea` = miroir perso de l'auteur.

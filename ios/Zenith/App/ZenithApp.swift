@@ -12,6 +12,7 @@ struct ZenithApp: App {
         WindowGroup {
             RootView()
                 .onAppear { Appearance.apply(appearance) }
+                .onOpenURL { LiveContainer.open($0) }
                 .onChange(of: appearance) { _, value in Appearance.apply(value) }
         }
     }
@@ -53,11 +54,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     /**
      * "Zenith s'est arrêté" touched: the drive iOS had cut goes on. The update asked for at the arrival:
-     * handed to SideStore. The other notifications only open Zenith.
+     * handed to BariStore. « Ignorer » on a radar's notification ([RadarNotices]). The other notifications only open Zenith.
      */
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         let touched = response.notification.request.identifier
         DispatchQueue.main.async {
+            if response.actionIdentifier == RadarNotices.ignore { RadarNotices.shared.ignored(response.notification) }
             if touched == DriveEngine.cutNotice { DriveEngine.shared.resumeFromNotice() }
             if touched == Updater.notice { Updater.shared.installFromNotice() }
             completionHandler()

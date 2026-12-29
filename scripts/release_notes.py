@@ -8,7 +8,7 @@ Only what the driver notices goes in: `feat:` (Nouveautés), `fix:` (Corrections
 data pipeline and the CI stay out, like `docs:`, `chore:`, `refactor:`, `test:` and merges. The
 scope `feat(ios):` is dropped. Without a usable previous commit (the first iPhone build with this
 script), the last Android version's tag stands in; without one either, only the last commit counts. The app reads the result with `core/ReleaseNotes` (the "what's new"
-window), and it is the text of the GitHub release (Android) or of the SideStore source (iPhone).
+window), and it is the text of the GitHub release (Android) or of the iPhone source.
 """
 
 import re

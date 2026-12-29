@@ -37,17 +37,17 @@ final class LiveActivityManager {
     private static let askEvery: TimeInterval = 5
 
     /**
-     * The widget extension is in the app: SideStore offers to remove extensions at the install (it
-     * saves an App ID of a free account), and the Live Activity goes with it.
+     * The widget extension is in the app, and iOS knows it (never inside LiveContainer): BariStore can
+     * leave the extensions out at the install. Without it, [RadarNotices] stands in.
      */
     static let installed: Bool = {
-        guard let plugins = Bundle.main.builtInPlugInsURL,
+        guard !LiveContainer.inside, let plugins = Bundle.main.builtInPlugInsURL,
               let names = try? FileManager.default.contentsOfDirectory(atPath: plugins.path) else { return false }
         return names.contains("ZenithLiveActivity.appex")
     }()
 
     func start(demo: Bool) {
-        guard Self.installed else { return }
+        guard Self.installed else { return RadarNotices.shared.start() }
         end()
         wanted = true
         self.demo = demo
@@ -56,6 +56,7 @@ final class LiveActivityManager {
 
     /** [s] nil: the GPS still searching, or not found. */
     func update(_ s: Snapshot?) {
+        guard Self.installed else { return RadarNotices.shared.update(s) }
         let state = Self.state(s)
         guard let activity else {
             if wanted, Date().timeIntervalSince(lastAsk) >= Self.askEvery { request(state) }
@@ -85,6 +86,7 @@ final class LiveActivityManager {
     }
 
     func end() {
+        RadarNotices.shared.end()
         wanted = false
         pending?.cancel()
         pending = nil

@@ -861,6 +861,7 @@ struct DriveScreen: View {
                 // Zenith left during the flight: the music comes back at once.
                 if scene == .background { WarpSound.shared.musicNow() }
             }
+            .onChange(of: NavAppsGone.shared.labels) { navApps = NavApp.installed() }
             .onAppear { WarpSound.shared.prepare() }
             .onDisappear { WarpSound.shared.release() }
     }
@@ -1588,7 +1589,7 @@ extension DriveScreen {
         }
     }
 
-    /** A new version on the SideStore source: one tap hands it to SideStore. */
+    /** A new version on the source: one tap hands it to BariStore. */
     fileprivate struct UpdateBanner: View {
         let version: String?
 
@@ -1755,11 +1756,7 @@ extension DriveScreen {
             .frame(width: 112)
             .frame(maxHeight: .infinity)
             .contentShape(Capsule())
-            .tap(shape: Capsule(), sound: .open) {
-                // The small window opens over the other app, whatever the setting.
-                PipController.shared.start()
-                UiSound.open(app.url)
-            }
+            .tap(shape: Capsule(), sound: .open) { app.open() }
             .accessibilityLabel("Ouvrir \(app.label)")
         }
     }
@@ -2230,11 +2227,7 @@ private struct AppTile: View {
             }
             .frame(width: size, height: size)
             .glass(shape, color: .clear)
-            .tap(shape: shape, sound: .open, lift: 1.1) {
-                // The small window opens over the other app, whatever the setting.
-                PipController.shared.start()
-                UiSound.open(app.url)
-            }
+            .tap(shape: shape, sound: .open, lift: 1.1) { app.open() }
             .accessibilityLabel("Ouvrir \(app.label)")
             TileLabel(text: app.label)
         }

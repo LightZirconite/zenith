@@ -9,7 +9,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 - **Même appli, autres moyens.** Chaque fichier Swift dit en tête de quel fichier Android il est le portage : mêmes noms, minutages, couleurs, sons et textes. Une modification se fait sur les deux applis dans le même push.
 - **Aucune règle réécrite en Swift.** Règles d'écran (`Cockpit`), moteur d'alertes, textes dits, démo, météo, GPX, choix du lecteur et Canvas viennent du cœur Kotlin par `Bridge`.
 - **Aucune exception Kotlin ne remonte dans Swift** : elle tue l'appli. Tout appel qui peut lever passe par `Bridge`, qui l'attrape.
-- **Pas de Mac, pas de compte Apple payant.** Le runner macOS de la CI est la seule compilation Swift ; l'IPA n'est pas signée, SideStore la signe sur le téléphone. Ni App Store, ni TestFlight, ni push Apple.
+- **Pas de Mac, pas de compte Apple payant.** Le runner macOS de la CI est la seule compilation Swift ; l'IPA n'est pas signée, BariStore la signe sur le téléphone. Ni App Store, ni TestFlight, ni push Apple.
 - **Jamais de `.xcodeproj` ni d'`Info.plist` dans git** : XcodeGen les fabrique sur le runner depuis `ios/project.yml`.
 - **Jamais de `UIUserInterfaceStyle` fixe dans `project.yml`** : il fige toute l'appli en sombre et casse le thème « Automatique ».
 - **Jamais une tuile de routes lue entière en mémoire** : toujours en flux (`GzipSource`). Sinon iOS tue l'appli derrière Waze.
@@ -21,7 +21,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 
 ## Ce qu'iOS interdit ou fait autrement
 
-À tenir identique au tableau « Ce qui change sur iPhone » du README : toute nouvelle différence y entre dans le même push.
+À tenir identique au tableau de `docs/android-iphone.md` : toute nouvelle différence y entre dans le même push.
 
 | Sujet | Android | iPhone |
 |---|---|---|
@@ -32,7 +32,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 | Commandes de Spotify | toujours avec l'accès aux notifications | seulement avec Spotify Premium |
 | Démarrage à la voiture | Bluetooth, par l'écran compagnon d'Android | automatisation de l'app Raccourcis |
 | Démarrage à l'allumage (autoradio) | oui | sans objet : iOS ne lance aucune appli au démarrage |
-| Mises à jour | la fenêtre installe seule au bout de 10 s ; sans confirmation dès Android 12 | la même fenêtre, sans compte à rebours (SideStore est une autre appli : elle ne s'ouvre que d'un appui), puis une confirmation dans SideStore ; la notification à l'arrivée ouvre SideStore |
+| Mises à jour | la fenêtre installe seule au bout de 10 s ; sans confirmation dès Android 12 | la même fenêtre, sans compte à rebours (BariStore est une autre appli : elle ne s'ouvre que d'un appui), puis une confirmation dans BariStore ; la notification à l'arrivée ouvre BariStore |
 | Play Protect | la fenêtre dit s'il est activé et l'ouvre d'un appui | sans objet |
 | Samsung (blocage, veille) | fenêtre et réglage | sans objet |
 | Téléphone gardé éveillé (`WAKE_LOCK`) | oui | sans objet : la position en arrière-plan garde l'appli en marche |
@@ -72,21 +72,37 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 - Runner `xcode-27` (Xcode 27, SDK d'iOS 27) : les commandes d'iOS prennent l'aspect d'iOS 27, le minimum reste iOS 26. Avec Xcode 26, elles gardaient l'aspect d'iOS 26.
 - Étapes : tests du cœur, framework Kotlin/Native, XcodeGen, compilation sans signature (`CODE_SIGNING_ALLOWED=NO`), IPA. Les erreurs de compilation sont regroupées dans l'étape « Build errors ».
 - Déclenché par un push ou une pull request qui touche `ios/`, `core/src/main`, `core-ios/`, Gradle ou `scripts/sidestore_source.py`, ou à la main. Sur une branche ou une PR : l'IPA est un artefact (`zenith-ipa`). Sur `main` : release `ios` (prerelease, jamais latest) avec `zenith-N.ipa` et `sidestore.json`.
-- La source SideStore précédente doit se relire avant d'être réécrite, sinon le job échoue (une source illisible faisait supprimer les anciennes IPA).
+- La source précédente doit se relire avant d'être réécrite, sinon le job échoue (une source illisible faisait supprimer les anciennes IPA).
 - L'identifiant Spotify vient de la variable de dépôt `SPOTIFY_CLIENT_ID`, mise dans `Info.plist` (`SpotifyClientID`) par la CI. Une PR venue d'un fork ne l'a pas : c'est normal.
 - **Vérifier sans Mac** : le cœur se compile pour iOS depuis Linux (`./gradlew -Pzenith.ios=true :core-ios:compileKotlinIosArm64 --no-configuration-cache`). Le Swift ne se compile que sur le runner : pousser la branche, lire « Build errors ».
 
-## SideStore, quotas et mises à jour
+## BariStore, quotas et mises à jour
 
-- Installation par SideStore avec un identifiant Apple gratuit, source `https://github.com/LightZirconite/zenith/releases/download/ios/sidestore.json` (format AltStore). Version `0.1.N` comparée par SideStore, `buildVersion` = N comparé par l'appli.
-- **Quota du compte gratuit** : 10 App ID par 7 jours, 3 applis actives. Une mise à jour réutilise l'App ID du même identifiant (vérifié dans le code de SideStore, `FetchProvisioningProfilesOperation.registerAppID`) ; seule la première installation en prend un, plus un par extension gardée.
-- **« Keep extension » conseillé** : depuis iOS 13.5 une extension ne compte pas dans les 3 applis actives, elle coûte un App ID, une fois. « Remove extension » reste possible : plus d'Activité en direct, tout le reste marche. `LiveActivityManager.installed` (présence de `ZenithLiveActivity.appex` dans l'appli) le détecte : rien n'est alors demandé à iOS, et les réglages expliquent comment la récupérer.
-- **Mises à jour** (`Updater.swift`) : la source est vérifiée à chaque retour devant puis toutes les 2 min ; « Installer » ouvre `sidestore://install?url=…` (vérifié dans `URLHandler.swift` de SideStore). iOS interdit l'installation silencieuse : il reste une confirmation dans SideStore. La fenêtre « Mise à jour prête » (`UpdateWindow`) suit les mêmes règles que sur Android (`core/UpdateReminder`, voir `docs/agents/conduite.md`) ; envoyée à SideStore, elle ne revient pas avant 10 min ; si SideStore ne s'ouvre pas, elle le dit. Ni bannière ni installation pendant une conduite. Une vérification automatique garde la version déjà trouvée (`check(quiet:)`), sinon fenêtre et bannière clignoteraient toutes les 2 min. Rappel sur la route (`DriveEngine.remindUpdate`), notification à l'arrivée (`Updater.postNotice`) et retard de 2 semaines : comme sur Android ; en retard, « Plus tard » ne revient que si SideStore ne s'ouvre pas. SideStore renouvelle la signature (7 jours avec un identifiant gratuit).
-- **Nouveautés** (`WhatsNew.swift`) : les textes viennent de `history` dans `sidestore.json` (100 builds au plus, ajouté par `scripts/sidestore_source.py` ; SideStore l'ignore et ne liste que 5 versions), écrits par la CI (`scripts/release_notes.py`) à partir des titres de commits depuis le champ `commit` du premier build de la source. `Updater.notes` réunit ceux d'après le build qu'on avait. Même fenêtre et mêmes clés que sur Android.
+- Installation par [BariStore](https://github.com/barismd/BariStore) (il tourne dans a-Shell, sans ordinateur dès iOS 27) avec un identifiant Apple gratuit, source `https://github.com/LightZirconite/zenith/releases/download/ios/sidestore.json` (format AltStore). Version `0.1.N` comparée par BariStore, `buildVersion` = N comparé par l'appli.
+- **Ne jamais renommer `sidestore.json`** : les versions déjà installées lisent cette adresse, elles ne verraient plus aucune mise à jour. Les boutons de l'appli n'ouvrent que BariStore.
+- **Quota du compte gratuit** : 10 App ID par 7 jours, 3 applis à la fois (BariStore ne compte pas). Par défaut (« Use main profile »), Zenith et son extension prennent un seul App ID, réutilisé à chaque mise à jour (doc de BariStore, `docs/how-it-works.md`).
+- **Garder l'extension** : sans elle, pas d'Activité en direct, tout le reste marche. `LiveActivityManager.installed` (présence de `ZenithLiveActivity.appex` dans l'appli, hors LiveContainer) le détecte : rien n'est alors demandé à iOS, et `RadarNotices` prend le relais (le radar annoncé en notification silencieuse avec « Ignorer », une fois par radar, Zenith en fond ; règle dans `core/RadarNotice`, même interrupteur `live_activity`).
+- **Mises à jour** (`Updater.swift`) : la source est vérifiée à chaque retour devant puis toutes les 2 min ; « Installer » ouvre `ashell://baristore%20open%20sourceapp%20<source>%20<identifiant>` (doc de BariStore, « Links ») : la page de Zenith dans BariStore, source ajoutée au besoin. Pas le lien `ipa`, qui passe à côté de la source. `ashell://` ouvre a-Shell ou a-Shell mini. iOS interdit l'installation silencieuse : il reste une confirmation dans BariStore. La fenêtre « Mise à jour prête » (`UpdateWindow`) suit les mêmes règles que sur Android (`core/UpdateReminder`, voir `docs/agents/conduite.md`) ; envoyée à BariStore, elle ne revient pas avant 10 min ; si a-Shell ne s'ouvre pas, elle le dit (a-Shell présent sans BariStore : iOS dit « ouvert », l'appli ne peut pas le savoir). Ni bannière ni installation pendant une conduite. Une vérification automatique garde la version déjà trouvée (`check(quiet:)`), sinon fenêtre et bannière clignoteraient toutes les 2 min. Rappel sur la route (`DriveEngine.remindUpdate`), notification à l'arrivée (`Updater.postNotice`) et retard de 2 semaines : comme sur Android ; en retard, « Plus tard » ne revient que si a-Shell ne s'ouvre pas.
+- **SideStore et AltStore** : ni aide ni doc (décision de l'auteur : une seule communauté, autour de BariStore).
+- **Signature** : 7 jours avec un identifiant gratuit. « Refresh all » de BariStore la renouvelle, chaque jour tout seul avec une automatisation Raccourcis (`docs/baristore.md`).
+- **Nouveautés** (`WhatsNew.swift`) : les textes viennent de `history` dans `sidestore.json` (100 builds au plus, ajouté par `scripts/sidestore_source.py` ; BariStore l'ignore et ne liste que 5 versions), écrits par la CI (`scripts/release_notes.py`) à partir des titres de commits depuis le champ `commit` du premier build de la source. `Updater.notes` réunit ceux d'après le build qu'on avait. Même fenêtre et mêmes clés que sur Android.
+
+## Dans LiveContainer
+
+Décision de l'auteur : Zenith y marche le plus possible, ne bloque jamais, dit ce qui est perdu et que BariStore donne tout. Guide des conducteurs : `docs/livecontainer.md`. Ce qui suit vient du code et des tickets de LiveContainer, rien n'a été essayé sur un téléphone.
+
+- **Reconnu** par `LiveContainer.inside` (variable `LC_HOME_PATH`, sinon appli hors du dossier des applis d'iOS). C'est le seul test : ne pas en ajouter d'autre.
+- **Autorisations** : celles de LiveContainer, communes à toutes ses applis. Seule la position exacte est exigée (`Permissions.locationEnough` ; LiveContainer a `NSLocationDefaultAccuracyReduced`, donc approximative par défaut). « Toujours », notifications, mouvements et musique ont « Plus tard » et ne font jamais revenir l'accueil. Une page de l'accueil dit une fois ce qui manque (clé `container_told`).
+- **Démarrage à la voiture** : ni actions Raccourcis ni réveil par iOS. Zenith fabrique le lien `livecontainer://livecontainer-launch?bundle-name=…&container-folder-name=…&open-url=<base64>` (`core/ContainerLink`), copié dans Réglages › En voiture et ouvert par une automatisation ; LiveContainer rend alors `zenith://voiture` à Zenith (`onOpenURL`, `DriveEngine.startFromCarLink`). Ce lien est ignoré hors de LiveContainer : rien d'extérieur ne démarre une conduite dans un Zenith installé. Cette conduite s'arrête seule une fois garé (personne ne dit que la voiture s'est déconnectée).
+- **Schéma** : `lcAppUrlScheme`, que LiveContainer ajoute à `UserDefaults` (un deuxième LiveContainer a le sien), sinon `livecontainer`.
+- **Mises à jour** : le bouton ouvre l'écran de LiveContainer (`bundle-name=ui`). Aucun lien ne peut y ajouter une source ni installer depuis une appli ouverte.
+- **Waze et Maps** : `canOpenURL` répond toujours non ; les deux sont proposés, celui qui refuse de s'ouvrir disparaît jusqu'au prochain lancement (`NavAppsGone`).
+- **Spotify** : `ASWebAuthenticationSession`, la voie conseillée par LiveContainer. Si le trousseau refuse, les jetons vont dans un fichier de Zenith (`TokenVault`), que les autres applis de LiveContainer peuvent lire : le guide le dit.
+- **Notifications** : elles demandent le réglage « Fix Local Notification » de LiveContainer. Zenith fermé, en toucher une ouvre LiveContainer.
 
 ## Autorisations et premier lancement
 
-- Obligatoires : position puis « Toujours », notifications, mouvements et forme. Apple Music est « conseillé » : sa page a « Plus tard » et, seule à manquer, ne fait jamais revenir l'écran (`WelcomeView`, `Permissions.missing`).
+- Obligatoires (hors LiveContainer, voir plus haut) : position exacte puis « Toujours », notifications, mouvements et forme. Apple Music est « conseillé » : sa page a « Plus tard » et, seule à manquer, ne fait jamais revenir l'écran (`WelcomeView`, `Permissions.missing`).
 - La position « Lorsque l'app est active » ne suffit pas, même démarrage automatique coupé (refus de l'auteur).
 - **Localisation du téléphone coupée** : l'étape « Position » ne compte comme faite qu'avec l'autorisation **et** le service de localisation allumé (`CLLocationManager.locationServicesEnabled`, lu hors du fil principal ; iOS dit l'appli « refusée » quand le service est coupé). Coupé, l'écran d'autorisations revient et explique quoi faire.
 - **Jamais aperçu avant l'accueil** : iOS donne les notifications et le service de localisation un peu après l'ouverture ; tant qu'il n'a pas répondu (`Permissions.known`), rien n'est dit manquant à qui a déjà passé l'écran. C'était la cause de l'éclair de la page d'autorisations.
@@ -210,4 +226,5 @@ Rien ne tourne dans le conteneur, et le Swift n'est compilé que par `ios.yml`. 
 - le thème « Automatique » qui suit le téléphone ;
 - Spotify baissé puis mis en pause sur un autoradio ou une enceinte (jamais essayé en voiture) ;
 - le démarrage en roulant caché jusqu'à la confirmation, la reprise d'une conduite après que iOS a tué l'appli et sa notification ;
+- tout ce qui touche LiveContainer (reconnaissance, lien de la voiture, notifications, Spotify, Apple Music, petite fenêtre) et le radar en notification avec son bouton « Ignorer » ;
 - le tri des positions Wi-Fi (seuils de 30 et 100 m) dans un tunnel, un parking, en ville.
