@@ -224,7 +224,7 @@ struct DriveScreen: View {
         return CGRect(x: x, y: Self.panelGap, width: width - x - Self.panelGap, height: height - 2 * Self.panelGap)
     }
 
-    /** The island is saying something (approach, slow down, section, passed). */
+    /** The island is saying something (approach, slow down, section, passed, why a sound was heard). */
     private var islandUp: Bool {
         guard model.running && flight.landed else { return false }
         let alert = model.snapshot?.alerts.first
@@ -234,7 +234,8 @@ struct DriveScreen: View {
             section: model.snapshot?.section != nil,
             passedAgoMs: passedRecent ? 0 : -1,
             hazard: model.snapshot?.hazard != nil,
-            ignored: model.snapshot?.ignored != nil
+            ignored: model.snapshot?.ignored != nil,
+            note: model.note != nil
         ) != .idle
     }
 
