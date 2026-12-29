@@ -12,6 +12,7 @@ import zenith.core.CanvasSearch
 import zenith.core.CanvasService
 import zenith.core.Cockpit
 import zenith.core.Compass
+import zenith.core.ContainerLink
 import zenith.core.DangerBeeps
 import zenith.core.Daylight
 import zenith.core.DemoDrive
@@ -38,6 +39,7 @@ import zenith.core.PlayerSession
 import zenith.core.Puck
 import zenith.core.RadarData
 import zenith.core.RadarIndex
+import zenith.core.RadarNotice
 import zenith.core.RadarPack
 import zenith.core.RainDetector
 import zenith.core.ReleaseNotes
@@ -511,6 +513,27 @@ object Bridge {
     fun voiceSample(): String = Speech.SAMPLE
 
     fun rainSpoken(raining: Boolean): String = RainDetector.spoken(raining)
+
+    // ---- Inside LiveContainer, or without the Live Activity (ContainerLink, RadarNotice) ----
+
+    fun containerCarLink(scheme: String, bundle: String, container: String): String = ContainerLink.car(scheme, bundle, container)
+
+    fun containerLauncher(scheme: String): String = ContainerLink.launcher(scheme)
+
+    fun isCarLink(url: String): Boolean = ContainerLink.isCar(url)
+
+    fun radarNotice(): RadarNotice = RadarNotice()
+
+    /** 1: post the notification of [radar] (empty: none announced); -1: take it away; 0: nothing to do. */
+    fun radarNoticeStep(notice: RadarNotice, radar: String, inFront: Boolean): Int =
+        when (notice.update(radar.ifEmpty { null }, inFront)) {
+            RadarNotice.Step.POST -> 1
+            RadarNotice.Step.REMOVE -> -1
+            RadarNotice.Step.NONE -> 0
+        }
+
+    /** [limitKmh] -1 when unknown. */
+    fun radarNoticeText(limitKmh: Int, road: String): String = RadarNotice.text(limitKmh.takeIf { it >= 0 }, road)
 
     // ---- Updates ----
 

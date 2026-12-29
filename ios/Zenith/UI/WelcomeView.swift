@@ -3,13 +3,14 @@ import SwiftUI
 
 /** The pages of the welcome, in the order they come. Between the two ends, one authorization each. */
 private enum WelcomePage: Int, CaseIterable, Comparable {
-    case hello, location, notifications, motion, appleMusic, ready
+    case hello, container, location, notifications, motion, appleMusic, ready
 
     static func < (a: WelcomePage, b: WelcomePage) -> Bool { a.rawValue < b.rawValue }
 
     var symbol: String {
         switch self {
         case .hello, .ready: "checkmark"
+        case .container: "shippingbox.fill"
         case .location: "location.fill"
         case .notifications: "bell.fill"
         case .motion: "car.fill"
@@ -20,7 +21,7 @@ private enum WelcomePage: Int, CaseIterable, Comparable {
     /** What it shows of Zenith at work; the first and last pages have a big disc alone. */
     var scene: WelcomeScene.Kind? {
         switch self {
-        case .hello, .ready: nil
+        case .hello, .container, .ready: nil
         case .location: .drive
         case .notifications: .notice
         case .motion: .car
@@ -31,6 +32,7 @@ private enum WelcomePage: Int, CaseIterable, Comparable {
     var tint: Color {
         switch self {
         case .hello, .notifications: WelcomeInk.color(0xFF453A)
+        case .container: WelcomeInk.color(0x5E5CE6)
         case .location: WelcomeInk.color(0x0A84FF)
         case .motion: WelcomeInk.color(0x30B0C7)
         case .appleMusic: WelcomeInk.color(0xFF375F)
@@ -62,7 +64,8 @@ private struct WelcomeStep {
 /**
  * The welcome: it presents Zenith while it asks. One authorization a page, each with a little scene of
  * what it opens ([WelcomeScene]) and its reason in plain words before iOS's own window, a big "Continuer" that asks it, and the next page by itself once it is granted (port of Welcome.kt).
- * All are required but Apple Music, advised; those granted already are never shown. [returning]:
+ * All are required but Apple Music, advised; those granted already are never shown. Inside
+ * LiveContainer, a page first says what is lost there, and the exact position alone is required. [returning]:
  * something was taken back, its page alone comes, outside a drive.
  */
 struct WelcomeView: View {
@@ -88,7 +91,7 @@ struct WelcomeView: View {
     init(returning: Bool, onDone: @escaping () -> Void) {
         self.returning = returning
         self.onDone = onDone
-        let first = WelcomePage.allCases.first { Self.wanted($0) && !Self.granted($0) && $0 != .appleMusic }
+        let first = WelcomePage.allCases.first { Self.wanted($0) && !Self.granted($0) && Self.required($0) }
         _page = State(initialValue: returning ? first ?? .ready : .hello)
     }
 
@@ -113,7 +116,7 @@ struct WelcomeView: View {
                     .frame(height: 44)
                     .padding(.horizontal, 20)
                     ZStack {
-                        WelcomeBody(page: page, step: shown, low: low, returning: returning, startsAlone: Self.wanted(.motion))
+                        WelcomeBody(page: page, step: shown, low: low, returning: returning, startsAlone: Self.wanted(.motion) && !LiveContainer.inside)
                             .id(page)
                             .transition(slide)
                     }
@@ -209,8 +212,18 @@ struct WelcomeView: View {
     private static func wanted(_ page: WelcomePage) -> Bool {
         switch page {
         case .hello, .ready: false
+        case .container: LiveContainer.inside
         case .motion: SettingsStore.shared.motionWanted && CMMotionActivityManager.isActivityAvailable()
         default: true
+        }
+    }
+
+    /** Zenith does not go on without it; missing alone, anything else never brings the welcome back. */
+    private static func required(_ page: WelcomePage) -> Bool {
+        switch page {
+        case .hello, .container, .appleMusic, .ready: false
+        case .location: true
+        case .notifications, .motion: !LiveContainer.inside
         }
     }
 
@@ -218,7 +231,8 @@ struct WelcomeView: View {
         let p = Permissions.shared
         switch page {
         case .hello, .ready: return true
-        case .location: return p.location == .always && p.servicesOn
+        case .container: return SettingsStore.shared.containerTold
+        case .location: return p.location == .always && p.servicesOn && p.precise
         case .notifications: return p.notifications
         case .motion: return p.motion
         case .appleMusic: return p.appleMusic
@@ -230,9 +244,11 @@ struct WelcomeView: View {
         switch page {
         case .hello, .ready:
             break
+        case .container:
+            settings.containerTold = true
         case .location:
-            // Location Services off: only the iOS settings can turn them on.
-            if !permissions.servicesOn { return permissions.openSettings() }
+            // Location Services off, or an approximate position: only the iOS settings can change them.
+            if !permissions.servicesOn || !permissions.precise { return permissions.openSettings() }
             let upgrading = permissions.location == .whenInUse
             permissions.requestLocation()
             guard upgrading else { return }
@@ -252,11 +268,20 @@ struct WelcomeView: View {
     // MARK: - The words
 
     private func step(_ page: WelcomePage) -> WelcomeStep? {
-        guard Self.wanted(page) else { return nil }
-        let granted = Self.granted(page)
+        guard Self.wanted(page), !returning || Self.required(page) else { return nil }
+        let inside = LiveContainer.inside
+        let granted = Self.granted(page) || (returning && page == .location && permissions.locationEnough)
         switch page {
         case .hello, .ready:
             return nil
+        case .container:
+            return WelcomeStep(
+                title: "Tu es dans LiveContainer",
+                text: "Radars, voix, limites et carte fonctionnent. Il manque l'activité en direct, Siri et le démarrage quand Zenith est " +
+                    "fermé ; ta musique et la petite fenêtre ne sont pas garanties. Pour tout avoir, installe Zenith avec BariStore.",
+                hint: "Dans LiveContainer : appui long sur Zenith › Settings › active « Fix Local Notification »",
+                granted: granted, action: "J'ai compris"
+            )
         case .location:
             // iOS calls the app refused when the whole Location Services switch is off.
             if !permissions.servicesOn {
@@ -264,6 +289,14 @@ struct WelcomeView: View {
                     title: "La localisation est éteinte",
                     text: "Le service de localisation de l'iPhone est coupé : aucune position, donc aucune alerte.",
                     hint: "Réglages › Confidentialité et sécurité › Service de localisation : allume-le, puis reviens ici",
+                    granted: granted, action: "Ouvrir les réglages"
+                )
+            }
+            if !permissions.precise {
+                return WelcomeStep(
+                    title: "Position exacte",
+                    text: "iOS ne donne qu'une position approximative, à plusieurs kilomètres près : impossible de reconnaître ta route et ses radars.",
+                    hint: "Position › active « Position exacte », puis reviens ici",
                     granted: granted, action: "Ouvrir les réglages"
                 )
             }
@@ -278,9 +311,11 @@ struct WelcomeView: View {
             case .whenInUse:
                 return WelcomeStep(
                     title: "Encore « Toujours »",
-                    text: "Zenith peut alors démarrer seul quand tu roules, même fermé, et garder ses alertes écran éteint.",
+                    text: inside
+                        ? "Zenith peut alors démarrer seul quand tu roules, tant qu'il reste ouvert en arrière-plan. Le choix vaut pour toutes les applis de LiveContainer."
+                        : "Zenith peut alors démarrer seul quand tu roules, même fermé, et garder ses alertes écran éteint.",
                     hint: "Choisis « Toujours ». Si les réglages s'ouvrent : Position › Toujours, puis reviens ici",
-                    granted: granted
+                    granted: granted, optional: inside
                 )
             case .notAsked, .always:
                 return WelcomeStep(
@@ -293,26 +328,30 @@ struct WelcomeView: View {
         case .notifications:
             let refused = permissions.notificationsAsked && !granted
             return WelcomeStep(
-                title: "Prévenu quand il démarre",
-                text: "Quand Zenith démarre seul en voiture, une notification te le dit : une touche ouvre la petite fenêtre.",
-                hint: refused ? "Notifications › Autoriser les notifications, puis reviens ici" : "Touche « Autoriser »",
-                granted: granted, action: refused ? "Ouvrir les réglages" : "Continuer"
+                title: inside ? "Les radars en notification" : "Prévenu quand il démarre",
+                text: inside
+                    ? "Le radar annoncé s'affiche par-dessus Waze et sur l'écran verrouillé, à la place de l'activité en direct."
+                    : "Quand Zenith démarre seul en voiture, une notification te le dit : une touche ouvre la petite fenêtre.",
+                hint: refused ? "Notifications › Autoriser les notifications, puis reviens ici"
+                    : inside ? "Rien ne s'affiche ? Active « Fix Local Notification » dans LiveContainer, puis rouvre Zenith"
+                    : "Touche « Autoriser »",
+                granted: granted, optional: inside, action: refused ? "Ouvrir les réglages" : "Continuer"
             )
         case .motion:
             let refused = permissions.motionAsked && !granted
             return WelcomeStep(
                 title: "Il démarre tout seul",
-                text: "Dès que tu roules en voiture, Zenith se lance, même fermé, presque sans batterie. iOS appelle cela « Mouvements et forme ».",
+                text: inside
+                    ? "Dès que tu roules en voiture, Zenith se lance, tant qu'il reste ouvert en arrière-plan. iOS appelle cela « Mouvements et forme »."
+                    : "Dès que tu roules en voiture, Zenith se lance, même fermé, presque sans batterie. iOS appelle cela « Mouvements et forme ».",
                 hint: refused ? "Active « Mouvements et forme », puis reviens ici" : "Touche « Autoriser »",
-                granted: granted, action: refused ? "Ouvrir les réglages" : "Continuer"
+                granted: granted, optional: inside, action: refused ? "Ouvrir les réglages" : "Continuer"
             )
         case .appleMusic:
-            // Missing alone, it never brings the welcome back.
-            guard !returning else { return nil }
             let refused = permissions.appleMusicAsked && !granted
             return WelcomeStep(
                 title: "Ta musique",
-                text: "Le titre d'Apple Music, sa pochette et ses commandes pendant la conduite, sans compte. Conseillé. Spotify se connecte juste après, sur l'accueil.",
+                text: "Le titre d'Apple Music, sa pochette et ses commandes pendant la conduite, sans compte. \(inside ? "Pas garanti dans LiveContainer, ça vaut l'essai" : "Conseillé"). Spotify se connecte juste après, sur l'accueil.",
                 hint: refused ? "Active « Médias et Apple Music », puis reviens ici" : "Touche « Autoriser »",
                 granted: granted, optional: true, action: refused ? "Ouvrir les réglages" : "Continuer"
             )

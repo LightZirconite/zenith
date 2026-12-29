@@ -33,16 +33,10 @@ final class Updater {
     /** Zenith as the source names it: once signed with an Apple ID, the installed identifier ends with its team. */
     private static let bundleID = "io.github.lightzirconite.zenith"
 
-    /**
-     * Zenith runs inside LiveContainer, not installed by iOS: its bundle lies in LiveContainer's own files.
-     * Its updates come from LiveContainer's sources: BariStore would install a second Zenith beside it.
-     */
-    static let inLiveContainer = !Bundle.main.bundlePath.contains("/Bundle/Application/")
-
     private(set) var state = UpdateState.idle
     /** The window that offers the new build is due: not put off, nor handed to BariStore, a moment ago. */
     private(set) var offered = false
-    /** a-Shell, where BariStore runs, did not open when asked to: the window says what to do instead. */
+    /** a-Shell, where BariStore runs (or LiveContainer's own screen), did not open when asked to: the window says what to do instead. */
     private(set) var storeMissing = false
     @ObservationIgnored private var checking = false
     @ObservationIgnored private var lastCheck = Date.distantPast
@@ -196,16 +190,12 @@ final class Updater {
 
     /**
      * Opens Zenith's page in BariStore (its source added if it is not there yet), which installs the new
-     * build over this one; never during a drive (it would end).
+     * build over this one; never during a drive (it would end). Inside LiveContainer, its own screen
+     * instead, where its sources are: BariStore would install a second Zenith beside this one.
      */
     func install() {
-        if Self.inLiveContainer {
-            // The window says how; nothing can be opened from here.
-            offered = available
-            return
-        }
-        guard !DriveModel.shared.running, available,
-              let url = Self.storeLink("sourceapp", Self.sourceURL.absoluteString, Self.bundleID) else {
+        let store = LiveContainer.inside ? LiveContainer.launcher : Self.storeLink("sourceapp", Self.sourceURL.absoluteString, Self.bundleID)
+        guard !DriveModel.shared.running, available, let url = store else {
             UiSound.failed()
             return
         }
@@ -305,16 +295,14 @@ struct UpdateWindow: View {
                 words
                 ScrollView { words }
             }
-            if !Updater.inLiveContainer {
-                Text("Installer maintenant")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .glass(button, color: Self.green)
-                    .tap(shape: button, sound: .open, glow: PressShade, action: onInstall)
-                    .padding(.top, 18)
-            }
-            if !late || updater.storeMissing || Updater.inLiveContainer { later(button) }
+            Text(LiveContainer.inside ? "Ouvrir LiveContainer" : "Installer maintenant")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.black)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .glass(button, color: Self.green)
+                .tap(shape: button, sound: .open, glow: PressShade, action: onInstall)
+                .padding(.top, 18)
+            if !late || updater.storeMissing || LiveContainer.inside { later(button) }
         }
     }
 
@@ -359,16 +347,23 @@ struct UpdateWindow: View {
                     .padding(.top, 10)
             }
             line(
-                Updater.inLiveContainer
-                    ? "Ferme Zenith, ouvre LiveContainer, puis installe la nouvelle version depuis ses sources."
-                    : updater.storeMissing
-                    ? "BariStore ne s'est pas ouvert. Ouvre a-Shell et tape « baristore » : la mise à jour t'y attend."
-                    : "BariStore s'ouvre dans a-Shell et te demande de confirmer. Zenith se ferme un instant : rouvre-le ensuite.",
+                how,
                 size: 14, color: updater.storeMissing ? Self.orange : Zen.dim
             )
             .padding(.top, low ? 8 : 14)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var how: String {
+        if LiveContainer.inside {
+            return updater.storeMissing
+                ? "LiveContainer ne s'est pas ouvert. Ferme Zenith, ouvre LiveContainer, puis installe Zenith depuis ses sources."
+                : "Zenith se ferme et LiveContainer s'ouvre : dans ses sources, installe Zenith par-dessus l'ancien."
+        }
+        return updater.storeMissing
+            ? "BariStore ne s'est pas ouvert. Ouvre a-Shell et tape « baristore » : la mise à jour t'y attend."
+            : "BariStore s'ouvre dans a-Shell et te demande de confirmer. Zenith se ferme un instant : rouvre-le ensuite."
     }
 
     private func line(_ text: String, size: CGFloat, weight: Font.Weight = .regular, color: Color) -> some View {

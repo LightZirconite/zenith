@@ -93,6 +93,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private var lastNearbyMs: Int64 = 0
     private var coastTimer: DispatchSourceTimer?
 
+    /** The start under way comes from a link that opens Zenith: no notification to say so. */
+    private var linked = false
     /** Fixes handed to the drive queue and not yet taken up. */
     private let queuedLock = NSLock()
     private var queuedFixes = 0
@@ -203,7 +205,19 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         }
         remindUpdate()
         // Started by itself (car, riding, or picked up again), Zenith in the background: a notification says so and opens it.
-        if (origin == .car || origin == .motion || self.resumed) && !practice && UIApplication.shared.applicationState != .active { notifyStarted() }
+        if (origin == .car || origin == .motion || self.resumed) && !practice && !linked && UIApplication.shared.applicationState != .active { notifyStarted() }
+    }
+
+    /**
+     * The car connected, said by the Shortcuts automation that opens LiveContainer's link: the drive
+     * starts, Zenith on screen. A new connection is a new trip: what "Arrêter" had paused is over.
+     */
+    func startFromCarLink() {
+        guard settings.autoStart else { return }
+        settings.autoPauseSince = 0
+        linked = true
+        start(origin: .car)
+        linked = false
     }
 
     /** Volume, music and Live Activity of a drive that shows; none of them in the practice. */
@@ -229,7 +243,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         UIApplication.shared.isIdleTimerDisabled = true
         markAlive(force: true)
         present()
-        if origin != .hand && UIApplication.shared.applicationState != .active { notifyStarted() }
+        if origin != .hand && !linked && UIApplication.shared.applicationState != .active { notifyStarted() }
         remindUpdate()
     }
 
@@ -268,13 +282,13 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     /**
      * Does the position allow this drive? A [simulated] one needs none; a drive started by itself
      * runs in the background, where only "Toujours" keeps the GPS on; by hand (the practice too),
-     * "Lorsque l'app est active" is enough.
+     * "Lorsque l'app est active" is enough. Inside LiveContainer the car starts it with Zenith on screen.
      */
     private static func mayLocate(_ origin: DriveOrigin, simulated: Bool) -> Bool {
         if simulated { return true }
         switch CLLocationManager().authorizationStatus {
         case .authorizedAlways: return true
-        case .authorizedWhenInUse: return origin == .hand || origin == .practice
+        case .authorizedWhenInUse: return origin == .hand || origin == .practice || (origin == .car && LiveContainer.inside)
         default: return false
         }
     }
@@ -481,8 +495,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
      * ends whatever the setting.
      */
     private func endByItself(falseStart: Bool = false) {
-        // A drive started by the car ends when the car disconnects instead.
-        guard running, origin != .car, !ending, falseStart || settings.autoStop else { return }
+        // A drive started by the car ends when the car disconnects instead; LiveContainer never hears of it.
+        guard running, origin != .car || LiveContainer.inside, !ending, falseStart || settings.autoStop else { return }
         ending = true
         NSLog("Zenith: drive over, stopping by itself")
         stop(stillRiding: falseStart)
