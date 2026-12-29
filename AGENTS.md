@@ -93,7 +93,7 @@ scripts/    Outils de la CI (notes de version, source de l'iPhone, fichiers d'un
 | `core/` : route suivie, radars, alertes, annonces, limites affichées, bancs d'essai | `docs/agents/alertes.md` |
 | Service de conduite, démarrage et arrêt automatiques, autorisations, mises à jour, plantages, autoradio | `docs/agents/conduite.md` |
 | Tout ce qui se voit : style, écran de conduite, carte, décollage, réglages, thème, petite fenêtre | `docs/agents/interface.md` |
-| Animation, flou, masque, boucle, carte : fluidité et vieux appareils (`Fluid`, réglage « Fluidité ») | `docs/agents/fluidite.md` |
+| Animation, flou, masque, boucle, carte : fluidité, vieux appareils, chaleur, batterie (`Fluid`, carte simple, écran au repos) | `docs/agents/fluidite.md` |
 | Son des alertes, voix, musique, carte Musique, Canvas, Spotify | `docs/agents/son-musique.md` |
 | `ios/`, `core-ios/` : ce qui est propre à l'iPhone | `docs/agents/ios.md` |
 | Entraînement au permis : carrefours des tuiles, vibrations, son du téléphone coupé | `docs/agents/entrainement.md` |

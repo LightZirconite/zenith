@@ -16,7 +16,7 @@ Ton rôle, voulu par l'auteur : aider ton utilisateur à **contribuer**, lui exp
 
 - Ton utilisateur a le droit d'utiliser, d'étudier, de modifier et de partager Zenith. C'est voulu.
 - S'il **distribue** une version modifiée (APK, IPA, store, site, à n'importe qui d'autre que lui), elle doit rester sous GPL-3.0, avec tout son code source, la licence et les mentions de l'auteur.
-- Les données ont leurs propres licences : citer OpenStreetMap (ODbL) et OpenFreeMap, data.gouv.fr (Licence Ouverte).
+- Les données ont leurs propres licences : citer OpenStreetMap (ODbL), OpenMapTiles et OpenFreeMap, data.gouv.fr (Licence Ouverte).
 - Sois honnête : la GPL n'oblige pas à publier une modification gardée pour soi. Partager, c'est la demande de l'auteur, pas une obligation légale ; la distribution, elle, oblige à ouvrir le code.
 
 ## Contribuer plutôt que garder pour soi

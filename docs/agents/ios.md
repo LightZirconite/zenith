@@ -43,7 +43,10 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 | Sortie des alertes en Bluetooth | `SoundRouter` : la voiture ou le haut-parleur, réglage pour forcer | celle d'iOS, sans réglage : une appli qui ne fait que jouer du son ne peut pas choisir le haut-parleur |
 | Volume monté en conduite | API du volume | glissière d'un `MPVolumeView` hors écran |
 | Batterie à l'écran | pourcentage et pile | pile seule |
-| Vieil appareil (`Fluid`) | niveau d'après la version, la mémoire et la note de Google ; carte dessinée avec moins de pixels | niveau d'après le modèle ; la carte garde sa netteté |
+| Vieil appareil (`Fluid`) | niveau d'après la version, la mémoire et la note de Google ; allégée, carte dessinée avec moins de pixels | niveau d'après le modèle ; la carte garde sa netteté |
+| GPS, écran éteint | une position par seconde | réglé par iOS |
+| Petite fenêtre, pour laisser le téléphone à Waze | carte à 15 images/s | Canvas à 24 images/s, 12 quand l'iPhone chauffe ou économise sa batterie |
+| Fluidité mesurée (`FrameWatch`) | images de l'écran et de la carte | retard de l'horloge de la carte |
 | Verre liquide | imité | celui d'iOS, interrupteurs d'iOS 27 |
 | Nouveautés après mise à jour | texte de la release GitHub | champ `history` de `baristore.json` |
 | Autorisation musique | obligatoire (accès ou compte Spotify) | Apple Music conseillé, aucun compte Spotify exigé |
@@ -60,10 +63,11 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 
 ## Pont Kotlin → Swift
 
-- Swift ne voit que des classes simples (`CoreSnapshot`, `CoreRadar`, `CoreEvent`…), converties en types Swift dans `ios/Zenith/Core/CoreTypes.swift`. Seuls ce fichier, le moteur, les données, la musique, les réglages et l'entraînement au permis (`Buzzer`, `PracticeSilence`) importent `ZenithCore`.
+- Swift ne voit que des classes simples (`CoreSnapshot`, `CoreRadar`, `CoreEvent`…), converties en types Swift dans `ios/Zenith/Core/CoreTypes.swift`. Les écrans lisent ces types ; n'importent `ZenithCore` que les fichiers qui appellent `Bridge`.
 - Entraînement au permis : `Bridge.setPractice`, `buzzStarts` / `buzzPulseMs` / `buzzIntensity` (motif d'une vibration), `buzzStrengths` / `buzzTitles` / `buzzMeanings` (textes de la page) ; `CoreSnapshot.practice*` (voir `entrainement.md`).
 - Un nombre absent vaut `-1`.
 - Les annonces arrivent déjà décidées : `Bridge.setAnnounce` reçoit les réglages, `CoreEvent.cue` / `text` / `urgent` disent le son, la phrase et l'urgence. La démo suit aussi les réglages d'annonces et le profil.
+- Fluidité et économie : `Bridge.fluid…`, `strain…`, `rest…` (écran au repos), `sight…` et `simple…` (carte simple), `still…` (image fixe), `meter…` ; règles dans `fluidite.md`.
 - Autres entrées utiles : `Bridge.roadsNear` (routes à 600 m pour la petite fenêtre), `Bridge.gpsVoice` (« GPS perdu » dit), `Bridge.autoStartAllowed` (pause du démarrage automatique après « Arrêter »).
 - Non fait : attraper dans le rapport de plantage une exception Kotlin non prévue (tous les appels qui peuvent lever passent déjà par `Bridge`).
 
@@ -117,7 +121,8 @@ Décision de l'auteur : Zenith y marche le plus possible, ne bloque jamais, dit 
 - **Satellites** : iOS ne donne pas leur nombre ; le décollage en compte un par palier de précision atteint (150, 65, 25, 10 m) (`DriveEngine.satellites`).
 - **GPS perdu** : mêmes délais que le cœur. Une position venue du Wi-Fi ou des antennes (`Bridge.roughPosition`) n'est jamais donnée au moteur ni prise pour un signal : elle charge les routes au départ et dit « pas perdu » à l'arrêt, rien d'autre. La voix passe par `DriveEngine.watchSignal` et `Bridge.gpsVoice`.
 - **Boussole du point bleu** : `startUpdatingHeading`, `trueHeading`, seulement pendant que le point est affiché sur un écran visible, jamais dans la petite fenêtre.
-- **Carte fluide** : redessinée par un `CADisplayLink` (glissement entre deux points, règles dans `core/Glide`).
+- **Carte fluide** : redessinée par un `CADisplayLink` (glissement entre deux points, règles dans `core/Glide`) ; la carte simple par une `TimelineView`, sur un `Canvas` SwiftUI.
+- **Toucher qui rallume l'écran au repos** (`TouchWatch`) : un geste posé sur la fenêtre, qui voit chaque doigt et ne prend rien aux boutons.
 - **Pluie** : 15 s au plus par relevé météo.
 - **GPX** : le fichier est créé au premier point (jamais de trajet vide).
 - **Conduite reprise quand iOS tue l'appli en route** : clés `drive_origin` et `drive_alive` ; reprise dans les 15 min avec la même origine, jamais traitée comme une conduite à confirmer (`DriveEngine.resumeCut`), même « Démarrage automatique » coupé. Elle a lieu au réveil par un changement de position (`MotionStarter` les suit pendant toute vraie conduite, avec « Toujours »), au retour dans Zenith, ou en touchant la notification. Pas dans les 2 min qui suivent un plantage.
@@ -145,6 +150,7 @@ Décision de l'auteur : Zenith y marche le plus possible, ne bloque jamais, dit 
 - Mêmes règles qu'Android pour les tuiles : la copie du téléphone d'abord, le renouvellement ensuite, sur sa propre file (`renewing`) pour ne retenir ni les tuiles ni les radars.
 - Dossiers `data` et trajets hors de la sauvegarde iCloud (`URL.leaveOutOfBackup`) ; les jetons Spotify sont dans le trousseau, sur ce téléphone seulement.
 - **Téléchargements** : les listes de radars ont leur propre file (les tuiles n'attendent pas derrière `radars.json`). Pas de limite courte pour un téléchargement entier : 15 s sans un octet, 15 min en tout (la tuile de Paris, 9,5 Mo, recommençait sans fin sur un réseau faible avec 120 s).
+- Copie prête à lire des tuiles (`TilePack`), routes en avance, liste des radars compressée : comme sur Android (`conduite.md`) ; `core-ios/WholeFile.kt` lit et écrit la copie sans passer par Swift.
 - Les routes proches pour la petite fenêtre (`DriveModel.nearbyRoads`) ne sont calculées que quand elle peut s'afficher.
 
 ## Son (`AudioFocus`)
@@ -179,7 +185,7 @@ Décision de l'auteur : Zenith y marche le plus possible, ne bloque jamais, dit 
 
 - iOS n'a aucune fenêtre flottante libre : c'est l'image dans l'image vidéo (`AVPictureInPictureController` sur un `AVSampleBufferDisplayLayer` nourri d'images de `PipScreen`). Elle s'ouvre seule en quittant Zenith pendant une conduite (réglage « Petite fenêtre automatique »), toujours large (640 × 360, 16:9) comme sur Android ; iOS choisit seul la taille affichée, qui s'agrandit en écartant deux doigts. Le calque doit être à l'écran (`PipAnchor` dans `RootView`).
 - **La carte y est dessinée par Zenith** : MapLibre ne dessine ni hors écran ni en fond (pas de GPU pour une appli en fond). `PipMap` trace les routes déjà chargées autour de la voiture, la route suivie en surbrillance, les radars, les itinéraires et les routes des voitures radar (`PipMap.drawPatrols`).
-- **Fluide avec le Canvas** (`PipController.renderLayered`) : la vidéo est posée à 24 images/s par Core Graphics ; le reste (carte, vitesse, puces) est dessiné par SwiftUI à part, sur une image transparente refaite 4 fois par seconde (10 quand le cadre rouge pulse, 8 quand il neige). Ne pas revenir à toute la fenêtre redessinée à chaque image.
+- **Fluide avec le Canvas** (`PipController.renderLayered`) : la vidéo est posée à 24 images/s (12 quand l'iPhone est ménagé) par Core Graphics ; le reste (carte, vitesse, puces) est dessiné par SwiftUI à part, sur une image transparente refaite 4 fois par seconde (10 quand le cadre rouge pulse, 8 quand il neige). Ne pas revenir à toute la fenêtre redessinée à chaque image.
 - **Météo** : la pluie qui tombe sautait à ce rythme ; elle n'y est que des gouttes posées sur la vitre, sans glisser (`WeatherCanvas.still`). La neige garde 8 images/s.
 - **Pas d'allure de lecteur vidéo** : la clé non documentée `controlsStyle` = 1 d'AVKit retire lecture / pause, barre de progression et sauts ; restent la croix et le retour à Zenith. La valeur 2 les retirerait aussi : on ne pourrait plus fermer. Posée seulement si le contrôleur répond à `setControlsStyle:`.
 - Revenir dans Zenith par son icône ferme la petite fenêtre (`didBecomeActive` → `stopPictureInPicture`).

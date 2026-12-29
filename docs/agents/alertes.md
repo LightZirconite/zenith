@@ -227,6 +227,7 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 
 - Lecture en flux (`RoadTiles.parse(CharSource)`), points dans un seul tableau (`PointList`), noms et limites partagés, index par nœud en deux tableaux triés (`RoadNetwork.segmentsAt`).
 - Seules les tuiles à moins de 12 km restent chargées (`KEEP_M` sur Android, `keepM` sur iOS).
+- Rouvertes depuis une copie prête à lire faite par le téléphone (`TilePack`, règles dans `conduite.md`) : mêmes segments, comparés par les tests.
 - Mesuré le 01/12/2026 sur Paris et ses 8 voisines : 310 → 129 Mo, lecture identique à l'ancienne (486 000 segments comparés). Avant, deux plantages `OutOfMemoryError` sur un tas de 256 Mo.
 
 ## Bancs d'essai (`core/src/jvm`)
