@@ -527,7 +527,7 @@ object Bridge {
     /** The same in one short sentence, for the window that offers the update; empty if it says nothing. */
     fun updateSummary(text: String): String = runCatching { ReleaseNotes.summary(text) }.getOrDefault("")
 
-    /** The [latest] build is not to be offered now: put off or handed to SideStore [agoMs] ago, for [holdMs]. */
+    /** The [latest] build is not to be offered now: put off or handed to BariStore [agoMs] ago, for [holdMs]. */
     fun updateHeld(latest: Long, installed: Long, refused: Long, agoMs: Long, holdMs: Long): Boolean =
         UpdateStep.of(latest, installed, refused, agoMs, kept = false, forced = false, holdMs = holdMs) == UpdateStep.REFUSED
 

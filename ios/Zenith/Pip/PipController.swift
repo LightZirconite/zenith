@@ -152,7 +152,7 @@ final class PipController: NSObject {
     /**
      * The window is Zenith, not a video: no play / pause, no progress bar, no skip buttons; only
      * iOS's close and back-to-Zenith remain. There is no public way: `controlsStyle` (1) is AVKit's
-     * own undocumented key, used by many apps (Zenith is installed through SideStore, no review).
+     * own undocumented key, used by many apps (Zenith is installed through BariStore, no review).
      * Set only if the controller still answers to it, so a future iOS without it changes nothing
      * instead of crashing (an unknown key would raise).
      */

@@ -1,5 +1,5 @@
 # Xcode project of the iOS app, generated on the macOS runner (xcodegen generate): no .xcodeproj in git.
-# Built unsigned by .github/workflows/ios.yml; SideStore signs it on the phone with a free Apple ID.
+# Built unsigned by .github/workflows/ios.yml; BariStore signs it on the phone with a free Apple ID.
 name: Zenith
 options:
   bundleIdPrefix: io.github.lightzirconite
@@ -95,7 +95,6 @@ targets:
         LSApplicationQueriesSchemes:
           - waze
           - comgooglemaps
-          - sidestore
           - spotify
           - music
           - shortcuts

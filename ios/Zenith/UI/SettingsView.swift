@@ -570,8 +570,8 @@ struct SettingsView: View {
             ) { settings.autoPip = $0 }
             SettingsSeparator()
             if !LiveActivityManager.installed {
-                // SideStore's "Remove extension" at the install takes the Live Activity away with it.
-                SettingsInfoRow(icon: .liveActivity, title: "Activité en direct", text: "Indisponible : l'extension a été retirée à l'installation")
+                // Removing the extensions at the install takes the Live Activity away with it.
+                SettingsInfoRow(icon: .liveActivity, title: "Activité en direct", text: Updater.inLiveContainer ? "Indisponible dans LiveContainer" : "Indisponible : l'extension a été retirée à l'installation")
             } else {
                 SettingsToggleRow(
                     icon: .liveActivity,
@@ -596,12 +596,14 @@ struct SettingsView: View {
             SettingsActionRow(label: "Rechercher maintenant") { updater.check() }
             SettingsSeparator()
             SettingsActionRow(label: "Nouveautés de la version \(updater.currentVersion)", sound: .open) { WhatsNew.shared.open() }
-            if updateAvailable {
+            if updateAvailable && !Updater.inLiveContainer {
                 SettingsSeparator()
-                SettingsActionRow(label: "Installer avec SideStore", sound: .open) { updater.install() }
+                SettingsActionRow(label: "Installer avec BariStore", sound: .open) { updater.install() }
             }
-            SettingsSeparator()
-            SettingsActionRow(label: "Ajouter la source à SideStore", sound: .open) { updater.addSource() }
+            if !Updater.inLiveContainer {
+                SettingsSeparator()
+                SettingsActionRow(label: "Ajouter la source à BariStore", sound: .open) { updater.addSource() }
+            }
             if let trip {
                 SettingsSeparator()
                 SettingsInfoRow(icon: .trip, title: "Dernier trajet", text: "Envoie-le si une alerte a manqué ou était fausse")
@@ -802,14 +804,15 @@ struct SettingsView: View {
         var parts = ["Petite fenêtre automatique désactivée : elle ne s'ouvre qu'avec les boutons Waze ou Maps de l'écran " +
             "de conduite. Un pincement la redimensionne."]
         if !LiveActivityManager.installed {
-            parts.append("Activité en direct : l'extension a été retirée à l'installation. Pour l'écran verrouillé et la Dynamic " +
-                "Island, réinstalle Zenith depuis SideStore en choisissant « Keep extension » (un App ID de plus, une seule fois).")
+            parts.append((Updater.inLiveContainer ? "" : "Activité en direct : l'extension a été retirée à l'installation. ") + "Pour l'écran verrouillé et la Dynamic " +
+                "Island, réinstalle Zenith depuis BariStore en gardant ses extensions.")
         }
         return parts.joined(separator: "\n\n")
     }
 
     private var applicationFooter: String {
-        var parts = ["Zenith cherche une nouvelle version à chaque ouverture, puis toutes les 2 minutes ; SideStore l'installe."]
+        var parts = ["Zenith cherche une nouvelle version à chaque ouverture, puis toutes les 2 minutes ; " +
+            (Updater.inLiveContainer ? "tu l'installes depuis les sources de LiveContainer." : "BariStore l'installe.")]
         if case .available(_, let notes) = updater.state {
             let what = Bridge.shared.updateSummary(text: notes)
             if !what.isEmpty { parts.append(what) }

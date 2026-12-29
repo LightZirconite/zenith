@@ -37,11 +37,10 @@ final class LiveActivityManager {
     private static let askEvery: TimeInterval = 5
 
     /**
-     * The widget extension is in the app: SideStore offers to remove extensions at the install (it
-     * saves an App ID of a free account), and the Live Activity goes with it.
+     * The widget extension is in the app, and iOS knows it (never inside LiveContainer): BariStore can leave the extensions out at the install, and the Live Activity goes with it.
      */
     static let installed: Bool = {
-        guard let plugins = Bundle.main.builtInPlugInsURL,
+        guard !Updater.inLiveContainer, let plugins = Bundle.main.builtInPlugInsURL,
               let names = try? FileManager.default.contentsOfDirectory(atPath: plugins.path) else { return false }
         return names.contains("ZenithLiveActivity.appex")
     }()

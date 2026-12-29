@@ -9,17 +9,18 @@ enum UpdateState: Equatable {
     case idle
     case checking
     case upToDate
-    /** A newer build is on the SideStore source. */
+    /** A newer build is on the source. */
     case available(version: String, notes: String)
     case failed(String)
 }
 
 /**
- * Updates through SideStore: the CI publishes each build on the "ios" release with a SideStore
- * source (sidestore.json). SideStore itself checks the source and notifies; Zenith also checks it
- * at each return to the front and every 2 minutes while in front, and its "Installer" button hands
- * the new IPA to SideStore (sidestore://install), which signs and installs it. iOS never lets an
- * app install itself: one tap in SideStore stays needed. On home, a window offers it (UpdateWindow);
+ * Updates through BariStore: the CI publishes each build on the "ios" release with a source in the
+ * AltStore format (sidestore.json, a name the installed versions read: never renamed). BariStore
+ * reads it when it is opened; Zenith checks it at each return to the front and every 2 minutes while
+ * in front, and its "Installer" button opens Zenith's page in BariStore, which signs and installs the
+ * new build. BariStore runs inside a-Shell: its links are a-Shell commands (ashell://). iOS never lets
+ * an app install itself: a confirmation in BariStore stays needed. On home, a window offers it (UpdateWindow);
  * put off, it comes back sooner each time (core UpdateReminder, as on Android). Whoever never opens
  * Zenith, because it starts by itself in the car, hears of it on the road (DriveEngine) and finds a
  * notification at the arrival, posted by Zenith itself. Main thread.
@@ -29,17 +30,24 @@ final class Updater {
     static let shared = Updater()
 
     static let sourceURL = URL(string: "https://github.com/LightZirconite/zenith/releases/download/ios/sidestore.json")!
+    /** Zenith as the source names it: once signed with an Apple ID, the installed identifier ends with its team. */
+    private static let bundleID = "io.github.lightzirconite.zenith"
+
+    /**
+     * Zenith runs inside LiveContainer, not installed by iOS: its bundle lies in LiveContainer's own files.
+     * Its updates come from LiveContainer's sources: BariStore would install a second Zenith beside it.
+     */
+    static let inLiveContainer = !Bundle.main.bundlePath.contains("/Bundle/Application/")
 
     private(set) var state = UpdateState.idle
-    /** The window that offers the new build is due: not put off, nor handed to SideStore, a moment ago. */
+    /** The window that offers the new build is due: not put off, nor handed to BariStore, a moment ago. */
     private(set) var offered = false
-    /** SideStore did not open when asked to: the window says what to do instead. */
-    private(set) var sideStoreMissing = false
+    /** a-Shell, where BariStore runs, did not open when asked to: the window says what to do instead. */
+    private(set) var storeMissing = false
     @ObservationIgnored private var checking = false
     @ObservationIgnored private var lastCheck = Date.distantPast
-    @ObservationIgnored private var downloadURL: URL?
     @ObservationIgnored private var latestBuild = 0
-    /** The build last handed to SideStore, and when. */
+    /** The build last handed to BariStore, and when. */
     @ObservationIgnored private var handedOver: (build: Int, at: Date)?
 
     private let defaults = UserDefaults.standard
@@ -56,7 +64,7 @@ final class Updater {
     /** The notification left at the arrival. */
     static let notice = "update"
 
-    /** The notification was touched: SideStore opens as soon as the check says what to install. */
+    /** The notification was touched: BariStore opens as soon as the check says what to install. */
     @ObservationIgnored private var wanted = false
 
     /** This build: "0.1.N". */
@@ -83,10 +91,7 @@ final class Updater {
                 defer { self.wanted = false }
                 // Offline, the update found before stays offered.
                 if kept, case .failed = found.state { return }
-                if let ipa = found.ipa {
-                    self.downloadURL = ipa
-                    self.latestBuild = found.build
-                }
+                if found.build > 0 { self.latestBuild = found.build }
                 self.state = found.state
                 if self.available { self.noteBehind() }
                 self.offered = self.available && self.due
@@ -146,7 +151,7 @@ final class Updater {
     /** Told now. */
     func reminded() { defaults.set(Int(Self.nowMs()), forKey: Self.remindedKey) }
 
-    /** At the arrival; a tap on it hands the update to SideStore. */
+    /** At the arrival; a tap on it hands the update to BariStore. */
     func postNotice() {
         let content = UNMutableNotificationContent()
         content.title = Bridge.shared.updateNoticeTitle(late: late)
@@ -158,7 +163,7 @@ final class Updater {
     /** Zenith is open: its window takes over. */
     func clearNotice() { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.notice]) }
 
-    /** The notification was touched: SideStore, once Zenith is in front (iOS opens another app only then). */
+    /** The notification was touched: BariStore, once Zenith is in front (iOS opens another app only then). */
     func installFromNotice() {
         guard !DriveModel.shared.running else { return }
         guard available else {
@@ -186,40 +191,53 @@ final class Updater {
         defaults.set(latestBuild, forKey: Self.putOffBuildKey)
         defaults.set(Date().timeIntervalSince1970, forKey: Self.putOffAtKey)
         offered = false
-        sideStoreMissing = false
+        storeMissing = false
     }
 
-    /** Hands the new IPA to SideStore, which installs it over this one; never during a drive (it would end). */
+    /**
+     * Opens Zenith's page in BariStore (its source added if it is not there yet), which installs the new
+     * build over this one; never during a drive (it would end).
+     */
     func install() {
-        guard !DriveModel.shared.running, let ipa = downloadURL,
-              var parts = URLComponents(string: "sidestore://install") else {
+        if Self.inLiveContainer {
+            // The window says how; nothing can be opened from here.
+            offered = available
+            return
+        }
+        guard !DriveModel.shared.running, available,
+              let url = Self.storeLink("sourceapp", Self.sourceURL.absoluteString, Self.bundleID) else {
             UiSound.failed()
             return
         }
-        parts.queryItems = [URLQueryItem(name: "url", value: ipa.absoluteString)]
-        guard let url = parts.url else { return }
         UiSound.open(url) { opened in
-            self.sideStoreMissing = !opened
+            self.storeMissing = !opened
             guard opened else { return }
             self.handedOver = (self.latestBuild, Date())
             self.offered = false
         }
     }
 
-    /** Adds Zenith's source to SideStore (once, from the settings). */
+    /** Adds Zenith's source to BariStore (once, from the settings). */
     func addSource() {
-        guard var parts = URLComponents(string: "sidestore://source") else { return }
-        parts.queryItems = [URLQueryItem(name: "url", value: Self.sourceURL.absoluteString)]
-        if let url = parts.url { UiSound.open(url) }
+        if let url = Self.storeLink("source", Self.sourceURL.absoluteString) { UiSound.open(url) }
+    }
+
+    /**
+     * "ashell://baristore%20open%20<kind>%20<part>…" (BariStore, docs/how-it-works.md, "Links"): a-Shell runs
+     * it as a command. ashell:// opens a-Shell or a-Shell mini, whichever is installed.
+     */
+    private static func storeLink(_ kind: String, _ parts: String...) -> URL? {
+        let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._")
+        let command = (["baristore", "open", kind] + parts).joined(separator: " ")
+        return command.addingPercentEncoding(withAllowedCharacters: plain).flatMap { URL(string: "ashell://" + $0) }
     }
 
     private struct Found {
         let state: UpdateState
-        var ipa: URL?
         var build = 0
     }
 
-    /** Zenith's entry in the SideStore source; nil: not reachable now. */
+    /** Zenith's entry in the source; nil: not reachable now. */
     static func source() async -> [String: Any]? {
         var request = URLRequest(url: sourceURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("Zenith", forHTTPHeaderField: "User-Agent")
@@ -230,7 +248,7 @@ final class Updater {
     }
 
     /**
-     * The texts of the builds after [since] and up to [upTo], as one. SideStore only lists the latest
+     * The texts of the builds after [since] and up to [upTo], as one. The source only lists the latest
      * builds; "history", kept beside them for Zenith, holds the texts of many more.
      */
     static func notes(_ app: [String: Any], since: Int, upTo: Int) -> String {
@@ -244,22 +262,21 @@ final class Updater {
         guard let app = await source(),
               let latest = (app["versions"] as? [[String: Any]])?.first,
               let version = latest["version"] as? String,
-              let build = Int(latest["buildVersion"] as? String ?? ""),
-              let url = (latest["downloadURL"] as? String).flatMap(URL.init(string:)) else {
-            return Found(state: .failed("Source SideStore injoignable"))
+              let build = Int(latest["buildVersion"] as? String ?? "") else {
+            return Found(state: .failed("Source des mises à jour injoignable"))
         }
         guard build > currentBuild else { return Found(state: .upToDate) }
-        return Found(state: .available(version: version, notes: notes(app, since: currentBuild, upTo: build)), ipa: url, build: build)
+        return Found(state: .available(version: version, notes: notes(app, since: currentBuild, upTo: build)), build: build)
     }
 }
 
 /**
  * A new version is on the source: a popup in the middle of home that sums it up in a sentence (the
- * detail comes once it is in, WhatsNewWindow), and one tap to hand it to SideStore (port of
- * UpdateWindow in Onboarding.kt, without its countdown: SideStore is another app, it only opens
+ * detail comes once it is in, WhatsNewWindow), and one tap to hand it to BariStore (port of
+ * UpdateWindow in Onboarding.kt, without its countdown: BariStore is another app, it only opens
  * from a tap). "Plus tard" says when the window comes back, steps back to a plain line of text once
  * the update has been put off twice, and is gone when more than two weeks late. Never a dead end:
- * SideStore not opening, or no network, gives home back.
+ * BariStore not opening, or no network, gives home back.
  */
 struct UpdateWindow: View {
     let version: String
@@ -288,14 +305,16 @@ struct UpdateWindow: View {
                 words
                 ScrollView { words }
             }
-            Text("Installer maintenant")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.black)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .glass(button, color: Self.green)
-                .tap(shape: button, sound: .open, glow: PressShade, action: onInstall)
-                .padding(.top, 18)
-            if !late || updater.sideStoreMissing { later(button) }
+            if !Updater.inLiveContainer {
+                Text("Installer maintenant")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .glass(button, color: Self.green)
+                    .tap(shape: button, sound: .open, glow: PressShade, action: onInstall)
+                    .padding(.top, 18)
+            }
+            if !late || updater.storeMissing || Updater.inLiveContainer { later(button) }
         }
     }
 
@@ -340,10 +359,12 @@ struct UpdateWindow: View {
                     .padding(.top, 10)
             }
             line(
-                updater.sideStoreMissing
-                    ? "SideStore ne s'est pas ouvert. Ouvre-le toi-même : la mise à jour t'y attend."
-                    : "SideStore s'ouvre et te demande de confirmer. Zenith se ferme un instant : rouvre-le ensuite.",
-                size: 14, color: updater.sideStoreMissing ? Self.orange : Zen.dim
+                Updater.inLiveContainer
+                    ? "Ferme Zenith, ouvre LiveContainer, puis installe la nouvelle version depuis ses sources."
+                    : updater.storeMissing
+                    ? "BariStore ne s'est pas ouvert. Ouvre a-Shell et tape « baristore » : la mise à jour t'y attend."
+                    : "BariStore s'ouvre dans a-Shell et te demande de confirmer. Zenith se ferme un instant : rouvre-le ensuite.",
+                size: 14, color: updater.storeMissing ? Self.orange : Zen.dim
             )
             .padding(.top, low ? 8 : 14)
         }

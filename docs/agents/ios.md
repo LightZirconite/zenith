@@ -9,7 +9,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 - **Même appli, autres moyens.** Chaque fichier Swift dit en tête de quel fichier Android il est le portage : mêmes noms, minutages, couleurs, sons et textes. Une modification se fait sur les deux applis dans le même push.
 - **Aucune règle réécrite en Swift.** Règles d'écran (`Cockpit`), moteur d'alertes, textes dits, démo, météo, GPX, choix du lecteur et Canvas viennent du cœur Kotlin par `Bridge`.
 - **Aucune exception Kotlin ne remonte dans Swift** : elle tue l'appli. Tout appel qui peut lever passe par `Bridge`, qui l'attrape.
-- **Pas de Mac, pas de compte Apple payant.** Le runner macOS de la CI est la seule compilation Swift ; l'IPA n'est pas signée, SideStore la signe sur le téléphone. Ni App Store, ni TestFlight, ni push Apple.
+- **Pas de Mac, pas de compte Apple payant.** Le runner macOS de la CI est la seule compilation Swift ; l'IPA n'est pas signée, BariStore la signe sur le téléphone. Ni App Store, ni TestFlight, ni push Apple.
 - **Jamais de `.xcodeproj` ni d'`Info.plist` dans git** : XcodeGen les fabrique sur le runner depuis `ios/project.yml`.
 - **Jamais de `UIUserInterfaceStyle` fixe dans `project.yml`** : il fige toute l'appli en sombre et casse le thème « Automatique ».
 - **Jamais une tuile de routes lue entière en mémoire** : toujours en flux (`GzipSource`). Sinon iOS tue l'appli derrière Waze.
@@ -21,7 +21,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 
 ## Ce qu'iOS interdit ou fait autrement
 
-À tenir identique au tableau « Ce qui change sur iPhone » du README : toute nouvelle différence y entre dans le même push.
+À tenir identique au tableau de `docs/android-iphone.md` : toute nouvelle différence y entre dans le même push.
 
 | Sujet | Android | iPhone |
 |---|---|---|
@@ -32,7 +32,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 | Commandes de Spotify | toujours avec l'accès aux notifications | seulement avec Spotify Premium |
 | Démarrage à la voiture | Bluetooth, par l'écran compagnon d'Android | automatisation de l'app Raccourcis |
 | Démarrage à l'allumage (autoradio) | oui | sans objet : iOS ne lance aucune appli au démarrage |
-| Mises à jour | la fenêtre installe seule au bout de 10 s ; sans confirmation dès Android 12 | la même fenêtre, sans compte à rebours (SideStore est une autre appli : elle ne s'ouvre que d'un appui), puis une confirmation dans SideStore ; la notification à l'arrivée ouvre SideStore |
+| Mises à jour | la fenêtre installe seule au bout de 10 s ; sans confirmation dès Android 12 | la même fenêtre, sans compte à rebours (BariStore est une autre appli : elle ne s'ouvre que d'un appui), puis une confirmation dans BariStore ; la notification à l'arrivée ouvre BariStore |
 | Play Protect | la fenêtre dit s'il est activé et l'ouvre d'un appui | sans objet |
 | Samsung (blocage, veille) | fenêtre et réglage | sans objet |
 | Téléphone gardé éveillé (`WAKE_LOCK`) | oui | sans objet : la position en arrière-plan garde l'appli en marche |
@@ -72,17 +72,20 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 - Runner `xcode-27` (Xcode 27, SDK d'iOS 27) : les commandes d'iOS prennent l'aspect d'iOS 27, le minimum reste iOS 26. Avec Xcode 26, elles gardaient l'aspect d'iOS 26.
 - Étapes : tests du cœur, framework Kotlin/Native, XcodeGen, compilation sans signature (`CODE_SIGNING_ALLOWED=NO`), IPA. Les erreurs de compilation sont regroupées dans l'étape « Build errors ».
 - Déclenché par un push ou une pull request qui touche `ios/`, `core/src/main`, `core-ios/`, Gradle ou `scripts/sidestore_source.py`, ou à la main. Sur une branche ou une PR : l'IPA est un artefact (`zenith-ipa`). Sur `main` : release `ios` (prerelease, jamais latest) avec `zenith-N.ipa` et `sidestore.json`.
-- La source SideStore précédente doit se relire avant d'être réécrite, sinon le job échoue (une source illisible faisait supprimer les anciennes IPA).
+- La source précédente doit se relire avant d'être réécrite, sinon le job échoue (une source illisible faisait supprimer les anciennes IPA).
 - L'identifiant Spotify vient de la variable de dépôt `SPOTIFY_CLIENT_ID`, mise dans `Info.plist` (`SpotifyClientID`) par la CI. Une PR venue d'un fork ne l'a pas : c'est normal.
 - **Vérifier sans Mac** : le cœur se compile pour iOS depuis Linux (`./gradlew -Pzenith.ios=true :core-ios:compileKotlinIosArm64 --no-configuration-cache`). Le Swift ne se compile que sur le runner : pousser la branche, lire « Build errors ».
 
-## SideStore, quotas et mises à jour
+## BariStore, quotas et mises à jour
 
-- Installation par SideStore avec un identifiant Apple gratuit, source `https://github.com/LightZirconite/zenith/releases/download/ios/sidestore.json` (format AltStore). Version `0.1.N` comparée par SideStore, `buildVersion` = N comparé par l'appli.
-- **Quota du compte gratuit** : 10 App ID par 7 jours, 3 applis actives. Une mise à jour réutilise l'App ID du même identifiant (vérifié dans le code de SideStore, `FetchProvisioningProfilesOperation.registerAppID`) ; seule la première installation en prend un, plus un par extension gardée.
-- **« Keep extension » conseillé** : depuis iOS 13.5 une extension ne compte pas dans les 3 applis actives, elle coûte un App ID, une fois. « Remove extension » reste possible : plus d'Activité en direct, tout le reste marche. `LiveActivityManager.installed` (présence de `ZenithLiveActivity.appex` dans l'appli) le détecte : rien n'est alors demandé à iOS, et les réglages expliquent comment la récupérer.
-- **Mises à jour** (`Updater.swift`) : la source est vérifiée à chaque retour devant puis toutes les 2 min ; « Installer » ouvre `sidestore://install?url=…` (vérifié dans `URLHandler.swift` de SideStore). iOS interdit l'installation silencieuse : il reste une confirmation dans SideStore. La fenêtre « Mise à jour prête » (`UpdateWindow`) suit les mêmes règles que sur Android (`core/UpdateReminder`, voir `docs/agents/conduite.md`) ; envoyée à SideStore, elle ne revient pas avant 10 min ; si SideStore ne s'ouvre pas, elle le dit. Ni bannière ni installation pendant une conduite. Une vérification automatique garde la version déjà trouvée (`check(quiet:)`), sinon fenêtre et bannière clignoteraient toutes les 2 min. Rappel sur la route (`DriveEngine.remindUpdate`), notification à l'arrivée (`Updater.postNotice`) et retard de 2 semaines : comme sur Android ; en retard, « Plus tard » ne revient que si SideStore ne s'ouvre pas. SideStore renouvelle la signature (7 jours avec un identifiant gratuit).
-- **Nouveautés** (`WhatsNew.swift`) : les textes viennent de `history` dans `sidestore.json` (100 builds au plus, ajouté par `scripts/sidestore_source.py` ; SideStore l'ignore et ne liste que 5 versions), écrits par la CI (`scripts/release_notes.py`) à partir des titres de commits depuis le champ `commit` du premier build de la source. `Updater.notes` réunit ceux d'après le build qu'on avait. Même fenêtre et mêmes clés que sur Android.
+- Installation par [BariStore](https://github.com/barismd/BariStore) (il tourne dans a-Shell, sans ordinateur dès iOS 27) avec un identifiant Apple gratuit, source `https://github.com/LightZirconite/zenith/releases/download/ios/sidestore.json` (format AltStore). Version `0.1.N` comparée par BariStore, `buildVersion` = N comparé par l'appli.
+- **Ne jamais renommer `sidestore.json`** : les versions déjà installées lisent cette adresse, elles ne verraient plus aucune mise à jour. SideStore et AltStore lisent la même source, mais les boutons de l'appli n'ouvrent que BariStore (choix de l'auteur).
+- **Quota du compte gratuit** : 10 App ID par 7 jours, 3 applis à la fois (BariStore ne compte pas). Par défaut (« Use main profile »), Zenith et son extension prennent un seul App ID, réutilisé à chaque mise à jour (doc de BariStore, `docs/how-it-works.md`).
+- **Garder l'extension** : sans elle, pas d'Activité en direct, tout le reste marche. `LiveActivityManager.installed` (présence de `ZenithLiveActivity.appex` dans l'appli) le détecte : rien n'est alors demandé à iOS, et les réglages expliquent comment la récupérer.
+- **Mises à jour** (`Updater.swift`) : la source est vérifiée à chaque retour devant puis toutes les 2 min ; « Installer » ouvre `ashell://baristore%20open%20sourceapp%20<source>%20<identifiant>` (doc de BariStore, « Links ») : la page de Zenith dans BariStore, source ajoutée au besoin. Pas le lien `ipa`, qui passe à côté de la source. `ashell://` ouvre a-Shell ou a-Shell mini. iOS interdit l'installation silencieuse : il reste une confirmation dans BariStore. La fenêtre « Mise à jour prête » (`UpdateWindow`) suit les mêmes règles que sur Android (`core/UpdateReminder`, voir `docs/agents/conduite.md`) ; envoyée à BariStore, elle ne revient pas avant 10 min ; si a-Shell ne s'ouvre pas, elle le dit (a-Shell présent sans BariStore : iOS dit « ouvert », l'appli ne peut pas le savoir). Ni bannière ni installation pendant une conduite. Une vérification automatique garde la version déjà trouvée (`check(quiet:)`), sinon fenêtre et bannière clignoteraient toutes les 2 min. Rappel sur la route (`DriveEngine.remindUpdate`), notification à l'arrivée (`Updater.postNotice`) et retard de 2 semaines : comme sur Android ; en retard, « Plus tard » ne revient que si a-Shell ne s'ouvre pas.
+- **Dans LiveContainer** (`Updater.inLiveContainer` : l'appli n'est pas dans le dossier des applis d'iOS) : mêmes sources, mais pas de bouton « Installer » (BariStore installerait un deuxième Zenith), la fenêtre dit de passer par LiveContainer. Ni extension (donc pas d'Activité en direct), ni Raccourcis ; ses modes de fond comprennent `location` et `audio`, sa position est approximative par défaut (`NSLocationDefaultAccuracyReduced`) : le guide fait activer « Position exacte ».
+- **Signature** : 7 jours avec un identifiant gratuit. « Refresh all » de BariStore la renouvelle, chaque jour tout seul avec une automatisation Raccourcis (`docs/installer-iphone.md`).
+- **Nouveautés** (`WhatsNew.swift`) : les textes viennent de `history` dans `sidestore.json` (100 builds au plus, ajouté par `scripts/sidestore_source.py` ; BariStore l'ignore et ne liste que 5 versions), écrits par la CI (`scripts/release_notes.py`) à partir des titres de commits depuis le champ `commit` du premier build de la source. `Updater.notes` réunit ceux d'après le build qu'on avait. Même fenêtre et mêmes clés que sur Android.
 
 ## Autorisations et premier lancement
 

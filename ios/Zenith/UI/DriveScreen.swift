@@ -1588,7 +1588,7 @@ extension DriveScreen {
         }
     }
 
-    /** A new version on the SideStore source: one tap hands it to SideStore. */
+    /** A new version on the source: one tap hands it to BariStore. */
     fileprivate struct UpdateBanner: View {
         let version: String?
 

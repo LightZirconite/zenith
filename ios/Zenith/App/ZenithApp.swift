@@ -53,7 +53,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     /**
      * "Zenith s'est arrêté" touched: the drive iOS had cut goes on. The update asked for at the arrival:
-     * handed to SideStore. The other notifications only open Zenith.
+     * handed to BariStore. The other notifications only open Zenith.
      */
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         let touched = response.notification.request.identifier
