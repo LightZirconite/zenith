@@ -26,6 +26,21 @@ func mirrored(_ stops: [FadeStop]) -> [FadeStop] {
     stops.map { (1 - $0.at, $0.opacity) }.reversed()
 }
 
+/** The stops read at [x], straight from one to the next. */
+func fadeValue(_ stops: [FadeStop], at x: CGFloat) -> Double {
+    guard let next = stops.firstIndex(where: { $0.at >= x }) else { return stops.last?.opacity ?? 0 }
+    guard next > 0 else { return stops[0].opacity }
+    let a = stops[next - 1], b = stops[next]
+    return b.at <= a.at ? b.opacity : a.opacity + (b.opacity - a.opacity) * Double((x - a.at) / (b.at - a.at))
+}
+
+/** The same stops on a longer place: [k] times the length, after [from] of nothing new (their first value holds before, [after] beyond). */
+func within(_ stops: [FadeStop], from: CGFloat, k: CGFloat, after: Double) -> [FadeStop] {
+    let placed = stops.map { (at: from + $0.at * k, opacity: $0.opacity) }
+    let end = from + k
+    return end < 1 ? placed + [(at: end, opacity: after), (at: 1, opacity: after)] : placed
+}
+
 /** Stop by stop, [from] at 0 to [to] at 1; both lists the same length. */
 func blendStops(_ from: [FadeStop], _ to: [FadeStop], _ k: Double) -> [FadeStop] {
     zip(from, to).map { a, b in (a.at + (b.at - a.at) * CGFloat(k), a.opacity + (b.opacity - a.opacity) * k) }

@@ -369,12 +369,10 @@ private final class PipCamera {
         let h = (snap ? nil : heading).map { Self.ease(angle: $0, to: wantedHeading, dt: dt, tau: 0.35) } ?? wantedHeading
         heading = h
 
-        let kmh = Double(s.speedKmh ?? 0)
-        var wantedRange = 260 + min(max((kmh - 30) / 100, 0), 1) * 440
         // Zoomed out to frame the radar being announced, or the next one on the road (up to 1.2 km:
         // the roads around only reach about 600 m, the road ahead and the radar go further).
         let framed = s.alerts.first?.distanceM ?? (s.upcoming?.roadName != nil ? s.upcoming?.distanceM : nil)
-        if let d = framed, d >= 50, d <= 4_000 { wantedRange = max(wantedRange, min(d * 1.25, 1_200)) }
+        let wantedRange = Cockpit.simpleRange(speedKmh: s.speedKmh, framedM: framed, small: true)
         let r = (snap ? nil : range).map { Self.ease($0, to: wantedRange, dt: dt, tau: 1) } ?? wantedRange
         range = r
 
@@ -421,145 +419,9 @@ private enum PipGlow {
 // MARK: - Map
 
 /**
- * Ground seen from behind and above the car: a perspective that keeps straight lines straight
- * (meters ahead shrink with depth), the car at 60 % of the height, the far end of [PipPose.rangeM]
- * just under the top.
+ * The mini-map, drawn with vectors (MapLibre cannot draw offscreen or in the background), on the ground
+ * and with the roads of [SimpleMap]: the car at 60 % of the height, the far end just under the top.
  */
-private struct PipProjection {
-    /** Vertical squash of the ground, as seen from about 40°. */
-    static let squash = 0.78
-
-    let center: GeoPoint
-    let sinH: Double
-    let cosH: Double
-    let metersPerLon: Double
-    let car: CGPoint
-    /** Points per meter at the car. */
-    let k: Double
-    /** Depth of the perspective, meters. */
-    let depth: Double
-    /** Nothing further behind than this is drawn (it would blow up), meters. */
-    let near: Double
-
-    init(pose: PipPose, size: CGSize, unit: CGFloat) {
-        center = pose.center
-        let h = pose.headingDeg * .pi / 180
-        sinH = sin(h)
-        cosH = cos(h)
-        metersPerLon = 111_320 * cos(pose.center.lat * .pi / 180)
-        let carY = Double(size.height) * 0.6
-        let d = pose.rangeM * 1.4
-        car = CGPoint(x: Double(size.width) / 2, y: carY)
-        depth = d
-        k = max(carY - Double(unit) * 6, 1) * (1 + pose.rangeM / d) / (pose.rangeM * Self.squash)
-        near = -0.6 * d
-    }
-
-    /** Meters in the car's frame: x to the right, y ahead. */
-    func local(_ p: GeoPoint) -> SIMD2<Double> {
-        local(east: (p.lon - center.lon) * metersPerLon, north: (p.lat - center.lat) * 110_540)
-    }
-
-    func local(east e: Double, north n: Double) -> SIMD2<Double> {
-        SIMD2(e * cosH - n * sinH, e * sinH + n * cosH)
-    }
-
-    /** Size factor at this depth: 1 at the car, smaller ahead, larger behind. */
-    func scale(_ q: SIMD2<Double>) -> Double { 1 / (1 + q.y / depth) }
-
-    func screen(_ q: SIMD2<Double>) -> CGPoint {
-        let s = scale(q)
-        return CGPoint(x: Double(car.x) + q.x * k * s, y: Double(car.y) - q.y * k * Self.squash * s)
-    }
-
-    /** A line in the car's frame, cut where it passes too far behind: the stretches left to draw. */
-    func clip(_ pts: [SIMD2<Double>]) -> [[SIMD2<Double>]] {
-        var runs: [[SIMD2<Double>]] = []
-        var run: [SIMD2<Double>] = []
-        var previous: SIMD2<Double>?
-        for b in pts {
-            defer { previous = b }
-            guard let a = previous else {
-                if b.y >= near { run.append(b) }
-                continue
-            }
-            switch (a.y >= near, b.y >= near) {
-            case (true, true):
-                run.append(b)
-            case (true, false):
-                run.append(cut(a, b))
-                runs.append(run)
-                run = []
-            case (false, true):
-                run = [cut(a, b), b]
-            case (false, false):
-                break
-            }
-        }
-        runs.append(run)
-        return runs.filter { $0.count > 1 }
-    }
-
-    func path(_ runs: [[SIMD2<Double>]]) -> Path {
-        var path = Path()
-        for run in runs {
-            guard let first = run.first else { continue }
-            path.move(to: screen(first))
-            for q in run.dropFirst() { path.addLine(to: screen(q)) }
-        }
-        return path
-    }
-
-    private func cut(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> SIMD2<Double> {
-        a + (b - a) * ((near - a.y) / (b.y - a.y))
-    }
-}
-
-/** Road classes of the map, drawn from the smallest up: colours and width of the drive screen's map. */
-private enum PipRoad: Int, CaseIterable {
-    case minor, major, motorway
-
-    init(_ roadClass: String?) {
-        switch roadClass ?? "" {
-        case "motorway", "trunk", "motorway_link", "trunk_link": self = .motorway
-        case "primary", "secondary", "tertiary", "primary_link", "secondary_link", "tertiary_link": self = .major
-        default: self = .minor
-        }
-    }
-
-    func color(_ look: PipLook) -> Color {
-        switch self {
-        case .minor: return look == .dark ? Self.rgb(0x24, 0x24, 0x2A) : Self.rgb(0xD7, 0xD7, 0xDE)
-        case .major: return look == .dark ? Self.rgb(0x34, 0x34, 0x3C) : .white
-        case .motorway: return look == .dark ? Self.rgb(0x45, 0x45, 0x4F) : .white
-        }
-    }
-
-    /** By day the big roads are white: a grey edge draws them on the pale ground. */
-    func edge(_ look: PipLook) -> Color? {
-        guard look == .light else { return nil }
-        switch self {
-        case .minor: return nil
-        case .major: return Self.rgb(0xCD, 0xCD, 0xD5)
-        case .motorway: return Self.rgb(0xC2, 0xC2, 0xCC)
-        }
-    }
-
-    private static func rgb(_ r: Double, _ g: Double, _ b: Double) -> Color {
-        Color(red: r / 255, green: g / 255, blue: b / 255)
-    }
-
-    /** Units. */
-    var width: CGFloat {
-        switch self {
-        case .minor: return 0.8
-        case .major: return 1.3
-        case .motorway: return 1.9
-        }
-    }
-}
-
-/** The mini-map, drawn with vectors (MapLibre cannot draw offscreen or in the background). */
 private struct PipMap: View {
     let look: PipLook
     let snapshot: Snapshot
@@ -572,7 +434,11 @@ private struct PipMap: View {
 
     var body: some View {
         Canvas { ctx, size in
-            let p = PipProjection(pose: pose, size: size, unit: unit)
+            let p = SimpleProjection(
+                SimplePose(center: pose.center, headingDeg: pose.headingDeg, rangeM: pose.rangeM),
+                car: CGPoint(x: size.width / 2, y: size.height * 0.6),
+                top: Double(unit) * 6
+            )
             drawRoads(&ctx, p, size)
             drawPatrols(&ctx, p)
             drawZones(&ctx, p)
@@ -586,17 +452,18 @@ private struct PipMap: View {
      * The roads around, in the drive screen's map colours, wider for the big ones and thinner zoomed
      * out; they fade out before the edge of what is loaded (about 600 m).
      */
-    private func drawRoads(_ ctx: inout GraphicsContext, _ p: PipProjection, _ size: CGSize) {
+    private func drawRoads(_ ctx: inout GraphicsContext, _ p: SimpleProjection, _ size: CGSize) {
         guard !roads.isEmpty else { return }
-        var paths = [Path](repeating: Path(), count: PipRoad.allCases.count)
+        var paths = [Path](repeating: Path(), count: SimpleRoad.allCases.count)
         for road in roads {
-            let kind = PipRoad(road.roadClass)
+            let kind = SimpleRoad(road.roadClass)
             paths[kind.rawValue].addPath(p.path(p.clip(road.points.map(p.local))))
         }
         let fadeFrom = p.screen(SIMD2(0, 380)).y
         let fadeTo = p.screen(SIMD2(0, 600)).y
-        let zoom = CGFloat(min(max((400 / pose.rangeM).squareRoot(), 0.6), 1.15))
-        func draw(_ kind: PipRoad, _ color: Color, width: CGFloat) {
+        let zoom = SimpleRoad.zoom(pose.rangeM)
+        let dark = look == .dark
+        func draw(_ kind: SimpleRoad, _ color: Color, width: CGFloat) {
             let fade = Gradient(stops: [.init(color: color.opacity(0), location: 0), .init(color: color, location: 1)])
             ctx.stroke(
                 paths[kind.rawValue],
@@ -604,14 +471,14 @@ private struct PipMap: View {
                 style: StrokeStyle(lineWidth: unit * width * zoom, lineCap: .round, lineJoin: .round)
             )
         }
-        for kind in PipRoad.allCases {
-            if let edge = kind.edge(look) { draw(kind, edge, width: kind.width + 0.8) }
+        for kind in SimpleRoad.allCases {
+            if let edge = kind.edge(dark: dark) { draw(kind, edge, width: kind.width + SimpleRoad.edgeWidth) }
         }
-        for kind in PipRoad.allCases { draw(kind, kind.color(look), width: kind.width) }
+        for kind in SimpleRoad.allCases { draw(kind, kind.color(dark: dark), width: kind.width) }
     }
 
     /** Roads the radar cars keep driving at this hour: a soft solid orange. */
-    private func drawPatrols(_ ctx: inout GraphicsContext, _ p: PipProjection) {
+    private func drawPatrols(_ ctx: inout GraphicsContext, _ p: SimpleProjection) {
         let style = StrokeStyle(lineWidth: unit * 1.9, lineCap: .round, lineJoin: .round)
         for road in patrols {
             ctx.stroke(p.path(p.clip(road.points.map(p.local))), with: .color(PipPalette.zone.opacity(0.38)), style: style)
@@ -619,7 +486,7 @@ private struct PipMap: View {
     }
 
     /** Control itineraries: dashed orange, brighter for the one being driven. */
-    private func drawZones(_ ctx: inout GraphicsContext, _ p: PipProjection) {
+    private func drawZones(_ ctx: inout GraphicsContext, _ p: SimpleProjection) {
         let style = StrokeStyle(lineWidth: unit * 1.1, lineCap: .butt, lineJoin: .round, dash: [unit * 2.2, unit * 1.6])
         for zone in zones {
             let path = p.path(p.clip(zone.points.map(p.local)))
@@ -629,7 +496,7 @@ private struct PipMap: View {
     }
 
     /** The road the driver most likely follows: a soft glow, then the line, thinner far away. */
-    private func drawAhead(_ ctx: inout GraphicsContext, _ p: PipProjection) {
+    private func drawAhead(_ ctx: inout GraphicsContext, _ p: SimpleProjection) {
         let runs = p.clip(snapshot.ahead.map(p.local))
         guard !runs.isEmpty else { return }
         ctx.stroke(
@@ -654,7 +521,7 @@ private struct PipMap: View {
     }
 
     /** Radars as small signs, far ones first; the one announced or next on the road larger. */
-    private func drawRadars(_ ctx: inout GraphicsContext, _ p: PipProjection, _ size: CGSize) {
+    private func drawRadars(_ ctx: inout GraphicsContext, _ p: SimpleProjection, _ size: CGSize) {
         let active = Set(snapshot.alerts.map(\.radar.id) + [snapshot.upcoming?.radar.id].compactMap { $0 })
         let margin = unit * 10
         let shown = radars
@@ -687,7 +554,7 @@ private struct PipMap: View {
     }
 
     /** The car: a blue arrow lying flat on the road, pointing up; paler while estimated (tunnel). */
-    private func drawCar(_ ctx: inout GraphicsContext, _ p: PipProjection) {
+    private func drawCar(_ ctx: inout GraphicsContext, _ p: SimpleProjection) {
         let c = p.car
         let glow = unit * 9
         ctx.fill(
@@ -700,7 +567,7 @@ private struct PipMap: View {
             )
         )
         let a = unit * 10
-        let squash = CGFloat(PipProjection.squash)
+        let squash = CGFloat(SimpleProjection.squash)
         func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: c.x + x * a, y: c.y + y * a * squash) }
         var arrow = Path()
         arrow.move(to: at(0, -0.38))

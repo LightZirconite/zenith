@@ -6,23 +6,22 @@ import zenith.core.SpeedRules
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RadialGradient
-import android.graphics.RectF
-import android.graphics.Shader
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.ContextThemeWrapper
 import android.view.View
 import android.widget.FrameLayout
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -30,11 +29,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -50,15 +51,19 @@ import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.android.tile.TileOperation
+import zenith.core.CarMark
 import zenith.core.ControlZone
 import zenith.core.Fluidity
 import zenith.core.Geo
-import zenith.core.Compass
 import zenith.core.Glide
+import zenith.core.MapSight
+import zenith.core.Moves
 import zenith.core.Puck
 import zenith.core.DriveSnapshot
 import zenith.core.LatLon
 import zenith.core.Radar
+import zenith.core.ScreenRest
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -68,11 +73,13 @@ import kotlin.math.roundToInt
 
 /**
  * Tilted map at the top of the drive screen: arrow for the car on the move, a dot with a beam
- * towards where the phone looks when still (core [Puck]), road ahead, nearby radars as mini
+ * towards where the phone looks when still (core [CarMark]), road ahead, nearby radars as mini
  * limit signs and control itineraries as an orange dashed line. The camera frames the next radar on
  * the road when there is one; dragging or pinching looks around, and the camera comes back on its
  * own after a few seconds. Also drawn on the picture-in-picture window.
- * Vector tiles from OpenFreeMap (free, no key). Any map failure leaves an empty black box.
+ * Vector tiles from OpenFreeMap (free, no key). Where they have nothing to show (no network, their
+ * server down, a GPU the map does not get along with), and on the slowest devices, Zenith draws its
+ * own roads instead ([SimpleMap]).
  */
 @Composable
 fun DriveMap(
@@ -88,19 +95,116 @@ fun DriveMap(
     overlay: Brush? = null,
     /** Where the phone last was, shown (a pale dot) until the first fix. */
     lastKnown: LatLon? = null,
-    /** The beam of the phone's heading around the dot (not in the small window). */
-    compass: Boolean = true,
+    /** The small window: no beam round the dot, and half as many pictures, which does not show at that size. */
+    small: Boolean = false,
+    /** The screen is at rest ([zenith.core.ScreenRest]): half as many pictures. */
+    resting: Boolean = false,
     /** Its first whole picture is drawn: it can be shown without a hitch. */
     onReady: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val bg = zen.bg
+    val ready by rememberUpdatedState(onReady)
+    val calm by rememberUpdatedState(resting)
+    val frameMs = remember(small) {
+        {
+            val usual = Fluid.base.mapFrameMs
+            if (small) maxOf(usual, Fluidity.SMALL_WINDOW_MAP_MS) else if (calm) maxOf(usual, ScreenRest.MAP_FRAME_MS) else usual
+        }
+    }
+
+    // The arrow or the dot, the same on both maps, and the compass that turns the beam.
+    val mark = remember { CarMark() }
+    var dot by remember { mutableStateOf(true) }
+    LaunchedEffect(snapshot) {
+        val s = snapshot ?: return@LaunchedEffect
+        if (mark.follow(s.speedKmh, s.headingDeg != null)) dot = mark.look == Puck.Look.DOT
+    }
+    LaunchedEffect(mark) { everyFrame(frameMs) { mark.step(SystemClock.elapsedRealtime()) } }
+    // Still: the beam follows the phone, only while the dot shows on a visible screen.
+    val heading = remember { PhoneHeading(context) { mark.compass(it, SystemClock.elapsedRealtime()) } }
+    val beamWanted = !small && dot
+    DisposableEffect(lifecycle, beamWanted) {
+        val at = { snapshot?.position ?: lastKnown }
+        if (beamWanted && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) heading.start(at())
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> if (beamWanted) heading.start(at())
+                Lifecycle.Event.ON_STOP -> heading.stop()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            heading.stop()
+        }
+    }
+
+    // The signs on the map show the driver's limit: 110 for a 130 radar in the rain, as the alerts
+    // say; a learner's during the driving-test practice (core DrivingSession.practice).
+    val settings by UserSettings.state.collectAsState()
+    val running by DriveState.running.collectAsState()
+    val origin by DriveState.origin.collectAsState()
+    val learner = settings.probationary || (running && origin == DriveOrigin.PRACTICE)
+    val nearbyPatrols by DriveState.nearbyPatrols.collectAsState()
+    // Kept while the map fades away after the drive, like the rest of it.
+    var patrols by remember { mutableStateOf(nearbyPatrols) }
+    LaunchedEffect(nearbyPatrols, running) { if (running) patrols = nearbyPatrols }
+
+    val ours = Fluid.base.simpleMap
+    // The online map has no road to show here.
+    var blind by remember { mutableStateOf(false) }
+    val melt by animateFloatAsState(if (ours || blind) 1f else 0f, tween(Moves.FADE_IN_MS), label = "ownMap")
+    val oursUp by remember { derivedStateOf { melt > 0f } }
+    Box(modifier) {
+        if (!ours) {
+            OnlineMap(
+                snapshot, radars, zones, patrols, settings.raining, learner, lastKnown, mark, carAt, carX, frameMs,
+                onBlind = { blind = it },
+                onReady = { ready() },
+                Modifier.fillMaxSize(),
+            )
+        }
+        // Over the online map, which goes on behind and comes back as soon as it can.
+        if (ours || oursUp) {
+            SimpleMap(
+                snapshot, radars, zones, patrols, settings.raining, learner, lastKnown, mark, small, carAt, carX, frameMs,
+                onReady = { ready() },
+                Modifier.fillMaxSize().graphicsLayer {
+                    alpha = if (Fluid.base.simpleMap) 1f else melt
+                    clip = true
+                },
+            )
+        }
+        Box(Modifier.fillMaxSize().background(overlay ?: driveFade(bg)))
+    }
+}
+
+/** The map of OpenFreeMap drawn by MapLibre; [onBlind] says, when it changes, whether it has nothing to show where the car is. */
+@Composable
+private fun OnlineMap(
+    snapshot: DriveSnapshot?,
+    radars: List<Radar>,
+    zones: List<ControlZone>,
+    patrols: List<List<LatLon>>,
+    raining: Boolean,
+    learner: Boolean,
+    lastKnown: LatLon?,
+    mark: CarMark,
+    carAt: Double,
+    carX: Double,
+    frameMs: () -> Long,
+    onBlind: (Boolean) -> Unit,
+    onReady: () -> Unit,
+    modifier: Modifier,
+) {
+    val context = LocalContext.current
     // Light or dark map, with the app: the style is loaded again when the appearance changes.
     val dark = zen.dark
-    val bg = zen.bg
-    var dot by remember { mutableStateOf(true) }
-    val holder = remember { MapHolder().also { h -> h.onLook = { dot = it == Puck.Look.DOT } } }
-    val ready by rememberUpdatedState(onReady)
-    val view = remember { holder.create(context, dark) { ready() } }
+    val holder = remember { MapHolder(mark) }
+    val view = remember { holder.create(context, dark, onReady) }
     LaunchedEffect(dark) { holder.appearance(dark) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
@@ -141,45 +245,22 @@ fun DriveMap(
     LaunchedEffect(snapshot) { snapshot?.let(holder::follow) }
     // "Démarrer": the map opens at once where the phone last was, while the satellites come.
     LaunchedEffect(lastKnown, snapshot == null) { if (snapshot == null) lastKnown?.let(holder::place) }
-    // Still: the beam follows the phone, only while the dot shows on a visible screen.
-    val heading = remember { PhoneHeading(context) { holder.compass(it, SystemClock.elapsedRealtime()) } }
-    val beamWanted = compass && dot
-    DisposableEffect(lifecycle, beamWanted) {
-        val at = { snapshot?.position ?: lastKnown }
-        if (beamWanted && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) heading.start(at())
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> if (beamWanted) heading.start(at())
-                Lifecycle.Event.ON_STOP -> heading.stop()
-                else -> Unit
-            }
-        }
-        lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            heading.stop()
+    // Between two fixes the car moves on smoothly (Glide), at about 30 frames a second.
+    LaunchedEffect(holder) { everyFrame(frameMs) { holder.tick(SystemClock.elapsedRealtime()) } }
+    val blind by rememberUpdatedState(onBlind)
+    LaunchedEffect(holder) {
+        while (true) {
+            blind(holder.blind(SystemClock.elapsedRealtime()))
+            delay(MapSight.EVERY_MS)
         }
     }
-    // Between two fixes the car moves on smoothly (Glide), at about 30 frames a second (20 on an old device).
-    LaunchedEffect(holder) { everyFrame({ Fluid.level.mapFrameMs }) { holder.tick(SystemClock.elapsedRealtime()) } }
-    // The signs on the map show the driver's limit: 110 for a 130 radar in the rain, as the alerts
-    // say; a learner's during the driving-test practice (core DrivingSession.practice).
-    val settings by UserSettings.state.collectAsState()
-    val running by DriveState.running.collectAsState()
-    val origin by DriveState.origin.collectAsState()
-    val learner = settings.probationary || (running && origin == DriveOrigin.PRACTICE)
-    LaunchedEffect(radars, snapshot?.alerts?.firstOrNull()?.radar?.id, settings.raining, learner) {
-        holder.showRadars(radars, snapshot?.alerts?.map { it.radar.id }?.toSet().orEmpty(), settings.raining, learner)
+    DisposableEffect(holder) { onDispose { blind(false) } }
+    LaunchedEffect(radars, snapshot?.alerts?.firstOrNull()?.radar?.id, raining, learner) {
+        holder.showRadars(radars, snapshot?.alerts?.map { it.radar.id }?.toSet().orEmpty(), raining, learner)
     }
     LaunchedEffect(zones) { holder.showZones(zones) }
-    val patrols by DriveState.nearbyPatrols.collectAsState()
-    // Kept while the map fades away after the drive, like the rest of it.
-    LaunchedEffect(patrols, running) { if (running) holder.showPatrols(patrols) }
-
-    Box(modifier) {
-        AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(overlay ?: driveFade(bg)))
-    }
+    LaunchedEffect(patrols) { holder.showPatrols(patrols) }
+    AndroidView(factory = { view }, modifier = modifier)
 }
 
 /** Long, progressive fade: clear at the top, melting into the app background ([bg]) below. */
@@ -223,7 +304,7 @@ private fun ease(from: Double, to: Double, k: Double, near: Double): Double =
     if (abs(to - from) < near) to else from + (to - from) * k
 
 /** Owns the MapView and its style objects; every call is a no-op until the style is loaded. */
-private class MapHolder {
+private class MapHolder(private val mark: CarMark) {
     /** The map itself, null when this device cannot draw one. */
     var view: MapView? = null
         private set
@@ -265,19 +346,15 @@ private class MapHolder {
     private var bearingNow: Double? = null
     private var lastTickMs = 0L
 
-    /** Arrow on the move, dot when still (core [Puck]); told to the screen, which runs the compass. */
-    var onLook: ((Puck.Look) -> Unit)? = null
-    private var look = Puck.Look.DOT
+    /** Whether there is a road to see on this map where the car is. */
+    private val sight = MapSight()
+    private val main = Handler(Looper.getMainLooper())
 
-    /** Only the phone's last known position so far: the dot is pale. */
-    private var provisional = false
+    /** When the camera last moved, its picture not drawn yet: how long the map takes ([Fluid.mapDrew]). */
+    private var movedAtMs = 0L
 
-    /** 1 = the dot, 0 = the arrow, eased between the two. */
-    private var dotness = 1.0
-    private var beamTarget: Double? = null
-    private var beamAtMs = 0L
-    private var beamNow: Double? = null
-    private var beamShown = 0.0
+    /** The last answer of [blind]. */
+    private var empty = false
 
     /** [onReady]: once, on the main thread, when the first picture with its style is drawn. */
     fun create(context: Context, dark: Boolean, onReady: () -> Unit): View = runCatching {
@@ -289,9 +366,9 @@ private class MapHolder {
         MapLibre.getInstance(context)
         // A device to spare: the map believes the screen has fewer pixels, and is enlarged to its place.
         var own = context
-        if (Fluid.level.mapPxPerDp < screen) {
+        if (Fluid.base.mapPxPerDp < screen) {
             own = ContextThemeWrapper(context, 0).apply {
-                applyOverrideConfiguration(Configuration().apply { densityDpi = (Fluid.level.mapPxPerDp * DPI).roundToInt() })
+                applyOverrideConfiguration(Configuration().apply { densityDpi = (Fluid.base.mapPxPerDp * DPI).roundToInt() })
             }
             density = own.resources.displayMetrics.density
         }
@@ -305,12 +382,28 @@ private class MapHolder {
                 MapView.OnDidFinishRenderingFrameListener { _, _, _ ->
                     if (!drawn) MapGuard.opened(context)
                     drawn = true
+                    if (movedAtMs != 0L) {
+                        // Empty, it says nothing of this device.
+                        if (!empty) Fluid.mapDrew(context, SystemClock.elapsedRealtime() - movedAtMs)
+                        movedAtMs = 0L
+                    }
                     if (!told && style != null) {
                         told = true
                         post { onReady() }
                     }
                 },
             )
+            addOnDidFailLoadingMapListener { sight.styleFailed() }
+            // Heard on the map's own threads, and often: only what says whether the roads are there goes on.
+            addOnTileActionListener { op, x, y, z, _, _, _ ->
+                val what = when (op) {
+                    TileOperation.RequestedFromNetwork -> MapSight.Tile.ASKED
+                    TileOperation.LoadFromNetwork, TileOperation.LoadFromCache, TileOperation.EndParse -> MapSight.Tile.SHOWN
+                    TileOperation.Error -> MapSight.Tile.FAILED
+                    else -> null
+                }
+                if (what != null) main.post { sight.tile(what, z, x, y, SystemClock.elapsedRealtime()) }
+            }
             getMapAsync { m ->
                 map = m
                 m.uiSettings.setCompassEnabled(false)
@@ -319,7 +412,7 @@ private class MapHolder {
                 m.uiSettings.setRotateGesturesEnabled(false)
                 m.uiSettings.setTiltGesturesEnabled(false)
                 // Far away, larger and simpler tiles: fewer of them to load and to draw.
-                if (Fluid.level != Fluidity.FULL) m.setTileLodPitchThreshold(Math.toRadians(FAR_TILES_FROM_DEG))
+                if (Fluid.base != Fluidity.FULL) m.setTileLodPitchThreshold(Math.toRadians(FAR_TILES_FROM_DEG))
                 // A drag or a pinch frees the camera; it comes back on its own LOOK_AROUND_MS after the
                 // gesture ends (fling included), never in the middle of it. A tap brings it back at once.
                 m.addOnCameraMoveStartedListener { reason ->
@@ -357,9 +450,23 @@ private class MapHolder {
         style = null
         meJson = null
         pins.clear()
-        m.setStyle(Style.Builder().fromUri(if (dark) STYLE_DARK else STYLE_LIGHT)) { s ->
-            runCatching { setUp(s) }.onFailure { Log.w("Zenith", "map style", it) }
+        sight.styleAsked(SystemClock.elapsedRealtime())
+        m.setStyle(Style.Builder().fromUri(if (dark) STYLE_DARK else STYLE_LIGHT))
+        // Asked apart: MapLibre forgets setStyle's own callback at the first failure, and a drive begun
+        // without network would get the map back later without its radars nor its car.
+        m.getStyle { s ->
+            if (style == null) {
+                runCatching { setUp(s) }.onFailure { Log.w("Zenith", "map style", it) }
+                sight.styleLoaded()
+            }
         }
+    }
+
+    /** No road to see here on this map: none could be made on this device, or nothing came of the network. */
+    fun blind(nowMs: Long): Boolean {
+        if (view == null) return true
+        empty = glide.at(nowMs)?.let { sight.blind(it.position, nowMs) } ?: false
+        return empty
     }
 
     /** Light or dark: the other style, with everything shown on it again. */
@@ -385,10 +492,6 @@ private class MapHolder {
         // The same fix again (an alert ignored): the car has moved on since, it does not go back there.
         if (s.timeMs != last?.timeMs) glide.fix(s, SystemClock.elapsedRealtime())
         last = s
-        provisional = false
-        val was = look
-        look = Puck.look(s.speedKmh, s.headingDeg != null, look)
-        if (look != was) onLook?.invoke(look)
         aheadJson = line(s.ahead)
         runCatching { style?.getSourceAs<GeoJsonSource>(SRC_AHEAD)?.setGeoJson(aheadJson!!) }
         val m = map ?: return
@@ -411,16 +514,9 @@ private class MapHolder {
     /** No fix yet: the phone's last known position, until the first fix moves the dot. */
     fun place(p: LatLon) {
         if (last != null) return
-        provisional = true
         glide.fix(p, null, null, emptyList(), SystemClock.elapsedRealtime())
         if (zoomTarget == null) zoomTarget = speedZoomNow
         tick(SystemClock.elapsedRealtime(), force = true)
-    }
-
-    /** Which way the phone looks, true north. */
-    fun compass(deg: Double, nowMs: Long) {
-        beamTarget = deg
-        beamAtMs = nowMs
     }
 
     /**
@@ -447,20 +543,11 @@ private class MapHolder {
         }
         // Pace, 0 in town to 1 on the motorway, eased over two seconds.
         paceNow = ease(paceNow, ((kmh - 40) / 80).coerceIn(0.0, 1.0), 1 - exp(-dtMs / 2_000.0), near = 0.002)
-        // Arrow and dot melt into each other (a quarter of a second); the beam shows only with a
-        // fresh compass reading.
-        val melt = 1 - exp(-dtMs / 250.0)
-        dotness = ease(dotness, if (look == Puck.Look.DOT) 1.0 else 0.0, melt, near = 0.01)
-        beamTarget?.let { beamNow = Compass.ease(beamNow, it, dtMs) }
-        val beamFresh = beamTarget != null && nowMs - beamAtMs < BEAM_STALE_MS
-        beamShown = ease(beamShown, if (beamFresh) dotness else 0.0, melt, near = 0.01)
-        val dotAlpha = dotness * (if (provisional) 0.55 else 1.0)
         // Any change makes the map draw itself whole again: nothing is given to it while nothing moves
         // (stopped at a light, parked), nor for less than the eye sees (half a degree of the compass).
-        val beam = ((beamNow ?: 0.0) * 2).roundToInt() / 2.0
         val me = point(
             pose.position,
-            """{"h":${bearingNow ?: 0.0},"a":${1 - dotness},"d":$dotAlpha,"b":$beam,"bo":${beamShown * (if (provisional) 0.6 else 1.0)}}""",
+            """{"h":${bearingNow ?: 0.0},"a":${mark.arrowAlpha},"d":${mark.dotAlpha},"b":${mark.beamDeg},"bo":${mark.beamAlpha}}""",
         )
         if (me != meJson) {
             runCatching {
@@ -510,6 +597,7 @@ private class MapHolder {
         if (nowMs < flyingUntilMs) return
         if (!force && lastCamera == camera) return
         lastCamera = camera
+        if (movedAtMs == 0L) movedAtMs = SystemClock.elapsedRealtime()
         runCatching { m.moveCamera(CameraUpdateFactory.newCameraPosition(camera)) }
     }
 
@@ -524,7 +612,7 @@ private class MapHolder {
                 val on = r.id in active
                 val name = "pin-${radarColorHex(r.type).drop(1)}-${limit ?: "x"}-${if (on) 1 else 0}"
                 if (s != null && name !in pins) {
-                    runCatching { s.addImage(name, radarPin(radarColorArgb(r.type).toInt(), limit, on, density).forMap()) }
+                    runCatching { s.addImage(name, MapMarks.radarPin(radarColorArgb(r.type).toInt(), limit, on, density).forMap()) }
                     pins += name
                 }
                 point(r.position, """{"c":"${radarColorHex(r.type)}","i":"$name","r":${if (on) 14 else 9}}""")
@@ -550,9 +638,9 @@ private class MapHolder {
 
     private fun setUp(s: Style) {
         restyle(s)
-        s.addImage(PUCK, puck(density).forMap())
-        s.addImage(DOT, dot(density).forMap())
-        s.addImage(BEAM, beam(density).forMap())
+        s.addImage(PUCK, MapMarks.puck(density).forMap())
+        s.addImage(DOT, MapMarks.dot(density).forMap())
+        s.addImage(BEAM, MapMarks.beam(density).forMap())
         s.addSource(GeoJsonSource(SRC_PATROLS, patrolsJson ?: collection(emptyList())))
         s.addLayer(
             LineLayer("patrols", SRC_PATROLS).withProperties(
@@ -674,7 +762,7 @@ private class MapHolder {
                 runCatching { layer.setProperties(PropertyFactory.visibility(Property.NONE)) }
             }
             // Thousands of little shapes in a town, hardly seen: the roads are what matters.
-            if (!Fluid.level.buildings && layer.id.startsWith("building")) {
+            if (!Fluid.base.buildings && layer.id.startsWith("building")) {
                 runCatching { layer.setProperties(PropertyFactory.visibility(Property.NONE)) }
             }
         }
@@ -682,120 +770,6 @@ private class MapHolder {
 
     /** Drawn for the map's own pixels: says so, or the map would take it for one of the screen's. */
     private fun Bitmap.forMap(): Bitmap = apply { density = (this@MapHolder.density * DPI).roundToInt() }
-
-    /** Arrow pointing up: blue body, white outline, soft blue glow. */
-    private fun puck(density: Float): Bitmap {
-        val size = (40 * density).toInt()
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val f = size.toFloat()
-        val path = Path().apply {
-            moveTo(f * 0.5f, f * 0.12f)
-            lineTo(f * 0.82f, f * 0.86f)
-            lineTo(f * 0.5f, f * 0.68f)
-            lineTo(f * 0.18f, f * 0.86f)
-            close()
-        }
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = 0xFF0A84FF.toInt()
-            setShadowLayer(f * 0.08f, 0f, 0f, 0xAA0A84FF.toInt())
-        }
-        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeJoin = Paint.Join.ROUND
-            strokeWidth = f * 0.07f
-            color = 0xFFFFFFFF.toInt()
-        }
-        canvas.drawPath(path, fill)
-        canvas.drawPath(path, stroke)
-        return bitmap
-    }
-
-    /**
-     * A radar's pin, standing on the map: a limit sign (white disc, ring in the radar's colour, its
-     * limit inside, or a camera when it has none) on a short pointer down to the road, softly
-     * shadowed; [active] (alerting) a third larger.
-     */
-    private fun radarPin(color: Int, limit: Int?, active: Boolean, density: Float): Bitmap {
-        val k = density * (if (active) 1.3f else 1f)
-        val w = 34 * k
-        val h = 46 * k
-        val bitmap = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val cx = w / 2
-        val r = 13 * k
-        val cy = 3 * k + r
-        val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = 0xFFFFFFFF.toInt()
-            setShadowLayer(3 * k, 0f, 1.2f * k, 0x66000000)
-        }
-        // The pointer, from under the sign down to the road.
-        val pointer = Path().apply {
-            moveTo(cx - r * 0.42f, cy + r * 0.7f)
-            lineTo(cx, h - 2 * k)
-            lineTo(cx + r * 0.42f, cy + r * 0.7f)
-            close()
-        }
-        canvas.drawPath(pointer, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; setShadowLayer(2 * k, 0f, 1f * k, 0x44000000) })
-        canvas.drawCircle(cx, cy, r, shadow)
-        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = r * 0.24f
-            this.color = color
-        }
-        canvas.drawCircle(cx, cy, r - ring.strokeWidth / 2, ring)
-        if (limit != null) {
-            val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                this.color = 0xFF000000.toInt()
-                textAlign = Paint.Align.CENTER
-                textSize = r * (if (limit >= 100) 0.78f else 0.95f)
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-            }
-            canvas.drawText(limit.toString(), cx, cy - (text.descent() + text.ascent()) / 2, text)
-        } else {
-            // No limit known (red light, level crossing…): a little camera in the radar's colour.
-            val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
-            canvas.drawRoundRect(RectF(cx - r * 0.5f, cy - r * 0.3f, cx + r * 0.5f, cy + r * 0.34f), r * 0.12f, r * 0.12f, ink)
-            canvas.drawRect(RectF(cx - r * 0.18f, cy - r * 0.44f, cx + r * 0.18f, cy - r * 0.28f), ink)
-            canvas.drawCircle(cx, cy + r * 0.02f, r * 0.19f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0xFFFFFFFF.toInt() })
-        }
-        return bitmap
-    }
-
-    /** The still position: a blue dot in a white ring, softly shadowed. */
-    private fun dot(density: Float): Bitmap {
-        val size = (26 * density).toInt()
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val c = size / 2f
-        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFFFFFFF.toInt()
-            setShadowLayer(size * 0.12f, 0f, 0f, 0x88000000.toInt())
-        }
-        canvas.drawCircle(c, c, size * 0.36f, ring)
-        canvas.drawCircle(c, c, size * 0.27f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0A84FF.toInt() })
-        return bitmap
-    }
-
-    /** The beam pointing up from the middle: a 60° cone of blue light fading outwards. */
-    private fun beam(density: Float): Bitmap {
-        val size = (120 * density).toInt()
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val c = size / 2f
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                c, c, c,
-                intArrayOf(0x990A84FF.toInt(), 0x550A84FF, 0x000A84FF),
-                floatArrayOf(0f, 0.45f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        }
-        // Up is -90° on the canvas: the cone from -120° to -60°.
-        canvas.drawArc(RectF(0f, 0f, size.toFloat(), size.toFloat()), -120f, 60f, true, paint)
-        return bitmap
-    }
 
     private fun point(p: LatLon, props: String) =
         """{"type":"Feature","properties":$props,"geometry":{"type":"Point","coordinates":[${p.lon},${p.lat}]}}"""
@@ -823,9 +797,6 @@ private class MapHolder {
         const val PUCK = "puck"
         const val DOT = "dot"
         const val BEAM = "beam"
-
-        /** No compass reading for this long: the beam fades away. */
-        const val BEAM_STALE_MS = 2_000L
         const val SRC_ME = "me"
         const val SRC_AHEAD = "ahead"
         const val SRC_RADARS = "radars"

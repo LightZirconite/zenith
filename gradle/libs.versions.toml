@@ -6,7 +6,7 @@ activityCompose = "1.13.0"
 coreKtx = "1.19.1"
 lifecycle = "2.11.0"
 serializationJson = "1.12.0"
-maplibre = "13.7.1"
+maplibre = "13.8.0"
 playServicesLocation = "21.3.0"
 playServicesSafetynet = "18.1.0"
 
@@ -15,8 +15,8 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
-# OpenGL ES build: the plain "android-sdk" (13.7.1 checked) is Vulkan only, and crashes natively on GPUs
-# without a working Vulkan (cheap Android 10 car head units).
+# OpenGL ES build: the plain "android-sdk" (13.8.0 checked) is Vulkan only, and crashes natively on GPUs
+# without a working Vulkan (cheap Android 10 car head units). A native crash would take the alerts with it.
 maplibre-android = { module = "org.maplibre.gl:android-sdk-opengl", version.ref = "maplibre" }
 play-services-location = { module = "com.google.android.gms:play-services-location", version.ref = "playServicesLocation" }
 play-services-safetynet = { module = "com.google.android.gms:play-services-safetynet", version.ref = "playServicesSafetynet" }

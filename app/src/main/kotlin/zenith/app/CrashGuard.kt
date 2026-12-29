@@ -88,8 +88,8 @@ object CrashGuard {
  * The map's native code can crash the whole app without a word on a device whose GPU driver it
  * does not get along with (cheap car head units): no Java handler sees it. A mark is left while the
  * map opens and cleared once it has drawn; found again at the next opening, the last try died.
- * After two such deaths in the same version the map stays off (a black backdrop, everything else
- * works); a new version tries again.
+ * After two such deaths in the same version Zenith draws its own roads instead ([SimpleMap],
+ * everything else works); a new version tries again.
  */
 object MapGuard {
     private const val PREFS = "zenith"
@@ -113,7 +113,7 @@ object MapGuard {
                 CrashGuard.writeReport(
                     context,
                     "La carte a fermé Zenith $fails fois à son ouverture (plantage natif, pilote graphique) : " +
-                        "elle est coupée sur cet appareil jusqu'à la prochaine version. GPU : ${gpu()}",
+                        "la carte simple de Zenith la remplace sur cet appareil jusqu'à la prochaine version. GPU : ${gpu()}",
                 )
             }
         }

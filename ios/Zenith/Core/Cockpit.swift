@@ -11,6 +11,9 @@ enum Cockpit {
         Double(Bridge.shared.music(speedKmh: Int32(speedKmh ?? -1), canvasFirst: canvasFirst, alerting: alerting))
     }
 
+    /** The music's share behind the map where nothing of it moves (core Cockpit.MUSIC_ON_ROAD). */
+    static let musicOnRoad = Double(Bridge.shared.musicOnRoad())
+
     /** Something on the road ahead that the map must show: an alert, a section, a hazard (core Cockpit.alerting). */
     static func alerting(_ s: Snapshot?) -> Bool {
         guard let s else { return false }
@@ -87,6 +90,19 @@ enum Cockpit {
         Bridge.shared.buttonGain(volume: Int32((volume * 16).rounded()), max: 16, big: big)
     }
 
+    // MARK: The map drawn by Zenith (core/SimpleMap.kt)
+
+    /** Ground to show ahead of the car, meters; [framedM]: the radar to frame; [small]: the small window. */
+    static func simpleRange(speedKmh: Int?, framedM: Double?, small: Bool = false) -> Double {
+        Bridge.shared.simpleRange(speedKmh: Int32(speedKmh ?? -1), framedM: framedM ?? -1, small: small)
+    }
+
+    /** The roads round [here], and how far the small streets and the larger ones go; nil: none was read yet. Any thread. */
+    static func simpleRoads(_ network: RoadNetwork, _ here: GeoPoint) -> (roads: [RoadLine], minorM: Double, majorM: Double)? {
+        guard let found = Bridge.shared.simpleRoads(network: network, lat: here.lat, lon: here.lon) else { return nil }
+        return (found.roads.map(RoadLine.init), found.minorM, found.majorM)
+    }
+
     // MARK: Alert island, speed ring, night (core/Island.kt, core/Daylight.kt)
 
     /** What the alert island shows; [passedAgoMs] -1 when no radar was passed. */
@@ -156,4 +172,37 @@ enum IslandMode: Int {
     case hazard = 5
     case ignored = 6
     case note = 7
+}
+
+/**
+ * The drive screen at rest (core ScreenRest): on battery, with nothing to watch for, all but the speed,
+ * the limit and the island is dimmed. Asked at each snapshot. Main thread.
+ */
+final class RestWatch {
+    private let core = Bridge.shared.screenRest()
+
+    private var nowMs: Int64 { Int64(ProcessInfo.processInfo.systemUptime * 1_000) }
+
+    /** True: dimmed. [allowed]: the setting is on, nothing charges the iPhone, no video plays, the GPS is there. */
+    func update(_ s: Snapshot?, allowed: Bool, demo: Bool) -> Bool {
+        let watch = s.map {
+            Bridge.shared.worthWatching(
+                busy: Cockpit.alerting($0) || $0.practice != nil || $0.ignored != nil || $0.estimated,
+                speedKmh: Int32($0.speedKmh ?? -1),
+                limitKmh: Int32($0.limitKmh ?? -1),
+                upcomingM: $0.upcoming?.distanceM ?? -1,
+                demo: demo
+            )
+        } ?? true
+        return Bridge.shared.restUpdate(rest: core, watch: watch, allowed: allowed, nowMs: nowMs, demo: demo)
+    }
+
+    /** The driver touched the screen: lit for a while. */
+    func touched() { Bridge.shared.restTouched(rest: core, nowMs: nowMs) }
+
+    /** Black over the map and the scenery. */
+    static func veil(dark: Bool) -> Double { Bridge.shared.restVeil(dark: dark) }
+
+    /** What lies beside the speed keeps this much of itself. */
+    static let sideAlpha = Bridge.shared.restSideAlpha()
 }
