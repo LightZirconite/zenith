@@ -73,6 +73,8 @@ data class SettingsState(
     val flight: Boolean = false,
     /** How much is drawn: what the device can take (the default), or always the same ([Fluid]). */
     val fluidity: Fluidity.Choice = Fluidity.Choice.AUTO,
+    /** On battery, the drive screen dims while nothing is to be watched ([zenith.core.ScreenRest]). */
+    val restScreen: Boolean = true,
     /** Light or dark: the phone's choice (the default), or always one of them ([Appearance]). */
     val appearance: Appearance = Appearance.SYSTEM,
     /** How strong the driving-test practice's vibrations are ([Buzzer]): light, not to be heard. */
@@ -134,6 +136,7 @@ object UserSettings {
             // New key: the animations are now off by default, the older choice is not kept.
             flight = p.getBoolean("flight_fx", false),
             fluidity = Fluidity.Choice.of(p.getString("fluidity", null)),
+            restScreen = p.getBoolean("rest_screen", true),
             appearance = Appearance.of(p.getString("appearance", null)),
             buzzStrength = BuzzStrength.entries.firstOrNull { it.name == p.getString("practice_buzz", null) } ?: BuzzStrength.LIGHT,
         )
@@ -174,6 +177,7 @@ object UserSettings {
             putBoolean("ui_sounds", next.uiSounds)
             putBoolean("flight_fx", next.flight)
             putString("fluidity", next.fluidity.name)
+            putBoolean("rest_screen", next.restScreen)
             putString("appearance", next.appearance.key)
             putString("practice_buzz", next.buzzStrength.name)
             remove("flight")

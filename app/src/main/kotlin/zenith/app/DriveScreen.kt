@@ -4,7 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
 import android.os.BatteryManager
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -104,6 +106,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -138,6 +142,7 @@ import kotlinx.coroutines.launch
 import zenith.core.AlertEvent
 import zenith.core.Cockpit
 import zenith.core.Daylight
+import zenith.core.ScreenRest
 import zenith.core.Sky
 import zenith.core.SkyKind
 import zenith.core.TripStats
@@ -333,6 +338,8 @@ fun DriveScreen(
     crashReport: String? = null,
     onShareCrash: () -> Unit = {},
 ) {
+    // The way back takes the whole screen too: the status bar comes back with home.
+    var homeBound by remember { mutableStateOf(false) }
     // The start is a flight through space: stars at home, a tunnel while the GPS searches, a jump at
     // the first good position, and the map comes in at the flash. Opened mid-drive: straight to the map.
     // Opened while a drive was already running (back from Waze, the small window): no flight. A
@@ -344,7 +351,9 @@ fun DriveScreen(
     LaunchedEffect(running) { if (running) homeAwake = false }
     // The animations turned off in the settings (the default): a drive lands at once, the map comes
     // with the first position, and home comes straight back at the stop.
-    val flightWanted = UserSettings.state.collectAsState().value.flies
+    // As it was at Start: a phone that gets hot on the way does not change how the drive ends.
+    val flies = UserSettings.state.collectAsState().value.flies
+    var flightWanted by remember { mutableStateOf(flies) }
     // What the scene shows: the drive as it is, then, once stopped, as it was while it fades away. Its
     // music, its speed and its radars must not empty in front of the driver.
     val shown = heldWhile(running, snapshot)
@@ -435,14 +444,13 @@ fun DriveScreen(
             }
         }
     }
-    // The way back takes the whole screen too: the status bar comes back with home.
-    var homeBound by remember { mutableStateOf(false) }
     LaunchedEffect(comingHome) {
         if (!comingHome) return@LaunchedEffect
         homeBound = true
         delay(HOMECOMING_MS.toLong())
         homeBound = false
     }
+    LaunchedEffect(running, homeBound, flies) { if (!running && !homeBound) flightWanted = flies }
     // A long search (indoors, cold GPS): the music does not wait for the jump.
     LaunchedEffect(phase) {
         if (phase != FlightPhase.SEARCH) return@LaunchedEffect
@@ -484,8 +492,15 @@ fun DriveScreen(
     val alerting = Cockpit.alerting(shown)
     // These follow the scene picture by picture: read while drawing or placing, never here, or the
     // whole screen would be computed again at each one.
-    val musicBehind = shownMedia != null && Fluid.level.backdrop
-    val focusTo = if (musicBehind) Cockpit.music(shown?.speedKmh, canvasFirst, alerting) else 0f
+    val musicBehind = shownMedia != null && Fluid.level.movingVideo
+    // Where the video does not play, the cover, melted beforehand and laid over the map ([MusicStill]):
+    // as on the road whatever the speed, painted again only for a track, an alert or the music's page.
+    val musicStill = shownMedia != null && !Fluid.level.movingVideo
+    val focusTo = when {
+        musicBehind -> Cockpit.music(shown?.speedKmh, canvasFirst, alerting)
+        musicStill && canvasFirst && !alerting -> Cockpit.MUSIC_ON_ROAD
+        else -> 0f
+    }
     val focus by animateFloatAsState(
         focusTo,
         Moves.DRIFT.spec(),
@@ -516,7 +531,6 @@ fun DriveScreen(
     val palette = zen
     val withMusic by animateFloatAsState(if (musicBehind) 1f else 0f, Moves.DRIFT.spec(), label = "withMusic")
     val melted by remember { derivedStateOf { withMusic > 0f } }
-    val pageUp by remember { derivedStateOf { page > 0f } }
     // The arrival: the whole scene (map and Canvas, loaded during the flight) opens like a portal
     // from the heart of the tunnel at the flash, rushing in from a zoom, with a shock ring. At the
     // stop it simply steps back and fades into the stars. Without the flight there is no tunnel to
@@ -572,8 +586,31 @@ fun DriveScreen(
     val nightDim by animateFloatAsState(if (night) Daylight.NIGHT_DIM else 1f, tween(2_000), label = "night")
     val lastTrip by DriveState.lastTrip.collectAsState()
     val weatherLook by SkyWatch.look.collectAsState()
-    val weatherFx = UserSettings.state.collectAsState().value.skyDrawn
-    Box(Modifier.fillMaxSize().background(palette.bg)) {
+    val driver by UserSettings.state.collectAsState()
+    val weatherFx = driver.weatherFx
+    // At rest: on battery with nothing to watch, all but the speed, the limit and the island is dimmed
+    // ([ScreenRest]); lit again before an alert, or at the first touch, which still does what it does.
+    val rest = remember { ScreenRest() }
+    var resting by remember { mutableStateOf(false) }
+    var videoPlays by remember { mutableStateOf(false) }
+    val lost by DriveState.gpsOutage.collectAsState()
+    if (running && landed) {
+        RestWatch(rest, snapshot, demo, allowed = driver.restScreen && !videoPlays && !musicPage && lost == null) { resting = it }
+    }
+    val dimmed by animateFloatAsState(if (resting) 1f else 0f, if (resting) tween(REST_MS) else tween(Moves.FADE_IN_MS), label = "rest")
+    val aside = Modifier.graphicsLayer { alpha = 1f - (1f - ScreenRest.SIDE_ALPHA) * dimmed }
+    Box(
+        Modifier.fillMaxSize().background(palette.bg).pointerInput(rest) {
+            awaitPointerEventScope {
+                while (true) {
+                    // Seen on its way down to what it touches, and left to it.
+                    if (awaitPointerEvent(PointerEventPass.Initial).type != PointerEventType.Press) continue
+                    rest.touched(SystemClock.elapsedRealtime())
+                    resting = false
+                }
+            }
+        },
+    ) {
         AnimatedVisibility(
             // Without the flight, home's sky stays until the scene has opened over it.
             visible = !flightOver || !flightWanted && !sceneOpen,
@@ -625,7 +662,7 @@ fun DriveScreen(
                 // Music ambience from the bottom: the Spotify Canvas (else the cover, blurred), under
                 // the map, which melts into it. Built at Start like the map: the Canvas downloads
                 // during the flight and is there at the arrival.
-                shownMedia?.takeIf { musicBehind || pageUp }?.let {
+                shownMedia?.takeIf { musicBehind || melted }?.let {
                     MusicBackdrop(
                         it,
                         canvas = mediaCanvas,
@@ -645,6 +682,7 @@ fun DriveScreen(
                         },
                         fromRight = landscape,
                         whole = { page },
+                        onVideo = { videoPlays = it },
                     )
                 }
                 // Tilted map over the top of the screen. It reaches low: alone, it fades into the black
@@ -672,9 +710,10 @@ fun DriveScreen(
                     lastKnown = lastKnown,
                     overlay = when {
                         landscape -> landMapShade(palette.bg)
-                        musicBehind -> mapOverMusic(palette.bg)
+                        musicBehind || musicStill -> mapOverMusic(palette.bg)
                         else -> mapAlone(palette.bg)
                     },
+                    resting = resting,
                     onReady = { mapReady = true },
                 )
                 // The weather falls on the map only, masked like it: never over the Canvas, the
@@ -692,6 +731,30 @@ fun DriveScreen(
                             Modifier.fillMaxWidth().fillMaxHeight(MAP_HEIGHT)
                                 .verticalFade { blendStops(MapOverCanvas, MapInMusicMode, focus) }
                         },
+                    )
+                }
+                // The last cover kept, so it leaves whole when the music stops.
+                var stillArt by remember { mutableStateOf<Bitmap?>(null) }
+                if (musicStill) stillArt = shownMedia.art
+                androidx.compose.animation.AnimatedVisibility(musicStill, enter = EnterTransition.None, exit = fadeOut(tween(Moves.FADE_IN_MS))) {
+                    val wide = landscape && heldWhile(running, musicPage)
+                    val map = if (landscape) {
+                        blendStops(LandMapOverCanvas, LandMapInMusicMode, focusTo).mirrored().within(0f, LAND_MAP_WIDTH, after = 0f)
+                    } else {
+                        blendStops(MapOverCanvas, MapInMusicMode, focusTo).within(0f, MAP_HEIGHT, after = 0f)
+                    }
+                    MusicStill(
+                        stillArt,
+                        backdropStill(
+                            map,
+                            calm = shown?.alerts?.isNotEmpty() == true,
+                            focus = if (wide) 1f else focusTo,
+                            dim = if (night) Daylight.NIGHT_DIM else 1f,
+                            fromRight = landscape,
+                            width = LAND_CANVAS_WIDTH + (LAND_CANVAS_WIDE - LAND_CANVAS_WIDTH) * focusTo,
+                            whole = wide,
+                        ),
+                        Modifier.fillMaxSize(),
                     )
                 }
                 if (landscape) Box(Modifier.matchParentSize().border(0.75.dp, palette.rim, RoundedCornerShape(PANEL_RADIUS)))
@@ -744,6 +807,9 @@ fun DriveScreen(
             DangerGlow(danger, Modifier.fillMaxSize())
         }
         RadarPassWave({ pass.value }, passFlash, Modifier.fillMaxSize())
+        // At rest, over the map and the scenery; the speed, its limit and the island are drawn above it.
+        val veil = if (palette.dark) ScreenRest.VEIL_DARK else ScreenRest.VEIL_LIGHT
+        Box(Modifier.fillMaxSize().drawBehind { if (dimmed > 0f) drawRect(Color.Black, alpha = veil * dimmed) })
         // Home, flight and speed swap with a zoom: the flight's caption rushes past the viewer as the
         // speed arrives. A little lower than the middle while driving, so the car arrow on the map stays clear.
         val view = when {
@@ -833,6 +899,7 @@ fun DriveScreen(
             // After the arrival, the rest settles in one after the other, from the speed down to the music.
             AnimatedVisibility(
                 visible = running && landed && (media != null || musicPrompt),
+                modifier = aside,
                 enter = arriving(Moves.turnMs(3)) + slideInVertically(Moves.ARRIVE.spec(Moves.turnMs(3))) { it / 3 },
                 exit = leaving(),
             ) {
@@ -860,7 +927,7 @@ fun DriveScreen(
         val credits: @Composable () -> Unit = {
             AnimatedVisibility(visible = !running, enter = if (comingHome) BottomInLate else BottomIn, exit = BottomOut) {
                 Text(
-                    "© OpenStreetMap · OpenFreeMap",
+                    "© OpenStreetMap · OpenMapTiles · OpenFreeMap",
                     color = zen.dim.copy(alpha = 0.75f),
                     fontSize = 11.sp,
                     textAlign = TextAlign.Center,
@@ -891,17 +958,19 @@ fun DriveScreen(
                 Spacer(Modifier.height(12.dp))
                 TripCard(lastTrip.takeIf { !running }, comingHome)
                 musicCard()
-                ActionBar(
-                    running = running,
-                    driving = running && landed,
-                    full = scene.fullActions,
-                    navApps = navApps,
-                    onOpenNavApp = onOpenNavApp,
-                    onStart = onStart,
-                    onStop = onStop,
-                    onOpenSettings = onOpenSettings,
-                    comingHome = comingHome,
-                )
+                Box(aside) {
+                    ActionBar(
+                        running = running,
+                        driving = running && landed,
+                        full = scene.fullActions,
+                        navApps = navApps,
+                        onOpenNavApp = onOpenNavApp,
+                        onStart = onStart,
+                        onStop = onStop,
+                        onOpenSettings = onOpenSettings,
+                        comingHome = comingHome,
+                    )
+                }
                 credits()
             }
             // The top left corner: the time and the battery in the status bar's room, the chips under
@@ -911,7 +980,8 @@ fun DriveScreen(
                 Modifier.align(Alignment.TopStart)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                     .padding(start = 16.dp)
-                    .graphicsLayer { alpha = cornerAlpha },
+                    .graphicsLayer { alpha = cornerAlpha }
+                    .then(aside),
             ) {
                 TopStrip(visible = running && landed, height = statusTop)
                 StatusChips(running && landed, gps, data, demo, snapshot, Modifier.padding(top = 10.dp))
@@ -922,7 +992,8 @@ fun DriveScreen(
                 modifier = Modifier.align(Alignment.TopEnd)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                     .padding(end = 20.dp)
-                    .graphicsLayer { alpha = cornerAlpha },
+                    .graphicsLayer { alpha = cornerAlpha }
+                    .then(aside),
             )
         } else {
             // Landscape (phone in a holder across, tablet, car screen), CarPlay-like: the dock of
@@ -984,14 +1055,16 @@ fun DriveScreen(
                 snapshot,
                 Modifier.align(Alignment.TopStart).windowInsetsPadding(sides)
                     .padding(start = DOCK_WIDTH + 14.dp, top = PANEL_GAP + 12.dp)
-                    .graphicsLayer { alpha = if (islandUp) 0f else 1f - page },
+                    .graphicsLayer { alpha = if (islandUp) 0f else 1f - page }
+                    .then(aside),
             )
             // The dock.
             Column(
                 Modifier.align(Alignment.TopStart).width(DOCK_WIDTH).fillMaxHeight()
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Bottom))
                     // Its foot is Stop's ([ActionBar]).
-                    .padding(bottom = PANEL_GAP + 64.dp),
+                    .padding(bottom = PANEL_GAP + 64.dp)
+                    .then(aside),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // In the status bar's room, folded away while driving: the time, the battery under it.
@@ -1029,7 +1102,8 @@ fun DriveScreen(
             Box(
                 Modifier.align(Alignment.BottomStart)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Bottom))
-                    .padding(start = barStart, bottom = barFoot).width(barWidth),
+                    .padding(start = barStart, bottom = barFoot).width(barWidth)
+                    .then(aside),
             ) {
                 ActionBar(
                     running = running,
@@ -1064,6 +1138,21 @@ fun DriveScreen(
             )
         }
     }
+}
+
+/** Dimming slowly, so that it is not noticed; back at once. */
+private const val REST_MS = 2_500
+
+/** Follows the drive and says when the screen may rest ([ScreenRest]); a car's own screen has no battery, and never does. */
+@Composable
+private fun RestWatch(rest: ScreenRest, snapshot: DriveSnapshot?, demo: Boolean, allowed: Boolean, onRest: (Boolean) -> Unit) {
+    val battery = rememberBattery()
+    // The demo shows it on the charger too.
+    val unplugged = battery != null && (demo || !battery.charging)
+    LaunchedEffect(snapshot, allowed, unplugged) {
+        onRest(rest.update(ScreenRest.worthWatching(snapshot, demo), allowed && unplugged, SystemClock.elapsedRealtime(), demo))
+    }
+    DisposableEffect(Unit) { onDispose { onRest(false) } }
 }
 
 /** As wide as [share] of its place, read while placing: an animation moves it without computing the screen again. */
@@ -1889,23 +1978,7 @@ private fun batteryOf(intent: Intent): Battery? {
  */
 @Composable
 private fun BatteryLevel(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val headUnit = remember { HeadUnit.isHeadUnit(context) }
-    var battery by remember { mutableStateOf<Battery?>(null) }
-    if (!headUnit) {
-        DisposableEffect(Unit) {
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(c: Context, intent: Intent) {
-                    battery = batteryOf(intent)
-                }
-            }
-            // A sticky broadcast: the current level comes back at once.
-            ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
-                ?.let { battery = batteryOf(it) }
-            onDispose { runCatching { context.unregisterReceiver(receiver) } }
-        }
-    }
-    val b = battery ?: return
+    val b = rememberBattery() ?: return
     val text = zen.text
     val fill = when {
         b.charging -> Green
@@ -1941,6 +2014,28 @@ private fun BatteryLevel(modifier: Modifier = Modifier) {
             )
         }
     }
+}
+
+/** The phone's battery as it changes; null on a car head unit. */
+@Composable
+private fun rememberBattery(): Battery? {
+    val context = LocalContext.current
+    val headUnit = remember { HeadUnit.isHeadUnit(context) }
+    var battery by remember { mutableStateOf<Battery?>(null) }
+    if (!headUnit) {
+        DisposableEffect(Unit) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(c: Context, intent: Intent) {
+                    battery = batteryOf(intent)
+                }
+            }
+            // A sticky broadcast: the current level comes back at once.
+            ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+                ?.let { battery = batteryOf(it) }
+            onDispose { runCatching { context.unregisterReceiver(receiver) } }
+        }
+    }
+    return battery
 }
 
 /** Speed digits: [plain] (white, black by day), orange just under the limit, red above it. */
