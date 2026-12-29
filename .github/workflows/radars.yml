@@ -3,27 +3,21 @@ name: radars
 # Several times a day, at irregular times: grows our Lufop database within the free quota (secret
 # LUFOP_API_KEY), then merges official lists + OSM extract + Lufop into radars.json on the "data"
 # release. harvest_lufop.py keeps the calls of the last 24 h in the base, so any number of runs
-# never spends more than 150 a day; each run takes a random share of what is left, after a random
-# delay, so a missed schedule is caught up and calls never come at fixed times.
+# never spends more than 150 a day; each run takes a random share of what is left.
 # The Lufop base is published encrypted (pipeline/lufop_db.sh, secret LUFOP_DB_KEY).
-# GitHub fires these schedules late or not at all (none in the first 27 h), so each run also
-# starts the next one after a random 3 to 5 h pause ("next" job): the chain keeps itself going, and
-# a push of this file or a manual run restarts it if it ever breaks. The same job starts data.yml
-# once its data is a week old (its own weekly cron never fired either). Every relaunch runs on main.
+# Each run starts the next one after a random 3 to 5 h pause ("next" job): the chain keeps itself
+# going, and a push of this file or a manual run restarts it if it ever breaks. The same job starts
+# data.yml once its data is a week old. Every relaunch runs on main.
+# No schedule here on purpose: the clock is in wake.yml, which starts this workflow. GitHub switches
+# off the scheduled workflows of a repository without activity for 60 days, chain included if it
+# lived in one of them.
 # Run by hand on another branch, it stops at once: it would spend the Lufop quota and publish the
 # data release with code nobody has reviewed.
 on:
-  schedule:
-    - cron: "17 1 * * *"
-    - cron: "43 5 * * *"
-    - cron: "8 9 * * *"
-    - cron: "36 13 * * *"
-    - cron: "52 17 * * *"
-    - cron: "24 21 * * *"
   workflow_dispatch:
     inputs:
       chained:
-        description: "Started by the previous run (takes a share of the quota, not all of it)"
+        description: "Started by the previous run or by wake.yml (takes a share of the quota, not all of it)"
         type: boolean
         default: false
   push:
@@ -35,26 +29,24 @@ permissions:
   actions: write
 
 jobs:
-  # Outside the data-release group: sleeping inside it would hold it, and GitHub keeps a single
-  # waiting run per group (a data.yml waiting behind it was cancelled by the next one, 13/11/2026).
-  delay:
+  # Outside the data-release group: GitHub keeps a single waiting run per group, and one started by
+  # hand on a branch would cancel the real one waiting there.
+  guard:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 5
     steps:
       - name: Main only
         if: github.ref != 'refs/heads/main'
         run: |
           echo "::error::radars ne tourne que sur main (lancé sur $GITHUB_REF_NAME) : rien n'est récolté ni publié."
           exit 1
-      - name: Random delay
-        if: github.event_name == 'schedule'
-        run: sleep $((RANDOM % 2700))
 
   radars:
-    needs: delay
+    needs: guard
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    # Shared with data.yml: both publish radars.json and official.json.
+    # Shared with data.yml: both publish radars.json and official.json. Nothing sleeps in it (a data.yml
+    # waiting behind a pause was cancelled by the next run, 13/11/2026).
     concurrency:
       group: data-release
       cancel-in-progress: false
@@ -127,6 +119,11 @@ jobs:
           gzip -9 -n -k -f out/radars.json out/radars_abroad.json
           scripts/release_upload.sh data out/radars.json out/official.json out/radars_abroad.json out/radars.json.gz out/radars_abroad.json.gz
 
+      # Last on purpose: everything is published by now, only the run turns red. Lufop answering less
+      # and less had stayed green for days (27/12/2026).
+      - name: France relue à temps ?
+        run: python pipeline/harvest_lufop.py check out/lufop.json
+
   # Outside the data-release group: its long pause must not hold back data.yml.
   # Worst case: 290 min of pause, then every gh call timed out and retried: ≤ 25 min until the next
   # run is started, ≤ 30 min more for data.yml; within GitHub's 360-minute job limit.
@@ -165,9 +162,9 @@ jobs:
             echo "::error::prochain passage radars pas lancé, la chaîne s'arrête : relance radars à la main."
             failed=1
           fi
-          # data.yml (road tiles, OSM radars) depends on a weekly cron that rarely fires: started from
-          # here once its manifest is a week old and no run of it is under way, also by a run that
-          # handed the chain over above. A manifest missing or unreadable counts as old: the rebuild
+          # data.yml (road tiles, OSM radars) is started from here once its manifest is a week old and
+          # no run of it is under way (the weekly cron of wake.yml is only a second chance), also by a
+          # run that handed the chain over above. A manifest missing or unreadable counts as old: the rebuild
           # puts it back (the merge above stops without it).
           born=0
           if retry 30 gh release download data -p manifest.json -O manifest.json --clobber; then

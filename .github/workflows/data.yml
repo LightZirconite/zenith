@@ -7,11 +7,11 @@ name: data
 # (release_upload.sh). radars.yml refreshes radars.json daily.
 # Built-up areas (landuse) are kept in the extract: roads without a limit get 50 / 80 from them
 # where it is clear (see build_roads.py), and the log checks that rule against the tagged roads.
+# Started by radars.yml once its files are a week old, and on Mondays by wake.yml. No schedule here on
+# purpose (GitHub switches off scheduled workflows after 60 days without activity: see wake.yml).
 # Only on main (radars.yml starts it there): run by hand on another branch, it would publish the
 # data release with code nobody has reviewed, so it stops at once.
 on:
-  schedule:
-    - cron: "0 3 * * 1"
   workflow_dispatch:
 
 permissions:
