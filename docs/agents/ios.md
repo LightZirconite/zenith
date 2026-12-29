@@ -30,7 +30,8 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 | « Ignorer » dans la petite fenêtre | dans son menu (un appui dessus) | impossible : iOS n'y met aucun bouton à nous ; c'est l'Activité en direct qui le porte |
 | Musique lue | tous les lecteurs (accès aux notifications), sinon compte Spotify | Spotify (compte connecté) et Apple Music seulement |
 | Commandes de Spotify | toujours avec l'accès aux notifications | seulement avec Spotify Premium |
-| Démarrage à la voiture | Bluetooth, par l'écran compagnon d'Android | automatisation de l'app Raccourcis |
+| Démarrage à la voiture | Bluetooth, par l'écran compagnon d'Android ; s'arrête à la déconnexion | automatisation de l'app Raccourcis, qui démarre toujours ; s'arrête seule une fois garé |
+| « Seulement avec ma voiture » | oui | sans objet : iOS ne dit pas quelle voiture |
 | Démarrage à l'allumage (autoradio) | oui | sans objet : iOS ne lance aucune appli au démarrage |
 | Mises à jour | la fenêtre installe seule au bout de 10 s ; sans confirmation dès Android 12 | la même fenêtre, sans compte à rebours (BariStore est une autre appli : elle ne s'ouvre que d'un appui), puis une confirmation dans BariStore ; la notification à l'arrivée ouvre BariStore |
 | Play Protect | la fenêtre dit s'il est activé et l'ouvre d'un appui | sans objet |
@@ -98,7 +99,7 @@ Décision de l'auteur : Zenith y marche le plus possible, ne bloque jamais, dit 
 
 - **Reconnu** par `LiveContainer.inside` (variable `LC_HOME_PATH`, sinon appli hors du dossier des applis d'iOS). C'est le seul test : ne pas en ajouter d'autre.
 - **Autorisations** : celles de LiveContainer, communes à toutes ses applis. Seule la position exacte est exigée (`Permissions.locationEnough` ; LiveContainer a `NSLocationDefaultAccuracyReduced`, donc approximative par défaut). « Toujours », notifications, mouvements et musique ont « Plus tard » et ne font jamais revenir l'accueil. Une page de l'accueil dit une fois ce qui manque (clé `container_told`).
-- **Démarrage à la voiture** : ni actions Raccourcis ni réveil par iOS. Zenith fabrique le lien `livecontainer://livecontainer-launch?bundle-name=…&container-folder-name=…&open-url=<base64>` (`core/ContainerLink`), copié dans Réglages › En voiture et ouvert par une automatisation ; LiveContainer rend alors `zenith://voiture` à Zenith (`onOpenURL`, `DriveEngine.startFromCarLink`). Ce lien est ignoré hors de LiveContainer : rien d'extérieur ne démarre une conduite dans un Zenith installé. Cette conduite s'arrête seule une fois garé (personne ne dit que la voiture s'est déconnectée).
+- **Démarrage à la voiture** : ni actions Raccourcis ni réveil par iOS. Zenith fabrique le lien `livecontainer://livecontainer-launch?bundle-name=…&container-folder-name=…&open-url=<base64>` (`core/ContainerLink`), copié dans Réglages › En voiture › Démarrer avec ta voiture et ouvert par une automatisation ; LiveContainer rend alors `zenith://voiture` à Zenith (`onOpenURL`, `DriveEngine.startFromCarLink`). Ce lien est ignoré hors de LiveContainer : rien d'extérieur ne démarre une conduite dans un Zenith installé. Cette conduite s'arrête seule une fois garé (personne ne dit que la voiture s'est déconnectée).
 - **Schéma** : `lcAppUrlScheme`, que LiveContainer ajoute à `UserDefaults` (un deuxième LiveContainer a le sien), sinon `livecontainer`.
 - **Mises à jour** : le bouton ouvre l'écran de LiveContainer (`bundle-name=ui`). Aucun lien ne peut y ajouter une source ni installer depuis une appli ouverte.
 - **Waze et Maps** : `canOpenURL` répond toujours non ; les deux sont proposés, celui qui refuse de s'ouvrir disparaît jusqu'au prochain lancement (`NavAppsGone`).
@@ -129,19 +130,23 @@ Décision de l'auteur : Zenith y marche le plus possible, ne bloque jamais, dit 
 - **« Zenith s'est arrêté, plus d'alertes »** : notification programmée 3 min plus loin et repoussée chaque minute tant que la conduite vit ; iOS l'affiche donc seul quand plus personne ne la repousse. Retirée par « Arrêter ».
 - **Appli balayée pendant une conduite** : la conduite se termine proprement, l'Activité en direct quitte l'écran verrouillé.
 
-### Démarrage en roulant (`MotionStarter`)
+### Démarrage automatique (`MotionStarter`)
 
-- Position « Toujours » + changements significatifs de position (iOS réveille Zenith tous les 500 m environ, appli fermée) + coprocesseur de mouvement (`CMMotionActivityManager`) : voiture → conduite ; marche, course ou vélo sûrs → fin de trajet.
-- La conduite ainsi démarrée reste **cachée** jusqu'à la confirmation par le GPS (`core/DriveConfirm`, voir `docs/agents/conduite.md`) : ni notification, ni son, ni Activité en direct. Confirmée, la notification « Zenith est en route » le dit. Jamais confirmée en 5 min : elle s'arrête sans trace.
-- **Seulement à la montée en voiture** (clé `motion_quiet_since`) : iOS redit « en voiture » à chaque changement. Après « Arrêter » ou une conduite jamais confirmée, rien ne redémarre tant que le téléphone n'a pas été vu hors du véhicule (arrêté ou à pied), 12 h au plus. Toute autre fin (garé, à pied, voiture déconnectée) est une fin de trajet : le prochain départ n'attend rien.
+- Position « Toujours » + changements significatifs de position (iOS réveille Zenith tous les 500 m environ, 5 min au plus tôt, appli fermée) + coprocesseur de mouvement (`CMMotionActivityManager`) : voiture → conduite ; marche, course ou vélo sûrs → fin de trajet.
+- **Deux lieux éloignés en peu de temps suffisent aussi** (`core/RideWatch`, comme la barrière d'Android) : le coprocesseur ne dit rien d'utile d'un téléphone dans la main d'un passager. Le dernier lieu est gardé d'un réveil à l'autre (`ride_seen`). « Mouvements et forme » refusé, ce signal reste seul.
+- La conduite ainsi démarrée reste **cachée** jusqu'à la confirmation par le GPS (`core/DriveConfirm`, voir `docs/agents/conduite.md`) : ni notification, ni son, ni Activité en direct. Confirmée, la notification « Zenith est en route » le dit. Jamais confirmée : elle s'arrête sans trace.
+- **Seulement à la montée en voiture** (clé `motion_quiet_since`) : iOS redit « en voiture » à chaque changement. Après « Arrêter » ou une conduite jamais confirmée, rien ne redémarre tant que le téléphone n'a pas été vu hors du véhicule (arrêté ou à pied), 12 h au plus ; 45 min au même endroit lèvent aussi l'attente, et, après une conduite jamais confirmée, s'éloigner de 400 m (`ride_false_start` : il roulait vraiment). Toute autre fin (garé, à pied, raccourci) est une fin de trajet : le prochain départ n'attend rien.
 - **Fin de trajet lue au réveil** : appli endormie, iOS ne donne aucune activité. Chaque réveil (changement de position) relit l'historique du coprocesseur depuis la pause : marche, course ou vélo sûrs = trajet fini, la pause se lève.
 - La pause après « Arrêter » d'une conduite démarrée seule suit `core/AutoStartPause` par `Bridge.autoStartAllowed`. La sortie du véhicule suit `core/VehicleExit`.
 
-### Démarrage à la connexion de la voiture (Raccourcis)
+### Démarrer avec la voiture (Raccourcis)
 
-- iOS ne donne aux applis ni la connexion Bluetooth ni CarPlay. Une automatisation de l'app Raccourcis lance les actions de Zenith (`ios/Shared/DriveIntents.swift`, App Intents) : `CarConnectedIntent` « Voiture connectée » (conduite en fond, origine `.car`, pas d'arrêt par `ParkDetector`), `CarDisconnectedIntent` « Voiture déconnectée » (arrête seulement une conduite démarrée par la voiture), et pour Siri `StartDriveIntent` / `StopDriveIntent`.
-- Ce sont des `LiveActivityIntent` : iOS les exécute dans l'appli et elles peuvent lancer l'Activité en direct même en fond. Le bouton « Arrêter » de l'Activité en direct utilise `StopDriveIntent`.
-- Réglage « Démarrage automatique » coupé : « Voiture connectée » ne fait plus rien (iOS ne permet pas à une appli de couper l'automatisation elle-même) ; « Voiture déconnectée » et l'arrêt automatique restent. Les réglages expliquent la mise en place.
+- iOS ne donne aux applis ni la connexion Bluetooth ni CarPlay : une automatisation de l'app Raccourcis lance une action de Zenith (`ios/Shared/DriveIntents.swift`, App Intents).
+- **Une seule action pour démarrer, une pour arrêter**, les mêmes pour la voiture et pour Siri. `StartDriveIntent` « Démarrer la conduite » démarre **toujours** (`startFromShortcut`) : ni le réglage « Démarrage automatique », ni une pause, ni la vitesse ne la retiennent, un raccourci est un ordre. Si iOS refuse, une notification dit pourquoi. `StopDriveIntent` « Arrêter la conduite » finit le trajet sans pause de 12 h. Ne pas revenir à « Voiture connectée » à côté de « Démarrer » : l'auteur ne savait pas laquelle choisir.
+- `CarConnectedIntent` et `CarDisconnectedIntent` restent, cachées et dépréciées (`DeprecatedAppIntent`), pour les automatisations déjà faites.
+- La conduite (origine `.car`) s'arrête seule une fois garé, contrairement à Android : l'action à la déconnexion est facultative, iOS ne dirait rien.
+- Ce sont des `LiveActivityIntent` : iOS les exécute dans l'appli et elles peuvent lancer l'Activité en direct même en fond. Le bouton « Arrêter » de l'Activité en direct a la sienne, cachée (`EndDriveIntent`) : elle vaut « Arrêter » à l'écran, avec sa pause.
+- La marche à suivre est une page des réglages (En voiture › Démarrer avec ta voiture), en quatre étapes numérotées ; dans LiveContainer, elle donne le lien à copier.
 
 ## Données sur l'iPhone (`DriveData.swift`)
 
@@ -232,6 +237,6 @@ Rien ne tourne dans le conteneur, et le Swift n'est compilé que par `ios.yml`. 
 - le verre liquide, les interrupteurs et l'aspect iOS 27 des commandes ;
 - le thème « Automatique » qui suit le téléphone ;
 - Spotify baissé puis mis en pause sur un autoradio ou une enceinte (jamais essayé en voiture) ;
-- le démarrage en roulant caché jusqu'à la confirmation, la reprise d'une conduite après que iOS a tué l'appli et sa notification ;
+- le démarrage en roulant (passager compris) caché jusqu'à la confirmation, le raccourci « Démarrer la conduite » écran verrouillé, les anciennes automatisations « Voiture connectée », la reprise d'une conduite après que iOS a tué l'appli et sa notification ;
 - tout ce qui touche LiveContainer (reconnaissance, lien de la voiture, notifications, Spotify, Apple Music, petite fenêtre) et le radar en notification avec son bouton « Ignorer » ;
 - le tri des positions Wi-Fi (seuils de 30 et 100 m) dans un tunnel, un parking, en ville.

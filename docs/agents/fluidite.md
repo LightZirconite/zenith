@@ -38,7 +38,7 @@ Fichiers : cœur `Fluidity.kt` (niveaux, choix, `Strain`), `FluidWatch.kt` (mesu
 
 ## Relevé de fluidité (`FluidReport`)
 
-Page des réglages (Écran › Relevé de fluidité) : le niveau et sa raison, la carte, le temps de lecture des routes, la mémoire, et la dernière vraie conduite d'au moins 2 min (images en retard, décors allégés, batterie). « Partager le relevé » ouvre le partage du téléphone. **Rien ne part jamais seul** (`AGENTS.md`, règle 6). C'est lui qu'il faut demander à un conducteur qui dit « ça rame » : aucune mesure ne peut être faite dans une session.
+Page des réglages (Application › Relevé de fluidité) : le niveau et sa raison, la carte, le temps de lecture des routes, la mémoire, et la dernière vraie conduite d'au moins 2 min (images en retard, décors allégés, batterie). « Partager le relevé » ouvre le partage du téléphone. **Rien ne part jamais seul** (`AGENTS.md`, règle 6). C'est lui qu'il faut demander à un conducteur qui dit « ça rame » : aucune mesure ne peut être faite dans une session.
 
 ## Carte simple (`SimpleMap`)
 

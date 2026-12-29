@@ -17,7 +17,7 @@ Au premier lancement, une page par autorisation : à quoi elle sert, quoi touche
 
 Toutes obligatoires, sauf la musique.
 
-- **Position exacte, puis « Toujours »** : vitesse, route suivie, radars ; « Toujours » garde les alertes écran éteint et permet le démarrage en roulant. Tes trajets restent dans le téléphone.
+- **Position exacte, puis « Toujours »** : vitesse, route suivie, radars ; « Toujours » garde les alertes écran éteint et permet à Zenith de démarrer seul. Tes trajets restent dans le téléphone.
 - **Notifications** : « Zenith est en route » quand la conduite démarre seule, « Zenith s'est arrêté » si iOS la coupe.
 - **Mouvements et forme** : reconnaître que tu montes en voiture.
 - **Apple Music** : afficher et piloter le titre en cours de l'app Musique. Conseillé, jamais obligatoire ; le compte Spotify non plus.

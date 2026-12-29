@@ -11,7 +11,7 @@ Les règles de décision sont dans `core/` et valent pour Android et iOS ; ce qu
 - **Un démarrage en roulant reste caché tant que le GPS n'a pas prouvé que la voiture roule** (`core/DriveConfirm`). Rien à l'écran, aucun son, ni volume, ni musique, ni petite fenêtre avant la confirmation. Ne jamais revenir à un démarrage qui se montre tout de suite : Zenith s'ouvrait seul sur un canapé et des conducteurs ont coupé le démarrage automatique.
 - **Une conduite ne s'arrête jamais en silence** : si Zenith est coupé en route et ne peut pas reprendre, une notification le dit (« Zenith s'est arrêté, plus d'alertes »). Le conducteur croirait sinon les alertes actives.
 - **« Arrêter » vaut pour tout le trajet** : une conduite démarrée seule puis arrêtée à la main ne redémarre pas avant la fin du trajet (`core/AutoStartPause`).
-- **Une conduite lancée par la voiture ne s'arrête qu'à sa déconnexion**, jamais par `ParkDetector` (sinon : arrêt en attendant dans la voiture, puis aucun redémarrage puisque le Bluetooth reste connecté).
+- **Android : une conduite lancée par la voiture ne s'arrête qu'à sa déconnexion**, jamais par `ParkDetector` (sinon : arrêt en attendant dans la voiture, puis aucun redémarrage puisque le Bluetooth reste connecté).
 - **Toutes les autorisations sont obligatoires sur Android, la musique comprise** (accès aux notifications **ou** compte Spotify). Toute nouvelle autorisation va dans l'écran de bienvenue, pas seulement dans les réglages.
 - **Ne jamais contourner une protection du système** : paramètres restreints d'Android 13+, Blocage automatique de Samsung. On explique au conducteur quoi toucher, c'est tout.
 - **Android 10 doit marcher** (autoradio de l'auteur) : chaque API plus récente est derrière un test de version (la CI refuse sinon, lint `NewApi`) ; `LocationListener` garde ses trois méthodes vides ; MapLibre reste `android-sdk-opengl`.
@@ -48,23 +48,27 @@ Les règles de décision sont dans `core/` et valent pour Android et iOS ; ce qu
 
 ## Démarrage automatique
 
-### Interrupteur général
+### Un seul réglage
 
-- Réglage « Démarrage automatique » en tête de la section « En voiture » (clé `auto_start`, activé par défaut). Désactivé : Zenith ne démarre jamais seul, seulement par « Démarrer » ; les lignes du démarrage en roulant et des voitures se cachent ; l'autorisation d'activité physique et la superposition ne sont plus demandées (`SettingsState.motionWanted`). L'arrêt automatique reste.
-- L'auteur déconseille de le désactiver : le texte du réglage le dit.
+- « Démarrage automatique » (En voiture, clé `auto_start`, activé par défaut) couvre tout : en roulant, à la connexion de la voiture, à l'allumage de l'autoradio. Désactivé : seulement « Démarrer » (et, sur iPhone, un raccourci), et ni l'activité physique ni la superposition ne sont demandées. L'arrêt automatique reste. Ne pas revenir à trois interrupteurs (en roulant, en voiture, à l'allumage) : l'auteur ne voyait pas la différence. L'ancien `motion_start` coupé est repris une fois : sans voiture, tout est coupé ; avec une voiture, « Seulement avec ma voiture ».
+- **« Seulement avec ma voiture »** (clé `car_only`, montré dès qu'une voiture est enregistrée, coupé par défaut) : aucun autre véhicule ne démarre Zenith (bus, train, voiture d'un autre). Plus de voiture enregistrée : il se coupe.
+- Une autorisation qui manque a sa ligne juste sous l'interrupteur : activité physique, puis position « Toujours », et la superposition (sans elle, Zenith démarre mais ne se montre pas).
 
-### En roulant (`Motion.kt`, clé `motion_start`, activé par défaut)
+### En roulant (`Motion.kt`)
 
-- Transitions `IN_VEHICLE` de Play Services (`play-services-location`, facultatif : presque sans batterie, appli fermée). Entrée → `DriveService.startMotion`.
-- Il faut « Activité physique » et la position « Toujours » : un service de premier plan lancé depuis l'arrière-plan n'a pas le GPS sans elle.
+- Il faut les services Google Play (`play-services-location`, facultatif), « Activité physique » et la position « Toujours » : un service de premier plan lancé depuis l'arrière-plan n'a pas le GPS sans elle.
+- **Deux signaux**, presque sans batterie, appli fermée : l'un seul en rate.
+  - **« En voiture »** (transition `IN_VEHICLE`). Il ne vient **qu'une fois par trajet**, parfois tard, ou jamais (téléphone dans la main d'un passager). Reçu avec 20 min de retard, il compte encore ; ne pas revenir à 3 min, le trajet entier restait sans alerte.
+  - **La barrière** (`FenceReceiver`, un cercle de 200 m autour de l'endroit où le téléphone repose) : quitté, le cercle suit le téléphone, et deux lieux éloignés en peu de temps sont un trajet (`core/RideWatch`, testé : 30 km/h au moins). La conduite est alors marquée « vue de loin » (`EXTRA_AFAR`) et n'est confirmée qu'à 30 km/h, pour ne pas s'ouvrir à vélo. Reposée à la fin de chaque conduite, à l'ouverture, au démarrage du téléphone et à la sortie d'un véhicule (`Motion.rest`) ; Android l'oublie quand la localisation est coupée.
 - Si Android refuse le démarrage : notification « En voiture ? · touche pour démarrer ».
-- Inscription refaite à chaque lancement, au démarrage du téléphone et après une mise à jour (`MotionBootReceiver`).
+- Inscriptions refaites à chaque lancement, au démarrage du téléphone et après une mise à jour (`MotionBootReceiver`).
 
 ### Caché jusqu'à la route (`core/DriveConfirm`, testé)
 
 - La reconnaissance d'activité dit parfois « en voiture » sans voiture. Une conduite démarrée en roulant reste donc **cachée** jusqu'à la preuve par le GPS : 3 points de suite précis à 30 m, à 20 km/h au moins (Doppler, sinon la distance entre deux points), le premier et le dernier à 40 m l'un de l'autre.
 - Confirmée : elle se montre comme n'importe quelle conduite (petite fenêtre, volume, musique).
-- Jamais confirmée en 5 min : elle s'arrête sans trace, quel que soit le réglage « Arrêt automatique ».
+- 5 min sans avancer : elle s'arrête sans trace, quel que soit le réglage « Arrêt automatique ». Un bouchon ne la confirme pas mais la fait patienter : 250 m en 2 min (plus qu'un piéton) relancent les 5 min, 30 min au plus.
+- Localisation du téléphone coupée : la notification d'attente dit de l'activer.
 - Sortie du véhicule pendant l'attente : arrêt. « Démarrer » touché pendant l'attente : la conduite se montre, comme lancée à la main. Voiture connectée pendant l'attente : elle se montre, comme lancée par la voiture.
 - `DriveState.running` ne passe à vrai qu'à la confirmation ; `DriveState.waiting` vaut vrai pendant l'attente (la mise à jour de l'appli et la sortie du véhicule en tiennent compte).
 - La voiture (Bluetooth) et l'allumage de l'autoradio ne sont pas concernés : ce sont de vrais signaux.
@@ -75,18 +79,18 @@ Les règles de décision sont dans `core/` et valent pour Android et iOS ; ce qu
 - **Plusieurs voitures** possibles, chacune choisie par l'écran compagnon d'Android (`CompanionDeviceManager`, sans autorisation Bluetooth), listées dans les réglages (« Ajouter une voiture », « Retirer » par voiture). `SettingsState.cars`, JSON dans la clé `cars` ; l'ancienne voiture unique (`car_id`, `car_name`) est reprise une fois.
 - `CarPresenceService` reçoit connexion et déconnexion de chacune. Passer par `CompanionDeviceManager` est obligatoire : Android 12+ interdit de lancer un service de premier plan `location` depuis l'arrière-plan sur un simple événement Bluetooth.
 - **Android 11+** : sans la position « Toujours », Android ne donne aucun GPS à un service lancé en fond (conduite muette). D'où l'étape « Démarrage avec la voiture » à l'accueil dès qu'une voiture est enregistrée ; sans l'autorisation, ou si Android refuse le service, notification « Voiture connectée · touche pour démarrer ».
-- À la déconnexion, seule une conduite démarrée par la voiture s'arrête.
+- La connexion est un nouveau trajet : elle lève la pause laissée par « Arrêter ». À la déconnexion, seule une conduite démarrée par la voiture s'arrête.
 
-### À l'allumage de l'autoradio (`HeadUnit`, clé `boot_start`, activé par défaut)
+### À l'allumage de l'autoradio (`HeadUnit`)
 
-- Un appareil sans téléphonie (`FEATURE_TELEPHONY` absent) démarre la conduite à `BOOT_COMPLETED` (`MotionBootReceiver`), comme une voiture connectée (origine voiture : jamais arrêtée par `ParkDetector`, petite fenêtre ouverte), si le démarrage automatique et « Démarrage à l'allumage » le permettent. Le réglage n'est montré que sur un tel appareil. Un téléphone ne démarre jamais au boot.
+- Un appareil sans téléphonie (`FEATURE_TELEPHONY` absent) démarre la conduite à `BOOT_COMPLETED` (`MotionBootReceiver`), comme une voiture connectée (origine voiture : jamais arrêtée par `ParkDetector`, petite fenêtre ouverte), si le démarrage automatique est activé. Un téléphone ne démarre jamais au boot.
 - Refusé par Android : notification « Contact mis · touche pour démarrer ».
 - **L'allumage est un nouveau trajet** (`HeadUnit.booted`) : il lève la pause laissée par un « Arrêter » de la veille (aucune fin de trajet n'arrive sur un autoradio).
 - Limite : un autoradio qui se met en veille au lieu de s'éteindre n'envoie pas de `BOOT_COMPLETED`.
 
 ### « Arrêter » vaut pour tout le trajet (`core/AutoStartPause`, testé)
 
-- « Arrêter » touché (écran, notification) sur une conduite **démarrée seule** (en roulant ou par la voiture) coupe tout démarrage automatique jusqu'à la fin du trajet : sortie du véhicule (`IN_VEHICLE` sortie) ou déconnexion de la voiture ; 12 h au plus si aucune fin n'arrive ; un « Démarrer » à la main lève la pause. Heure gardée dans la clé `auto_pause_since`.
+- « Arrêter » touché (écran, notification) sur une conduite **démarrée seule** (en roulant ou par la voiture) coupe tout démarrage automatique jusqu'à la fin du trajet : sortie du véhicule (`IN_VEHICLE` sortie, même apprise tard : `endedBy`), 45 min au même endroit (`RideWatch.rested`), déconnexion ou nouvelle connexion de la voiture ; 12 h au plus si aucune fin n'arrive ; un « Démarrer » à la main lève la pause. Heure gardée dans la clé `auto_pause_since`.
 - Un arrêt à la main d'une conduite lancée à la main ne pause rien (aucune fin de trajet ne viendrait lever la pause).
 - L'entraînement au permis, lui, pause : on est encore en voiture, une conduite sonore ne doit pas repartir seule (pas son trajet simulé). Voir `entrainement.md`.
 - Pas de relance automatique d'une conduite dans les 2 min qui suivent un plantage Java (`CrashGuard`).
@@ -153,7 +157,7 @@ La mise en page est dans `docs/agents/interface.md`.
   - installation d'applications inconnues (mises à jour) ;
   - batterie sans restriction ;
   - musique : l'accès aux notifications (tous les lecteurs) **ou** le compte Spotify, l'un des deux suffit (« Plutôt avec mon compte Spotify » sous le bouton) ;
-  - démarrage automatique, seulement s'il est voulu et possible : activité physique et position « Toujours » pour le démarrage en roulant (services Google présents, réglage actif), position « Toujours » dès qu'une voiture est enregistrée ;
+  - démarrage automatique, seulement s'il est voulu et possible : activité physique et position « Toujours » pour démarrer en roulant (services Google présents, réglage actif), position « Toujours » dès qu'une voiture est enregistrée ;
   - superposition, seulement si un démarrage automatique est possible (`overlayNeeded`).
 - **Localisation de l'appareil coupée** : l'étape « Position précise » ne compte comme faite qu'avec l'autorisation et l'interrupteur (`Permissions.locationOn` : `isLocationEnabled` dès Android 9, sinon GPS ou réseau). Relu aussi quand on le bascule depuis les réglages rapides (`MODE_CHANGED_ACTION`) ; « Continuer » ouvre les réglages de localisation. Coupé, l'écran d'autorisations revient et explique quoi faire.
 - **Écran de réglages absent de l'appareil** (autoradio, Android Go : batterie, installations, accès aux notifications, superposition, localisation) : l'autorisation est impossible, elle compte comme accordée (`Permissions.canOpen`, vérifié seulement avant Android 11 : la visibilité des paquets fausserait la réponse après).
@@ -228,7 +232,7 @@ Rien ne tourne dans le conteneur. En particulier, jamais essayé sur un appareil
 - le téléphone gardé éveillé (effet réel sur les alertes en retard, coût en batterie) ;
 - la position du réseau en secours du GPS ;
 - sur un Samsung : la fenêtre de mise à jour bloquée, l'ouverture du Blocage automatique (nom exact de l'écran selon la version de One UI), l'option des 30 min, l'écran « jamais en veille » ;
-- le démarrage à l'allumage sur l'autoradio ;
+- le démarrage en roulant d'un passager (barrière de 200 m, signal en retard, bouchon) et ce qu'il coûte en batterie ; le démarrage à l'allumage sur l'autoradio ;
 - la notification « Zenith s'est arrêté », le remplacement d'une tuile en pleine conduite, la fenêtre « Mise à jour prête » (compte à rebours, rappels), l'installation sans confirmation dès Android 12, Zenith qui se rouvre après, l'ouverture directe de Play Protect et la fenêtre de son refus, une mise à jour refusée puis reprise, l'absence de copie vers un nouveau téléphone ;
 - l'étape « Localisation coupée » et son retour par les réglages rapides ;
 - les mises à jour sans forcer l'arrêt.

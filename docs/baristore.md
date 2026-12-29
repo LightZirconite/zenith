@@ -38,11 +38,12 @@ Apple limite aussi un identifiant gratuit à 3 applis à la fois (BariStore ne c
 
 ## Démarrer à la connexion de la voiture
 
-Zenith démarre déjà seul quand tu roules. Pour qu'il parte dès que la voiture se connecte, une fois par voiture :
+Zenith démarre déjà seul quand tu roules. Pour qu'il parte dès que la voiture se connecte, avant même de rouler, à faire une fois par voiture (la marche à suivre est aussi dans Zenith : Réglages › En voiture › Démarrer avec ta voiture) :
 
-1. Raccourcis → **Automatisation** → **+** → **CarPlay** (ou **Bluetooth** → ta voiture) → **Est connecté**.
-2. Action Zenith **Voiture connectée** → **Exécuter immédiatement**.
-3. La même chose avec **Est déconnecté** → **Voiture déconnectée** : la conduite s'arrête si c'est la voiture qui l'a démarrée.
+1. Raccourcis → **Automatisation** → **+** → **CarPlay** (ou **Bluetooth** → ta voiture) → **Est connecté** → **Exécuter immédiatement**.
+2. Action Zenith **Démarrer la conduite**.
+
+Elle démarre à chaque fois, même si le démarrage automatique est désactivé. Rien à faire pour l'arrêt : garé, Zenith s'arrête tout seul (si tu veux qu'il s'arrête dès que tu coupes le contact, fais la même chose avec **Est déconnecté** → **Arrêter la conduite**). Une ancienne automatisation « Voiture connectée » marche toujours.
 
 Siri comprend aussi « Démarre Zenith » et « Arrête Zenith ».
 

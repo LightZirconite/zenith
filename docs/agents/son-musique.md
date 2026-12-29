@@ -50,7 +50,7 @@ Android : `AudioDucker.kt`. iPhone : `AudioFocus` (détail dans `docs/agents/ios
 ## Son intelligent (`core/SmartSound.kt`, testé)
 
 - **Où sort une alerte, en Bluetooth** (`SoundRouter`, Android) : une voiture ne joue le téléphone que si elle est réglée dessus ; qui écoute la radio n'entendrait pas une alerte envoyée là. L'alerte suit donc la musique : le téléphone en joue (ou vient d'en jouer, 5 s), elle part dans la voiture ; il n'en joue pas, elle sort de son haut-parleur. Une seule sortie à la fois, voix comprise. Casque, écouteurs, intercom de casque moto (reconnus à leur nom) : toujours dans les oreilles. Autoradio et prise jack : rien à choisir.
-- Réglage « Sortie du son en Bluetooth » (clé `sound_choice`) : **Automatique** par défaut, Voiture ou Téléphone pour forcer. Android seulement, voir `docs/agents/ios.md`.
+- Réglage « Sortie du son » (page de Son et voix, clé `sound_choice`) : **Automatique** par défaut, Voiture ou Téléphone pour forcer. Android seulement, voir `docs/agents/ios.md`.
 - Haut-parleur : joué comme une alarme (`USAGE_ALARM`), le seul volume qu'Android garde à part de celui de la voiture ; monté à 60 % pour la conduite comme celui des médias (`DriveVolumes`). Volume des alarmes à zéro, ou pas de haut-parleur : la voiture.
 - **Force selon la vitesse** (`SmartSound.beepDb`) : pleine à partir de 110 km/h, jusqu'à 9 dB plus douce en ville, la voix baissée de moitié moins ; jamais plus douce si le volume est déjà bas. Pas de micro.
 - **Réveil du Bluetooth** (`leadMs`) : 300 ms de silence avant un son, 700 ms si rien ne jouait, rien si Zenith vient de parler ; sinon la voiture avale le début.
