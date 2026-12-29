@@ -72,4 +72,32 @@ class PuckTest {
         assertEquals(12.0, Compass.trueNorth(10.0, 2.0), 1e-9)
         assertEquals(359.0, Compass.trueNorth(1.0, -2.0), 1e-9)
     }
+
+    @Test
+    fun `the car's mark goes from a pale dot to an arrow, and its beam leaves with the compass`() {
+        val mark = CarMark()
+        mark.step(1_000)
+        // The last known position: pale, no arrow, no beam.
+        assertEquals(0.55, mark.dotAlpha, 1e-9)
+        assertEquals(0.0, mark.arrowAlpha, 1e-9)
+        assertEquals(0.0, mark.beamAlpha, 1e-9)
+        // A fix, still: the dot whole, the beam where the phone looks.
+        assertFalse(mark.follow(0, headingKnown = false))
+        for (t in 1_030L..2_500L step 30) {
+            mark.compass(90.2, t)
+            mark.step(t)
+        }
+        assertEquals(1.0, mark.dotAlpha, 1e-9)
+        assertEquals(1.0, mark.beamAlpha, 1e-9)
+        assertEquals(90.0, mark.beamDeg, 1e-9)
+        // The compass silent for a while: the beam alone fades.
+        for (t in 2_530L..6_500L step 30) mark.step(t)
+        assertEquals(0.0, mark.beamAlpha, 1e-9)
+        assertEquals(1.0, mark.dotAlpha, 1e-9)
+        // On the move: the arrow takes its place.
+        assertTrue(mark.follow(40, headingKnown = true))
+        for (t in 6_530L..8_500L step 30) mark.step(t)
+        assertEquals(1.0, mark.arrowAlpha, 1e-9)
+        assertEquals(0.0, mark.dotAlpha, 1e-9)
+    }
 }

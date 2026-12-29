@@ -1,8 +1,10 @@
 package zenith.app
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import zenith.core.Moves
 import zenith.core.Sky
 import zenith.core.SkyKind
 import zenith.core.SkyLook
@@ -35,6 +38,9 @@ import kotlin.random.Random
  * of its index and the time (nothing allocated per frame). [strength] from [Sky.strength]; at 0
  * nothing is drawn and no frame is asked for. The caller masks it like the map, so it never covers
  * the music's Canvas.
+ *
+ * On a device to spare ([Fluid]), a picture instead: a light veil and what has landed on the glass, drawn
+ * once and left there; from one to the other, a soft crossfade.
  */
 @Composable
 fun WeatherLayer(look: SkyLook, strength: Float, speedKmh: Int?, alerting: Boolean, modifier: Modifier = Modifier) {
@@ -44,6 +50,35 @@ fun WeatherLayer(look: SkyLook, strength: Float, speedKmh: Int?, alerting: Boole
     val shown by animateFloatAsState(strength, tween(2_000), label = "sky")
     val speed by animateFloatAsState((speedKmh ?: 0).coerceIn(0, 150).toFloat(), tween(1_500), label = "skySpeed")
     if (shown < 0.01f) return
+    Crossfade(!Fluid.level.movingWeather, modifier, tween(Moves.FADE_IN_MS), label = "skyStill") { still ->
+        if (still) StillWeather(kind, shown, Modifier.fillMaxSize()) else MovingWeather(kind, shown, speed, alerting, Modifier.fillMaxSize())
+    }
+}
+
+/** The weather as a photograph would show it: nothing asks for a frame. */
+@Composable
+private fun StillWeather(kind: SkyKind, shown: Float, modifier: Modifier) {
+    Canvas(modifier) {
+        val veil = when (kind) {
+            SkyKind.RAIN, SkyKind.STORM -> rgba(120, 140, 170, 0.12f * shown)
+            SkyKind.SNOW -> rgba(235, 240, 250, 0.10f * shown)
+            SkyKind.FOG, SkyKind.CLEAR -> Color.Transparent
+        }
+        drawRect(veil)
+        when (kind) {
+            SkyKind.RAIN, SkyKind.STORM -> drops(STILL_AT_S, shown, 0f, still = true)
+            SkyKind.SNOW -> snow(STILL_AT_S, shown, 0f)
+            SkyKind.FOG -> fog(STILL_AT_S, shown)
+            SkyKind.CLEAR -> Unit
+        }
+    }
+}
+
+/** The moment the still picture was taken: the banks of fog are spread out, not one over the other. */
+private const val STILL_AT_S = 20f
+
+@Composable
+private fun MovingWeather(kind: SkyKind, shown: Float, speed: Float, alerting: Boolean, modifier: Modifier) {
     var now by remember { mutableLongStateOf(0L) }
     val start = remember { withFrameStart() }
     LaunchedEffect(Unit) {
@@ -155,9 +190,9 @@ private fun DrawScope.waterDrop(c: Offset, r: Float, ry: Float, a: Float) {
 /**
  * Water on the glass, as on a windscreen: a fine mist of tiny droplets, and drops that land with
  * a little splash, stay, sometimes run down leaving a trail of beads, then dry. At speed they run
- * more and live shorter. [slide] false (a window drawn a few times a second): they stay put.
+ * more and live shorter. [still]: a picture, each drop there, whole, none running.
  */
-private fun DrawScope.drops(t: Float, strength: Float, speedKmh: Float, slide: Boolean = true) {
+private fun DrawScope.drops(t: Float, strength: Float, speedKmh: Float, still: Boolean = false) {
     if (size.minDimension < 1f) return
     val k = sqrt(strength)
     val w = size.width
@@ -170,7 +205,7 @@ private fun DrawScope.drops(t: Float, strength: Float, speedKmh: Float, slide: B
         val life = 4f + 6f * hash(i, 21)
         val shifted = t + hash(i, 22) * life
         val cycle = (shifted / life).toInt()
-        val age = (shifted - cycle * life) / life
+        val age = if (still) 0.4f else (shifted - cycle * life) / life
         val seed = i * 104729 + cycle
         val a = (if (age < 0.1f) age / 0.1f else if (age > 0.75f) (1f - age) / 0.25f else 1f) * k
         val r = (0.8f + 1.6f * hash(seed, 23)) * unit
@@ -183,12 +218,12 @@ private fun DrawScope.drops(t: Float, strength: Float, speedKmh: Float, slide: B
         val life = 2.4f + 3.8f * hash(i, 11) - 1.2f * fast
         val shifted = t + hash(i, 12) * life
         val cycle = (shifted / life).toInt()
-        val age = (shifted - cycle * life) / life
+        val age = if (still) 0.4f else (shifted - cycle * life) / life
         val seed = i * 7919 + cycle
         val r0 = (3f + 8f * hash(seed, 13) * hash(seed, 14)) * unit
         val x0 = hash(seed, 15) * w
         val y0 = hash(seed, 16) * h
-        val slides = slide && r0 > 5f * unit && hash(seed, 17) < 0.4f + 0.4f * fast
+        val slides = !still && r0 > 5f * unit && hash(seed, 17) < 0.4f + 0.4f * fast
         val run = if (slides) maxOf(0f, age - 0.2f) / 0.8f else 0f
         val slid = run * run * (60f + 140f * fast) * unit
         val y = y0 + slid

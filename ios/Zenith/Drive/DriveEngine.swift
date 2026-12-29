@@ -38,8 +38,11 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private var lastPipelineFixMs: Int64 = 0
     private var dangerBeeps = Bridge.shared.dangerBeeps()
     /** The radar the driver is too fast for, as last seen: wall time (ms), distance, speed (m/s). Nil: none. */
-    private var danger: (seenMs: Int64, distanceM: Double, speedMps: Double)?
+    private var danger: (seenMs: Int64, distanceM: Double, speedMps: Double)? {
+        didSet { beat(danger != nil) }
+    }
     private var dangerTimer: Timer?
+    private var batteryTimer: Timer?
     private var audioReset: NSObjectProtocol?
     private var lastWeatherMs: Int64 = 0
     private var ending = false
@@ -55,6 +58,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
      */
     private var hidden = false
     private var confirm: DriveConfirm?
+    private var seenFromAfar = false
     /** When the receiver last gave a fix; nil before the first one. */
     private var lastSignal: Date?
     /** When Wi-Fi or the cell towers last gave a position: the phone is not lost, but no radar is announced on it. */
@@ -87,6 +91,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private var roadsLate = false
     /** Road network of the drive (the tiles around the car, or the demo's). */
     private var roadNetwork: () -> RoadNetwork? = { nil }
+    /** The same, for Zenith's own map ([SimpleMap]). Never from the main thread: the drive queue may be busy. */
+    var roads: RoadNetwork? { queue.sync { roadNetwork() } }
     private var queueGeneration = 0
     private var lastFixTimeMs: Int64 = 0
     private var lastFixWall: Date?
@@ -102,6 +108,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     /** The pipeline's own pace, whatever the receiver's rate (its rules expect about a second). */
     private static let pipelineEveryMs: Int64 = 900
     private static let weatherEvery: TimeInterval = 600
+    private static let batteryEvery: TimeInterval = 60
     /** A fix older than this when it is handed over is a remembered position, not the GPS now. */
     private static let maxFixAge: TimeInterval = 10
     /** The "Zenith est en route" notification. */
@@ -123,8 +130,9 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     /**
      * [simulated]: the practice on the simulated drive (Réglages, « Essayer sur un trajet simulé »).
      * [resuming]: [asked] is the drive iOS cut a moment ago ([resumeCut]).
+     * [seenFromAfar]: riding known by the way done only (core RideWatch), so asked for a car's speed.
      */
-    func start(origin asked: DriveOrigin = .hand, simulated practiceDemo: Bool = false, resuming: Bool = false) {
+    func start(origin asked: DriveOrigin = .hand, simulated practiceDemo: Bool = false, resuming: Bool = false, seenFromAfar: Bool = false) {
         guard !running else {
             // "Démarrer", or the car connecting, while a drive started by itself waits for the road: it shows now.
             if hidden && (asked == .hand || asked == .car) { reveal(by: asked) }
@@ -142,13 +150,13 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         // iOS killed the app during a drive, which starts again by itself: the same drive goes on.
         let resumed = resuming ? asked : (asked == .motion || asked == .car ? Self.cutDrive : nil)
         putAway()
-        dangerTimer?.invalidate()
         running = true
         self.origin = resumed ?? asked
         self.resumed = resumed != nil
         demo = resumed == nil && simulated
         hidden = self.origin == .motion && resumed == nil
         confirm = nil
+        self.seenFromAfar = seenFromAfar
         ending = false
         lastSignal = nil
         lastRough = nil
@@ -166,7 +174,10 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         trip = Bridge.shared.tripStats()
         // The origin of the drive, the one picked up again included.
         let origin = self.origin
-        if !hidden { model.started(origin, demo: demo) }
+        if !hidden {
+            Fluid.shared.driveStarted()
+            model.started(origin, demo: demo)
+        }
         // The phone silenced for the practice (not its simulated drive, tried at home); any other
         // drive first puts back what a practice that ended badly left silenced.
         if practice && !demo { PracticeSilence.apply() } else { PracticeSilence.restore() }
@@ -184,11 +195,12 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         MotionStarter.shared.sync()
         // After the session is on the drive queue: the demo too follows the settings.
         applyProfile()
-        // The beeps' own clock, ten times a second: their rhythm does not hang on the GPS rate. In
-        // the common mode, so they go on while the driver scrolls a list.
-        let beeps = Timer(timeInterval: Bridge.shared.dangerTickS(), repeats: true) { [weak self] _ in self?.dangerBeep() }
-        RunLoop.main.add(beeps, forMode: .common)
-        dangerTimer = beeps
+        // What the drive costs, for « Relevé de fluidité ».
+        tellBattery()
+        let readings = Timer(timeInterval: Self.batteryEvery, repeats: true) { [weak self] _ in self?.tellBattery() }
+        readings.tolerance = 5
+        RunLoop.main.add(readings, forMode: .common)
+        batteryTimer = readings
         // iOS restarted its audio services: every player made before is dead, the alerts would stay silent.
         audioReset = NotificationCenter.default.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self, self.running else { return }
@@ -209,15 +221,35 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     }
 
     /**
-     * The car connected, said by the Shortcuts automation that opens LiveContainer's link: the drive
-     * starts, Zenith on screen. A new connection is a new trip: what "Arrêter" had paused is over.
+     * A shortcut starts the drive: the car's automation (CarPlay, Bluetooth), Siri. It was asked for,
+     * so it always starts, whatever the setting of the automatic start or an "Arrêter" before; what
+     * iOS then refuses is said, or the driver would believe the alerts on.
      */
-    func startFromCarLink() {
-        guard settings.autoStart else { return }
+    func startFromShortcut() {
         settings.autoPauseSince = 0
-        linked = true
         start(origin: .car)
+        guard !running else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Zenith n'a pas pu démarrer"
+        content.body = "Autorise la position « Toujours » : Réglages de l'iPhone, Zenith, Position."
+        content.interruptionLevel = .timeSensitive
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.startedNotice, content: content, trigger: nil))
+    }
+
+    /** The same from the link LiveContainer opens, Zenith on screen. */
+    func startFromCarLink() {
+        linked = true
+        startFromShortcut()
         linked = false
+    }
+
+    /**
+     * A shortcut stops the drive: the car's automation, Siri. Often the end of the trip, so no long
+     * pause as after "Arrêter" on the screen; still in the vehicle, riding on starts nothing again.
+     */
+    func stopFromShortcut() {
+        guard running else { return }
+        stop(stillRiding: true)
     }
 
     /** Volume, music and Live Activity of a drive that shows; none of them in the practice. */
@@ -239,6 +271,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         shownSince = Date()
         if let by { origin = by }
         if origin == .hand { settings.autoPauseSince = 0 }
+        Fluid.shared.driveStarted()
+        tellBattery()
         model.started(origin, demo: false)
         UIApplication.shared.isIdleTimerDisabled = true
         markAlive(force: true)
@@ -281,14 +315,16 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
 
     /**
      * Does the position allow this drive? A [simulated] one needs none; a drive started by itself
-     * runs in the background, where only "Toujours" keeps the GPS on; by hand (the practice too),
-     * "Lorsque l'app est active" is enough. Inside LiveContainer the car starts it with Zenith on screen.
+     * runs in the background, where only "Toujours" keeps the GPS on; by hand (the practice too), or
+     * by a shortcut with Zenith on screen (always so inside LiveContainer), "Lorsque l'app est active" is enough.
      */
     private static func mayLocate(_ origin: DriveOrigin, simulated: Bool) -> Bool {
         if simulated { return true }
         switch CLLocationManager().authorizationStatus {
         case .authorizedAlways: return true
-        case .authorizedWhenInUse: return origin == .hand || origin == .practice || (origin == .car && LiveContainer.inside)
+        case .authorizedWhenInUse:
+            let onScreen = LiveContainer.inside || UIApplication.shared.applicationState == .active
+            return origin == .hand || origin == .practice || (origin == .car && onScreen)
         default: return false
         }
     }
@@ -356,9 +392,10 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         hidden = false
         confirm = nil
         generation += 1
-        dangerTimer?.invalidate()
-        dangerTimer = nil
         danger = nil
+        batteryTimer?.invalidate()
+        batteryTimer = nil
+        Fluid.shared.driveEnded(real: !demo)
         if let audioReset { NotificationCenter.default.removeObserver(audioReset) }
         audioReset = nil
         // Nothing starts by itself until the phone has been seen out of the vehicle (MotionStarter).
@@ -466,17 +503,17 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     /** The trip is over (out of the vehicle, car disconnected): automatic starts again. */
     func tripEnded() { settings.autoPauseSince = 0 }
 
-    /** The car disconnected: ends the drive only if [origin] started it (a drive started by hand goes on). */
+    /** An automation of earlier versions says the car is gone: ends the drive only if [origin] started it. */
     func stopIfStartedBy(_ origin: DriveOrigin) {
         if running && self.origin == origin { stop() }
     }
 
     /**
-     * The phone left the vehicle: a drive it started ends once the car is slow, now or within 3 min,
-     * never on a motorway (core VehicleExit, on the drive queue with the last snapshot).
+     * The phone left the vehicle: a drive that started by itself ends once the car is slow, now or
+     * within 3 min, never on a motorway (core VehicleExit, on the drive queue with the last snapshot).
      */
     func motionExit() {
-        guard running, origin == .motion else { return }
+        guard running, origin == .motion || origin == .car else { return }
         let gen = generation
         queue.async { [self] in
             guard let v = vehicleExit else { return }
@@ -495,10 +532,10 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
      * ends whatever the setting.
      */
     private func endByItself(falseStart: Bool = false) {
-        // A drive started by the car ends when the car disconnects instead; LiveContainer never hears of it.
-        guard running, origin != .car || LiveContainer.inside, !ending, falseStart || settings.autoStop else { return }
+        guard running, !ending, falseStart || settings.autoStop else { return }
         ending = true
         NSLog("Zenith: drive over, stopping by itself")
+        if falseStart { MotionStarter.shared.falseStart(at: manager?.location) }
         stop(stillRiding: falseStart)
     }
 
@@ -511,7 +548,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         let sess = Bridge.shared.liveSession { [weak live] in live?.network }
         Bridge.shared.setPractice(session: sess, on: practice)
         let park = Bridge.shared.parkDetector(startMs: Self.nowMs())
-        if hidden { confirm = Bridge.shared.driveConfirm(startMs: Self.nowMs()) }
+        if hidden { confirm = Bridge.shared.driveConfirm(startMs: Self.nowMs(), seenFromAfar: seenFromAfar) }
         let rec = TripRecorder()
         let exit = Bridge.shared.vehicleExit()
         queue.async { [self] in
@@ -706,7 +743,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         let sinceLast = timeMs - lastPipelineFixMs
         if sinceLast >= 0 && sinceLast < Self.pipelineEveryMs { return }
         lastPipelineFixMs = timeMs
-        data?.ensureTiles(lat: loc.coordinate.latitude, lon: loc.coordinate.longitude)
+        data?.ensureTiles(lat: loc.coordinate.latitude, lon: loc.coordinate.longitude, headingDeg: loc.course >= 0 ? loc.course : nil)
         let wall = Date()
         let battery = UIDevice.current.batteryState
         let charging = battery == .charging || battery == .full
@@ -876,9 +913,28 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     }
 
     /**
-     * Like Coyote: while over the limit near a radar, beeps get faster and clearer as it gets closer. Asked ten
-     * times a second, so the rhythm does not hang on the GPS rate (core DangerBeeps).
+     * The beeps' clock, ten times a second while too fast near a radar, so the rhythm does not hang on
+     * the GPS rate; the rest of the time, nothing wakes the iPhone for it. In the common mode: it goes
+     * on while the driver scrolls a list.
      */
+    private func beat(_ on: Bool) {
+        guard on != (dangerTimer != nil) else { return }
+        dangerTimer?.invalidate()
+        dangerTimer = nil
+        guard on else { return }
+        let beeps = Timer(timeInterval: Bridge.shared.dangerTickS(), repeats: true) { [weak self] _ in self?.dangerBeep() }
+        RunLoop.main.add(beeps, forMode: .common)
+        dangerTimer = beeps
+        dangerBeep()
+    }
+
+    /** The battery, for the drive's figures ([Fluid]). */
+    private func tellBattery() {
+        let device = UIDevice.current
+        Fluid.shared.battery(level: device.batteryLevel, charging: device.batteryState == .charging || device.batteryState == .full)
+    }
+
+    /** Like Coyote: while over the limit near a radar, beeps get faster and clearer as it gets closer (core DangerBeeps). */
     private func dangerBeep() {
         guard running, !practice, settings.dangerBeeps, let danger, let sounds else { return }
         if sounds.speaking { return } // never over the voice
@@ -902,8 +958,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
                 // Turned on again later: the rain is judged afresh, not from reports of long ago.
                 if !autoRain { rain = Bridge.shared.rainDetector() }
                 // The same report draws the sky on screen (SkyWatch), even with the rain limits off.
-                let skyDrawn = await MainActor.run { self.settings.skyDrawn }
-                guard autoRain || skyDrawn, let position else {
+                let weatherFx = await MainActor.run { self.settings.weatherFx }
+                guard autoRain || weatherFx, let position else {
                     try? await Task.sleep(nanoseconds: 20_000_000_000)
                     continue
                 }

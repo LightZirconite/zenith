@@ -329,6 +329,23 @@ private fun Modifier.fadeMask(mask: () -> Brush): Modifier =
 /** The same fade seen from the other side: a stop at x goes to 1 − x. */
 fun List<Pair<Float, Float>>.mirrored(): List<Pair<Float, Float>> = map { (x, a) -> (1f - x) to a }.reversed()
 
+/** The stops read at [x], straight from one to the next. */
+fun List<Pair<Float, Float>>.at(x: Float): Float {
+    val next = indexOfFirst { it.first >= x }
+    if (next < 0) return last().second
+    if (next == 0) return first().second
+    val (x0, a0) = this[next - 1]
+    val (x1, a1) = this[next]
+    return if (x1 <= x0) a1 else a0 + (a1 - a0) * (x - x0) / (x1 - x0)
+}
+
+/** The same stops on a longer place: [k] times the length, after [from] of nothing new (their first value holds before, [after] beyond). */
+fun List<Pair<Float, Float>>.within(from: Float, k: Float, after: Float): List<Pair<Float, Float>> {
+    val placed = map { (x, a) -> (from + x * k) to a }
+    val end = from + k
+    return if (end < 1f) placed + (end to after) + (1f to after) else placed
+}
+
 /** Stop by stop, [from] at 0 to [to] at 1; both lists the same length. */
 fun blendStops(from: List<Pair<Float, Float>>, to: List<Pair<Float, Float>>, k: Float): List<Pair<Float, Float>> =
     from.zip(to) { (y0, a0), (y1, a1) -> (y0 + (y1 - y0) * k) to (a0 + (a1 - a0) * k) }

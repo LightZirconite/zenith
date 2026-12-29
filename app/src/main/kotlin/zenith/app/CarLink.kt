@@ -71,10 +71,12 @@ object CarLink {
     /**
      * The car connected: start the drive, or ask for a tap when Android forbids a background start
      * or would give it no GPS (location "all the time" missing, [DriveService.locatesInBackground]).
+     * The car itself says a new trip starts: what "Arrêter" had paused is over.
      */
     fun carConnected(context: Context) {
         UserSettings.init(context)
-        if (!UserSettings.state.value.autoStart || !UserSettings.autoStartAllowed(context)) return
+        if (!UserSettings.state.value.autoStart) return
+        UserSettings.resumeAutoStart(context)
         val started = runCatching { DriveService.startAuto(context) }.isSuccess
         if (!started) notifyTapToStart(context)
     }

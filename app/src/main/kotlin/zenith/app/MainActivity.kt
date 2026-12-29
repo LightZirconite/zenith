@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.AndroidUiDispatcher
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
@@ -49,6 +50,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import zenith.core.FluidReport
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -80,8 +82,8 @@ class MainActivity : ComponentActivity() {
         CrashGuard.install(this)
         val prefs = getSharedPreferences("zenith", MODE_PRIVATE)
         UserSettings.init(this)
-        Fluid.init(this)
-        Fluid.watch(window)
+        // Not an opening when Android only makes the screen again (the phone turned dark or light).
+        Fluid.init(this, opening = savedInstanceState == null)
         // A practice that ended badly (crash, phone restarted) left the phone silenced: put back now.
         if (!DriveState.running.value && !DriveState.waiting.value) PracticeSilence.restore(this)
         UiSound.init(this)
@@ -161,7 +163,7 @@ class MainActivity : ComponentActivity() {
                 if (!showWelcome && result[Manifest.permission.ACCESS_FINE_LOCATION] == true) DriveService.start(context)
                 if (result[Manifest.permission.ACTIVITY_RECOGNITION] == true) chainBackground = true
             }
-            // "Démarrage en roulant": activity recognition first, then the location "all the time".
+            // "Démarrage automatique": activity recognition first, then the location "all the time".
             val onMotion = {
                 val details = { Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")) }
                 val activity = Motion.activityPermission()
@@ -223,6 +225,12 @@ class MainActivity : ComponentActivity() {
                 if (!running && inPip.value) finishAndRemoveTask()
             }
             val alerting = snapshot?.alerts?.firstOrNull()?.radar?.id.takeIf { running && !practicing }
+            // The pictures are counted while the drive has the whole screen ([Fluid.watch]).
+            val place = LocalConfiguration.current
+            DisposableEffect(running, pip, place) {
+                val stop = if (running && !pip && !isInMultiWindowMode) Fluid.watch(window) else null
+                onDispose { stop?.invoke() }
+            }
             LaunchedEffect(alerting) {
                 if (alerting == pipRadar) return@LaunchedEffect
                 pipRadar = alerting
@@ -374,6 +382,7 @@ class MainActivity : ComponentActivity() {
                     onSpotifyDisconnect = SpotifyAuth::disconnect,
                     permissions = permissions,
                     onMotionPermission = onMotion,
+                    onOverlay = { openSettings(Permissions.overlayIntent(context)) },
                     update = update,
                     onCheckUpdate = { scope.launch { Updater.checkAndDownload(context, force = true) } },
                     onWhatsNew = { scope.launch { WhatsNew.open(context) } },
@@ -403,6 +412,7 @@ class MainActivity : ComponentActivity() {
                     silenceAccess = silenceAccess,
                     onSilenceAccess = { openSettings(PracticeSilence.accessIntent()) },
                     canVibrate = remember { Buzzer.available(context) },
+                    onShareReport = ::shareReport,
                 )
                 Screen.PRACTICE -> PracticeScreen(
                     snapshot = snapshot,
@@ -647,6 +657,20 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent.createChooser(send, "Envoyer le rapport"))
         }.onFailure {
             Log.w("Zenith", "share crash", it)
+            UiSound.failed()
+        }
+    }
+
+    /** « Relevé de fluidité », as a few lines of text. */
+    private fun shareReport(lines: List<FluidReport.Line>) {
+        runCatching {
+            val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
+            val text = FluidReport.text("Zenith $version", "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}", lines)
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, FluidReport.TITLE).putExtra(Intent.EXTRA_TEXT, text)
+            startActivity(Intent.createChooser(send, FluidReport.SHARE))
+        }.onFailure {
+            Log.w("Zenith", "share report", it)
             UiSound.failed()
         }
     }

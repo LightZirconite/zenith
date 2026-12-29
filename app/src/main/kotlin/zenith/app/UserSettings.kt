@@ -50,10 +50,8 @@ data class SettingsState(
     val autoStop: Boolean = true,
     /** Master switch of every automatic start (riding, cars): off, a drive only starts by hand. */
     val autoStart: Boolean = true,
-    /** Drive started by itself when the phone starts riding in a vehicle (activity recognition). */
-    val motionStart: Boolean = true,
-    /** Head unit (no telephony): drive started as it boots, that is when the ignition turns on. */
-    val bootStart: Boolean = true,
+    /** With a paired car: only it starts Zenith by itself, no other vehicle (bus, train, a friend's car). */
+    val carOnly: Boolean = false,
     /** Rain mode from the weather (Open-Meteo) while driving. */
     val autoRain: Boolean = true,
     /** Rain, snow, storm, fog drawn over the screen from the weather where the phone is ([SkyWatch]). */
@@ -73,6 +71,8 @@ data class SettingsState(
     val flight: Boolean = false,
     /** How much is drawn: what the device can take (the default), or always the same ([Fluid]). */
     val fluidity: Fluidity.Choice = Fluidity.Choice.AUTO,
+    /** On battery, the drive screen dims while nothing is to be watched ([zenith.core.ScreenRest]). */
+    val restScreen: Boolean = true,
     /** Light or dark: the phone's choice (the default), or always one of them ([Appearance]). */
     val appearance: Appearance = Appearance.SYSTEM,
     /** How strong the driving-test practice's vibrations are ([Buzzer]): light, not to be heard. */
@@ -84,8 +84,8 @@ data class SettingsState(
     val announce: AnnouncePrefs
         get() = AnnouncePrefs(speeding = speeding, passResult = passResult, zones = zones, hazards = hazards, patrols = patrols)
 
-    /** The start by activity recognition is wanted: its own switch and the master one. */
-    val motionWanted: Boolean get() = autoStart && motionStart
+    /** Zenith starts by itself as soon as the phone rides ([Motion]), and not only with the paired car. */
+    val motionWanted: Boolean get() = autoStart && !(carOnly && cars.isNotEmpty())
 }
 
 /** Settings shared by the screen and the drive service; [init] is cheap and idempotent. */
@@ -100,6 +100,10 @@ object UserSettings {
     fun init(context: Context) {
         if (loaded) return
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val cars = readCars(p.getString("cars", null))
+            // The single car of earlier versions.
+            ?: p.getInt("car_id", -1).takeIf { it >= 0 }?.let { listOf(Car(it, p.getString("car_name", null) ?: "Ta voiture")) }
+            ?: emptyList()
         _state.value = SettingsState(
             probationary = p.getBoolean("probationary", false),
             // Set by the weather during a drive, never kept from one drive to the next.
@@ -121,19 +125,17 @@ object UserSettings {
             raiseVolume = p.getBoolean("raise_volume", true),
             autoRain = p.getBoolean("auto_rain", true),
             weatherFx = p.getBoolean("weather_fx", true),
-            autoStart = p.getBoolean("auto_start", true),
-            motionStart = p.getBoolean("motion_start", true),
-            bootStart = p.getBoolean("boot_start", true),
-            cars = readCars(p.getString("cars", null))
-                // The single car of earlier versions.
-                ?: p.getInt("car_id", -1).takeIf { it >= 0 }?.let { listOf(Car(it, p.getString("car_name", null) ?: "Ta voiture")) }
-                ?: emptyList(),
+            // Earlier versions had a switch for the riding: off without a car, nothing started by itself.
+            autoStart = p.getBoolean("auto_start", true) && (p.getBoolean("motion_start", true) || cars.isNotEmpty()),
+            carOnly = cars.isNotEmpty() && p.getBoolean("car_only", !p.getBoolean("motion_start", true)),
+            cars = cars,
             spotifyCanvas = p.getBoolean("spotify_canvas", true),
             canvasFirst = p.getBoolean("canvas_first", true),
             uiSounds = p.getBoolean("ui_sounds", true),
             // New key: the animations are now off by default, the older choice is not kept.
             flight = p.getBoolean("flight_fx", false),
             fluidity = Fluidity.Choice.of(p.getString("fluidity", null)),
+            restScreen = p.getBoolean("rest_screen", true),
             appearance = Appearance.of(p.getString("appearance", null)),
             buzzStrength = BuzzStrength.entries.firstOrNull { it.name == p.getString("practice_buzz", null) } ?: BuzzStrength.LIGHT,
         )
@@ -145,7 +147,8 @@ object UserSettings {
     fun update(context: Context, change: (SettingsState) -> SettingsState) {
         init(context)
         val before = _state.value
-        val next = change(before)
+        // The last car removed: nothing left to wait for, any ride starts Zenith again.
+        val next = change(before).let { if (it.cars.isEmpty()) it.copy(carOnly = false) else it }
         _state.value = next
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
             putBoolean("probationary", next.probationary)
@@ -166,20 +169,22 @@ object UserSettings {
             putBoolean("auto_rain", next.autoRain)
             putBoolean("weather_fx", next.weatherFx)
             putBoolean("auto_start", next.autoStart)
-            putBoolean("motion_start", next.motionStart)
-            putBoolean("boot_start", next.bootStart)
+            putBoolean("car_only", next.carOnly)
             putString("cars", JSONArray(next.cars.map { JSONObject().put("id", it.associationId).put("name", it.name) }).toString())
             putBoolean("spotify_canvas", next.spotifyCanvas)
             putBoolean("canvas_first", next.canvasFirst)
             putBoolean("ui_sounds", next.uiSounds)
             putBoolean("flight_fx", next.flight)
             putString("fluidity", next.fluidity.name)
+            putBoolean("rest_screen", next.restScreen)
             putString("appearance", next.appearance.key)
             putString("practice_buzz", next.buzzStrength.name)
             remove("flight")
             remove("voice_name")
             remove("voice_pause")
             remove("pause_music")
+            remove("motion_start")
+            remove("boot_start")
             remove("car_id")
             remove("car_name")
         }
@@ -198,6 +203,12 @@ object UserSettings {
     /** The trip is over (out of the vehicle, car gone) or a drive started by hand: automatic starts again. */
     fun resumeAutoStart(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { remove(PAUSE_KEY) }
+    }
+
+    /** Out of the vehicle at [leftMs], heard of late perhaps: the pause of that trip is over, not one touched since. */
+    fun tripEnded(context: Context, leftMs: Long) {
+        val since = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(PAUSE_KEY, 0)
+        if (since > 0 && AutoStartPause.endedBy(since, leftMs)) resumeAutoStart(context)
     }
 
     fun autoStartAllowed(context: Context): Boolean =

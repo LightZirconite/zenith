@@ -57,7 +57,7 @@ object RadarPack {
 /** 0.5° road tiles built by pipeline/build_roads.py: roads_<i>_<j>.json.gz, i = floor(lat * 2). */
 object RoadTiles {
     const val PER_DEG = 2
-    private val CLASSES = listOf(
+    internal val CLASSES = listOf(
         "motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential",
         "living_street", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link",
     )
@@ -78,6 +78,29 @@ object RoadTiles {
             }
         }
     }
+
+    /**
+     * Tiles the car is heading for, beyond those around it ([keysAround]): up to [AHEAD_M] away, within
+     * [AHEAD_SPREAD_DEG] of its heading. Put on the phone in advance, so that an area without network
+     * further on finds its roads there already.
+     */
+    fun keysAhead(p: LatLon, headingDeg: Double): Set<Key> {
+        val frame = LocalFrame(p)
+        return buildSet {
+            for (turn in listOf(0.0, -AHEAD_SPREAD_DEG, AHEAD_SPREAD_DEG)) {
+                val way = Vec2.fromHeading(headingDeg + turn)
+                var d = AHEAD_STEP_M
+                while (d <= AHEAD_M) {
+                    add(keyOf(frame.toLatLon(way * d)))
+                    d += AHEAD_STEP_M
+                }
+            }
+        }
+    }
+
+    private const val AHEAD_M = 40_000.0
+    private const val AHEAD_STEP_M = 5_000.0
+    private const val AHEAD_SPREAD_DEG = 25.0
 
     /** Segment rows: [id, from, to, oneway, fwd, bwd, src, class, name, [lat, lon, ...]]. */
     fun parse(text: String): List<RoadSegment> = parse(charSourceOf(text))

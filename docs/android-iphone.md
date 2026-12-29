@@ -14,14 +14,17 @@ La colonne iPhone décrit Zenith installé avec BariStore. Dans LiveContainer, [
 | Musique en pause pendant une alerte | tous les lecteurs ; relancés s'ils ne repartent pas seuls (accès aux notifications) | tous, sauf si iOS refuse avec Waze ou Maps devant : alors Spotify (compte connecté) et Apple Music, les autres baissent seulement |
 | Sortie des alertes en Bluetooth | la voiture si le téléphone y joue la musique, sinon le haut-parleur du téléphone ; tu peux forcer l'un ou l'autre | là où l'iPhone joue le son : iOS ne laisse pas une appli choisir |
 | Contrôle de Spotify | toujours avec l'accès aux notifications ; par compte connecté, avec Premium | précédent / pause / suivant avec Spotify Premium (règle de Spotify) |
-| Démarrage auto (désactivable d'un interrupteur) | en roulant ou à la connexion de la voiture | en roulant, et à la connexion de la voiture par une automatisation Raccourcis ([voir le guide](baristore.md#démarrer-à-la-connexion-de-la-voiture)) ; désactivé, l'automatisation reste mais ne démarre plus rien |
+| Démarrage automatique (un seul interrupteur) | en roulant, et à la connexion de ta voiture (réglage « Seulement avec ma voiture » si tu ne veux que celle-là ; iOS ne permet pas de le savoir) | en roulant ; à la connexion de la voiture, par une automatisation Raccourcis ([voir le guide](baristore.md#démarrer-à-la-connexion-de-la-voiture)) qui démarre toujours, même l'interrupteur désactivé |
+| Conduite lancée par la voiture | s'arrête quand elle se déconnecte | s'arrête seule une fois garé |
 | Mises à jour | une fenêtre les propose et les installe seule au bout de 10 secondes ; Android demande une confirmation avant Android 12 | la même fenêtre, sans compte à rebours : un appui, puis une confirmation dans BariStore |
 | Volume monté pendant la conduite | oui | oui (glissière de volume du système) |
 | Démarrage à l'allumage (autoradio Android) | oui, sur un appareil sans téléphone | sans objet (iOS ne lance aucune app au démarrage) |
 | Play Protect | la fenêtre de mise à jour dit s'il est activé et l'ouvre d'un appui ; désactivé, tout s'installe seul | sans objet |
 | Samsung (blocage des mises à jour, mise en veille) | fenêtre et réglage qui y mènent | sans objet |
 | Batterie à l'écran pendant la conduite | pourcentage et petite pile | petite pile seule (iOS ne donne le niveau qu'à 5 % près) |
-| Appareil ancien ou lent (réglage « Fluidité ») | Zenith regarde la version d'Android, la mémoire et la puissance ; la carte devient aussi un peu moins nette | Zenith regarde le modèle ; la carte garde sa netteté |
+| Appareil ancien ou lent (réglage « Fluidité ») | Zenith regarde la version d'Android, la mémoire et la puissance ; allégée, la carte devient aussi un peu moins nette | Zenith regarde le modèle ; la carte garde sa netteté |
+| GPS, écran éteint | ralenti à une position par seconde | réglé par iOS |
+| Petite fenêtre, pour laisser le téléphone à Waze | la carte y bouge 15 fois par seconde | la vidéo de la musique y passe de 24 à 12 images par seconde quand l'iPhone chauffe ou économise sa batterie |
 | Zenith coupé en pleine conduite par le téléphone | reprend tout seul, sinon une notification te le dit | une notification te le dit au bout de 3 minutes ; reprend tout seul en roulant, ou quand tu la touches |
 | Changement de téléphone | rien n'est copié (trajets, réglages, compte Spotify) | tes trajets ne sont pas copiés (hors d'iCloud) |
 | Verre liquide des boutons et des cartes | imité (Android ne sait pas flouter ce qui est derrière) | le verre d'iOS lui-même, interrupteurs d'iOS 27 |

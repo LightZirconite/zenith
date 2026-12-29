@@ -1,9 +1,11 @@
 package zenith.core
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /**
  * How the driver's position is drawn on the map, as the big map apps do: on the move, an arrow
@@ -30,6 +32,64 @@ object Puck {
 
     /** The last position the phone knew ([ageMs] old) can stand in until the first fix. */
     fun lastKnownUsable(ageMs: Long): Boolean = ageMs in 0..LAST_KNOWN_MAX_AGE_MS
+}
+
+/**
+ * The car's mark on a map from one frame to the next: the arrow and the dot melt into each other in a
+ * quarter of a second, the beam turns with the phone and goes once its compass has been silent for
+ * [BEAM_STALE_MS]. Times on one clock that only goes forward.
+ */
+class CarMark {
+    var look = Puck.Look.DOT
+        private set
+
+    /** Only the phone's last known position so far: the dot is pale. */
+    private var provisional = true
+    private var dotness = 1.0
+    private var beamTarget: Double? = null
+    private var beamAtMs = 0L
+    private var beamNow: Double? = null
+    private var beamShown = 0.0
+    private var lastMs = 0L
+
+    /** A new fix; true when the look has just changed. */
+    fun follow(speedKmh: Int?, headingKnown: Boolean): Boolean {
+        provisional = false
+        val was = look
+        look = Puck.look(speedKmh, headingKnown, was)
+        return look != was
+    }
+
+    /** Which way the phone looks, true north. */
+    fun compass(deg: Double, nowMs: Long) {
+        beamTarget = deg
+        beamAtMs = nowMs
+    }
+
+    fun step(nowMs: Long) {
+        val dtMs = if (lastMs == 0L) 16L else (nowMs - lastMs).coerceIn(1L, 200L)
+        lastMs = nowMs
+        val melt = 1 - exp(-dtMs / 250.0)
+        dotness = ease(dotness, if (look == Puck.Look.DOT) 1.0 else 0.0, melt)
+        val target = beamTarget
+        if (target != null) beamNow = Compass.ease(beamNow, target, dtMs)
+        beamShown = ease(beamShown, if (target != null && nowMs - beamAtMs < BEAM_STALE_MS) dotness else 0.0, melt)
+    }
+
+    /** Opacities, 0 to 1. */
+    val arrowAlpha: Double get() = 1 - dotness
+    val dotAlpha: Double get() = dotness * (if (provisional) 0.55 else 1.0)
+    val beamAlpha: Double get() = beamShown * (if (provisional) 0.6 else 1.0)
+
+    /** Where the beam points, true north, to half a degree: less is not seen, and would have the map drawn again. */
+    val beamDeg: Double get() = ((beamNow ?: 0.0) * 2).roundToInt() / 2.0
+
+    companion object {
+        const val BEAM_STALE_MS = 2_000L
+
+        /** There once near: what is still stops being drawn again. */
+        private fun ease(from: Double, to: Double, k: Double): Double = if (abs(to - from) < 0.01) to else from + (to - from) * k
+    }
 }
 
 /**

@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -106,19 +107,22 @@ fun MusicBackdrop(
     fromRight: Boolean = false,
     /** Landscape, the music's page (0 to 1): no fade at all, the video has the whole panel. */
     whole: () -> Float = { 0f },
+    /** The video is seen playing, or not any more. */
+    onVideo: (Boolean) -> Unit = {},
 ) {
     val video = rememberCanvas(media, canvas)
     var videoShown by remember(video) { mutableStateOf(false) }
     var videoFailed by remember(video) { mutableStateOf(false) }
     val videoAlpha by animateFloatAsState(if (!videoShown) 0f else if (calm) 0.45f else 1f, tween(900), label = "canvas")
-    val artAlpha by animateFloatAsState(if (calm) 0.3f else 0.62f, Moves.DRIFT.spec(), label = "backdrop")
+    val tell by rememberUpdatedState(onVideo)
+    LaunchedEffect(videoShown && !videoFailed && media.playing) { tell(videoShown && !videoFailed && media.playing) }
+    DisposableEffect(Unit) { onDispose { tell(false) } }
+    val artAlpha by animateFloatAsState(coverStrength(calm), Moves.DRIFT.spec(), label = "backdrop")
     val backdrop = remember(media.art) { media.art?.let(::tiny)?.asImageBitmap() }
     // The top fades to transparent (a mask, not a black band): faint high up, whole where the map has gone.
     // In landscape it comes in from the right instead, under the speed, beside the map.
     val veil = zen.bg
     val mask = when {
-        // No map to melt into: the page alone, faded in as a whole.
-        !Fluid.level.backdrop -> Modifier.graphicsLayer { alpha = whole() }
         fromRight -> Modifier.horizontalFade { blendStops(blendStops(LandBackdropMask, LandBackdropMaskFocus, focus()), LandBackdropWhole, whole()) }
         else -> Modifier.verticalFade { blendStops(BackdropMask, BackdropMaskFocus, focus()) }
     }
@@ -130,7 +134,7 @@ fun MusicBackdrop(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().then(if (Fluid.level.blur) Modifier.blur(24.dp) else Modifier)
-                    .graphicsLayer { alpha = (artAlpha + 0.3f * focus()).coerceAtMost(1f) },
+                    .graphicsLayer { alpha = (artAlpha + COVER_FOCUS * focus()).coerceAtMost(1f) },
             )
         }
         if (video != null && !videoFailed) {
@@ -149,18 +153,36 @@ fun MusicBackdrop(
         // music mode. Kept light (13/11/2026, the author: "le Canvas n'est pas assez visible").
         Box(
             Modifier.fillMaxSize().drawBehind {
-                val k = focus()
-                drawRect(
-                    Brush.verticalGradient(
-                        0f to veil.copy(alpha = 0.12f - 0.08f * k),
-                        0.5f to veil.copy(alpha = 0.24f - 0.12f * k),
-                        1f to veil.copy(alpha = 0.58f - 0.08f * k),
-                    ),
-                )
+                val (top, middle, bottom) = musicVeil(focus())
+                drawRect(Brush.verticalGradient(0f to veil.copy(alpha = top), 0.5f to veil.copy(alpha = middle), 1f to veil.copy(alpha = bottom)))
             },
         )
     }
 }
+
+/** The cover over the background, and how much more in music mode. */
+private fun coverStrength(calm: Boolean) = if (calm) 0.3f else 0.62f
+private const val COVER_FOCUS = 0.3f
+
+/** The veil over the music, at the top, in the middle and at the bottom. */
+private fun musicVeil(focus: Float) = listOf(0.12f - 0.08f * focus, 0.24f - 0.12f * focus, 0.58f - 0.08f * focus)
+
+/**
+ * The same picture as [MusicBackdrop] under the map's mask, for [MusicStill]: [map], the map's stops over
+ * the same place. Landscape: [fromRight], the backdrop on [width] of the panel; [whole], the music's page.
+ */
+internal fun backdropStill(map: List<Pair<Float, Float>>, calm: Boolean, focus: Float, dim: Float, fromRight: Boolean = false, width: Float = 1f, whole: Boolean = false) = StillFade(
+    across = fromRight,
+    map = if (whole) listOf(0f to 0f, 1f to 0f) else map,
+    own = when {
+        whole -> listOf(0f to 1f, 1f to 1f)
+        fromRight -> blendStops(LandBackdropMask, LandBackdropMaskFocus, focus).within(1f - width, width, after = 1f)
+        else -> blendStops(BackdropMask, BackdropMaskFocus, focus)
+    },
+    strength = (coverStrength(calm) + COVER_FOCUS * focus).coerceAtMost(1f),
+    veil = musicVeil(focus),
+    dim = dim,
+)
 
 /**
  * Opacity of the backdrop down the screen: nothing above a fifth, a faint tail, whole from the

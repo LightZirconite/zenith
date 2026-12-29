@@ -517,7 +517,7 @@ extension DriveScreen {
                     Text(verbatim: alert.radar.label)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Color.white)
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .minimumScaleFactor(0.7)
                 }
                 .frame(maxWidth: side, alignment: .leading)

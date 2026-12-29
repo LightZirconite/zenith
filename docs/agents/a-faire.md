@@ -24,17 +24,17 @@ Fiche pour les agents : ce qui reste ouvert. Les règles valables pour toute tâ
 Rien ne tourne sur un téléphone dans une session : chaque fiche finit par sa liste « Non vérifié sur un téléphone ». Les points les plus anciens, jamais confirmés :
 
 - Décollage : saut au verrouillage, boum calé sur l'éclair (haut-parleur et Bluetooth), Terre calée sur la position sans tour en trop, fluidité du globe, retour dans les étoiles.
-- Fluidité de Démarrer, d'Arrêter et de l'ouverture des réglages, et niveaux allégé et minimal (autoradio, vieux téléphones ; liste dans `fluidite.md`) ; chiffres et logos de Waze et Maps d'Android à côté de l'iPhone.
+- Fluidité de Démarrer, d'Arrêter et de l'ouverture des réglages, niveaux allégé et minimal (autoradio, vieux téléphones), carte simple, écran au repos, décor allégé par la chaleur (liste dans `fluidite.md` ; demander un « Relevé de fluidité » partagé depuis les réglages) ; chiffres et logos de Waze et Maps d'Android à côté de l'iPhone.
 - Mise à jour : fenêtre au milieu et ses secondes, détection de Play Protect (activé, puis coupé : l'installation part-elle seule ?), rappel à la voix sur une conduite partie seule, notification à l'arrivée (Android ; iPhone : ouvre-t-elle BariStore ?), le lien `ashell://` du bouton « Installer », Zenith dans LiveContainer (alertes écran éteint, notification du radar et « Ignorer », lien de la voiture, Spotify, Apple Music, petite fenêtre ; puis corriger la colonne « Sûr ? » de `docs/livecontainer.md`), fenêtre obligatoire après 2 semaines.
 - Son en vrai : la voix de Claire et les sons « Cabine » en roulant (clarté, force à 30 et à 130 km/h), l'alerte qui part du téléphone quand la voiture joue la radio puis de la voiture quand le téléphone joue la musique, le début jamais avalé par le Bluetooth, le volume des alarmes remis après la conduite ; iPhone : voix lue, musique en pause puis reprise.
 - Page d'autorisations : chaque page et son passage à la suivante sur un vrai téléphone, le déblocage de la musique sur Android 13+, et plus aucun éclair de cette page à l'ouverture (sur Android la cause n'a pas été trouvée dans le code : une seconde lecture l'évite).
 - « Ignorer » : facile à toucher en roulant, son coupé net, place sous l'île (petit écran, paysage), « Annuler » ; dans la notification et le menu de la petite fenêtre (Android), dans l'Activité en direct et la Dynamic Island dépliée (iPhone, hauteur limitée à 160 pt).
-- Île au repos (vitesse, prochain radar ou limite) : place autour de la caméra, entre l'heure et la batterie, sur plusieurs tailles d'iPhone et d'Android ; petit texte d'un son sans la voix.
+- Île (au repos et pendant une alerte) : centrée sur la caméra, aucun mot dessous, entre l'heure et la batterie, sur plusieurs tailles d'iPhone et d'Android ; petit texte d'un son sans la voix.
 - Sons sur tous les boutons et leur niveau au volume des médias ; pression liquide ; interrupteur ; transitions de pile.
 - Musique seulement baissée pendant le vol, pause pendant les alertes et reprise, Canvas selon la vitesse, Canvas sur Deezer / YouTube Music / Apple Music, glissement et boutons ±10 s.
 - Petite fenêtre large (16:9) avec la carte entière et le Canvas en fond ; sur iPhone, sans allure de lecteur vidéo.
 - Paysage façon CarPlay, thème clair, réglages en menu, heure et batterie.
-- Démarrage en roulant caché jusqu'à la route ; plusieurs voitures ; mises à jour sans forcer l'arrêt.
+- Démarrage automatique : s'ouvre-t-il vraiment seul pour un passager, dans un bouchon, plusieurs fois par jour ? Caché jusqu'à la route ; raccourci de l'iPhone ; plusieurs voitures ; mises à jour sans forcer l'arrêt.
 - Tout ce qui touche un Samsung (Blocage automatique, mise en veille) : aucun Samsung essayé.
 - Point bleu et faisceau de la boussole (sens du faisceau, téléphone debout sur un support).
 - Entraînement au permis : force et bruit des vibrations en poche (Android et iPhone), son du téléphone coupé puis remis, iPhone gardé devant écran éteint par le capteur de proximité (liste complète dans `entrainement.md`).

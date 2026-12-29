@@ -86,7 +86,7 @@ object SkyWatch {
 
     /** At home: the sky where the phone last was, at most every [EVERY_MS]. */
     fun refreshAtHome(context: Context) {
-        if (!UserSettings.state.value.skyDrawn || DriveState.running.value || reading) return
+        if (!UserSettings.state.value.weatherFx || DriveState.running.value || reading) return
         if (System.currentTimeMillis() - readAtMs < EVERY_MS) return
         val app = context.applicationContext
         reading = true

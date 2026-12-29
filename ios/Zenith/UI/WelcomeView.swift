@@ -213,7 +213,7 @@ struct WelcomeView: View {
         switch page {
         case .hello, .ready: false
         case .container: LiveContainer.inside
-        case .motion: SettingsStore.shared.motionWanted && CMMotionActivityManager.isActivityAvailable()
+        case .motion: SettingsStore.shared.autoStart && CMMotionActivityManager.isActivityAvailable()
         default: true
         }
     }

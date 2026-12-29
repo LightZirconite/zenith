@@ -5,7 +5,7 @@ import kotlin.math.min
 import kotlin.math.pow
 
 /** Where the driver wants the alerts; [AUTO]: Zenith decides, alert by alert ([SoundRouter]). */
-enum class SoundChoice { AUTO, CAR, PHONE }
+enum class SoundChoice(val label: String) { AUTO("Automatique"), CAR("Voiture"), PHONE("Téléphone") }
 
 /** Where an alert goes out: [SYSTEM] follows the device, the two others are forced. */
 enum class SoundOutput { SYSTEM, CAR, PHONE }

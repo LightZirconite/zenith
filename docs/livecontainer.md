@@ -37,7 +37,7 @@ Cette page s'appuie sur la documentation et le code de LiveContainer. **Tout n'a
 | Perdu | Pourquoi | À la place |
 |---|---|---|
 | Activité en direct, Dynamic Island | LiveContainer ne fait pas tourner les extensions | le radar annoncé en notification, avec « Ignorer » (appui long dessus) |
-| Démarrage seul quand Zenith est fermé | iOS ne rouvre que LiveContainer, pas Zenith | l'automatisation « voiture » ci-dessous ; et le démarrage en roulant tant que Zenith reste ouvert en fond |
+| Démarrage seul quand Zenith est fermé | iOS ne rouvre que LiveContainer, pas Zenith | l'automatisation « voiture » ci-dessous ; et le démarrage automatique tant que Zenith reste ouvert en fond |
 | Actions Siri et Raccourcis de Zenith | iOS ne voit que LiveContainer | le lien de démarrage |
 | Mise à jour en un appui | BariStore installerait un deuxième Zenith | le bouton « Ouvrir LiveContainer » |
 
@@ -45,7 +45,7 @@ Cette page s'appuie sur la documentation et le code de LiveContainer. **Tout n'a
 
 Il faut l'iPhone **déverrouillé** : iOS n'ouvre pas une appli sur un écran verrouillé.
 
-1. Dans Zenith : **Réglages › En voiture › Copier le lien de démarrage**.
+1. Dans Zenith : **Réglages › En voiture › Démarrer avec ta voiture › Copier le lien de démarrage**.
 2. Dans l'app Raccourcis : **Automatisation** → **+** → **CarPlay** (ou **Bluetooth** → ta voiture) → **Est connecté**.
 3. Action **Ouvrir les URL**, colle le lien, puis **Exécuter immédiatement**.
 

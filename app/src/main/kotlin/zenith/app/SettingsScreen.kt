@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -61,12 +62,14 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import zenith.core.Buzz
 import zenith.core.BuzzStrength
+import zenith.core.FluidReport
 import zenith.core.Fluidity
 import zenith.core.Moves
 import zenith.core.SoundChoice
@@ -88,8 +91,17 @@ private enum class SettingsPage(val title: String, val parent: SettingsPage? = n
     CAR("En voiture"),
     APP("Application"),
 
+    /** Where the alerts go out while the phone is linked by Bluetooth. */
+    OUTPUT("Sortie du son", SOUND),
+
+    /** How much is drawn. */
+    FLUIDITY(Fluidity.Choice.TITLE, SCREEN),
+
     /** The driving-test practice, a little hidden: at the bottom of « Application ». */
     PRACTICE("Entraînement au permis", APP),
+
+    /** What is drawn on this device and what the last drive cost it. */
+    REPORT(FluidReport.TITLE, APP),
     ;
 
     /** How deep the page lies: 1 under the menu, 2 under another page. */
@@ -118,6 +130,7 @@ fun SettingsScreen(
     onSpotifyDisconnect: () -> Unit = {},
     permissions: Permissions? = null,
     onMotionPermission: () -> Unit = {},
+    onOverlay: () -> Unit = {},
     update: UpdateState = UpdateState.Idle,
     onCheckUpdate: () -> Unit = {},
     /** Opens the "what's new" window of this version. */
@@ -139,6 +152,8 @@ fun SettingsScreen(
     onSilenceAccess: () -> Unit = {},
     /** The device has a vibration motor (a head unit has none). */
     canVibrate: Boolean = true,
+    /** Sends « Relevé de fluidité » where the driver wants. */
+    onShareReport: (List<FluidReport.Line>) -> Unit = {},
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -155,14 +170,10 @@ fun SettingsScreen(
         when (shown) {
             SettingsPage.APPEARANCE -> AppearanceRows(settings.appearance) { a -> onChange { it.copy(appearance = a) } }
             SettingsPage.SOUND -> {
-                Section(
-                    null,
-                    footer = "Le son suit la voiture : plus discret en ville, plus fort quand tu roules vite. Musique en pause désactivée : " +
-                        "pendant une annonce, elle baisse seulement, puis remonte toute seule.",
-                ) {
+                Section("Voix") {
                     ToggleRow(
                         "Annonces vocales",
-                        "Une voix dit les alertes. Désactivé : seulement des bips, et l'écran dit en quelques mots pourquoi",
+                        "Une voix dit les alertes. Désactivé : des bips, et quelques mots à l'écran",
                         settings.voice,
                         icon = Glyphs.voice,
                         tint = Color(0xFF5E5CE6),
@@ -171,10 +182,11 @@ fun SettingsScreen(
                         Divider()
                         VoiceRow()
                     }
-                    Divider()
+                }
+                Section("Volume", footer = "Le son suit la voiture : plus discret en ville, plus fort quand tu roules vite.") {
                     ToggleRow(
                         "Monter le volume au départ",
-                        "À 60 % s'il est plus bas, pour bien entendre. Remis comme avant à l'arrêt",
+                        "À 60 % s'il est plus bas, puis remis comme avant à l'arrêt",
                         settings.raiseVolume,
                         icon = Glyphs.volume,
                         tint = Color(0xFFFF9F0A),
@@ -182,51 +194,60 @@ fun SettingsScreen(
                     Divider()
                     ToggleRow(
                         "Musique en pause pendant les alertes",
-                        "La musique et les vidéos baissent, s'arrêtent le temps du bip et de la voix, puis reprennent en remontant doucement. Désactivé : elles baissent seulement",
+                        "Elle reprend toute seule. Désactivé : elle baisse seulement",
                         settings.pauseMusic,
                         icon = Glyphs.pause,
                         tint = Color(0xFFFF375F),
                     ) { on -> onChange { it.copy(pauseMusic = on) } }
+                    if (!headUnit) {
+                        Divider()
+                        MenuRow(SettingsPage.OUTPUT, settings.soundChoice.label, Glyphs.link, Color(0xFF0A84FF), null) { page = it }
+                    }
                 }
-                if (!headUnit) SoundOutputRows(settings.soundChoice) { choice -> onChange { it.copy(soundChoice = choice) } }
+                Section("Boutons") {
+                    ToggleRow("Sons des boutons", "Un son très léger quand tu changes quelque chose", settings.uiSounds, icon = Glyphs.sound, tint = Color(0xFFAF52DE)) { on ->
+                        onChange { it.copy(uiSounds = on) }
+                    }
+                }
             }
+            SettingsPage.OUTPUT -> SoundOutputRows(settings.soundChoice) { choice -> onChange { it.copy(soundChoice = choice) } }
             SettingsPage.ANNOUNCED -> {
-                Section(
-                    null,
-                    footer = "Les radars sont toujours annoncés. Pour n'entendre qu'eux, désactive tout ce qui est ici. " +
-                        "« Trop vite » veut dire : à la vitesse où un radar flasherait (56 dans un 50, 96 dans un 90, 138 dans un 130).\n\n" +
-                        "Voitures radar : personne ne sait où elles roulent aujourd'hui. Zenith connaît les routes et les heures où " +
-                        "elles ont roulé le plus souvent (mesures publiées par l'État) et te prévient quand tu y es.",
-                ) {
-                    ToggleRow("Excès de vitesse", "La voix dit « Limite 80 » quand tu roules trop vite", settings.speeding, icon = Glyphs.gauge, tint = Color(0xFFFF453A)) { on ->
+                Section("Ta vitesse", footer = "Trop vite : à la vitesse où un radar flasherait (56 dans un 50, 96 dans un 90, 138 dans un 130).") {
+                    ToggleRow("Excès de vitesse", "« Limite 80 » quand tu roules trop vite", settings.speeding, icon = Glyphs.gauge, tint = Color(0xFFFF453A)) { on ->
                         onChange { it.copy(speeding = on) }
                     }
                     Divider()
-                    ToggleRow("Bips de danger", "Des bips de plus en plus rapides si tu arrives trop vite sur un radar", settings.dangerBeeps, icon = Glyphs.sound, tint = Color(0xFFFF375F)) { on ->
+                    ToggleRow("Bips de danger", "De plus en plus rapides si tu arrives trop vite sur un radar", settings.dangerBeeps, icon = Glyphs.sound, tint = Color(0xFFFF375F)) { on ->
                         onChange { it.copy(dangerBeeps = on) }
                     }
                     Divider()
-                    ToggleRow("Résultat au passage", "Après un radar : « flash probable » si tu étais trop vite. Fin de tronçon : ta moyenne", settings.passResult, icon = Glyphs.check, tint = Color(0xFF30D158)) { on ->
+                    ToggleRow("Résultat au passage", "« Flash probable » si tu étais trop vite, et ta moyenne en fin de tronçon", settings.passResult, icon = Glyphs.check, tint = Color(0xFF30D158)) { on ->
                         onChange { it.copy(passResult = on) }
                     }
-                    Divider()
-                    ToggleRow("Itinéraires de contrôle", "Routes où un radar est déplacé d'une cabine à l'autre : prévenu en y entrant", settings.zones, icon = Glyphs.trip, tint = Color(0xFFFF9F0A)) { on ->
-                        onChange { it.copy(zones = on) }
-                    }
-                    Divider()
-                    ToggleRow("Dangers de la route", "Passages à niveau, virages dangereux, sorties d'école : prévenu avant", settings.hazards, icon = Glyphs.warning, tint = Color(0xFFFFD60A)) { on ->
+                }
+                Section(
+                    "Sur la route",
+                    footer = "Les radars sont toujours annoncés. Voitures radar : Zenith connaît les routes et les heures où elles ont roulé " +
+                        "le plus souvent (mesures de l'État), pas l'endroit où elles sont aujourd'hui.",
+                ) {
+                    ToggleRow("Dangers de la route", "Passages à niveau, virages dangereux, sorties d'école", settings.hazards, icon = Glyphs.warning, tint = Color(0xFFFFD60A)) { on ->
                         onChange { it.copy(hazards = on) }
                     }
                     Divider()
-                    ToggleRow("Radars autonomes possibles", "Endroits où un radar autonome est parfois posé : annoncés comme possibles. Désactivé : ni annoncés ni affichés", settings.possibleRadars, icon = Glyphs.camera, tint = Color(0xFFFF9F0A)) { on ->
+                    ToggleRow("Itinéraires de contrôle", "Routes où un radar est déplacé d'une cabine à l'autre", settings.zones, icon = Glyphs.trip, tint = Color(0xFFFF9F0A)) { on ->
+                        onChange { it.copy(zones = on) }
+                    }
+                    Divider()
+                    ToggleRow("Radars autonomes possibles", "Endroits où l'on en pose parfois. Désactivé : ils quittent aussi la carte", settings.possibleRadars, icon = Glyphs.camera, tint = Color(0xFFFF9F0A)) { on ->
                         onChange { it.copy(possibleRadars = on) }
                     }
                     Divider()
-                    ToggleRow("Voitures radar", "Prévenu en arrivant sur une route où les voitures radar privées roulent souvent à cette heure-ci", settings.patrols, icon = Glyphs.car, tint = Color(0xFF64D2FF)) { on ->
+                    ToggleRow("Voitures radar", "Routes où elles passent souvent à cette heure-ci", settings.patrols, icon = Glyphs.car, tint = Color(0xFF64D2FF)) { on ->
                         onChange { it.copy(patrols = on) }
                     }
-                    Divider()
-                    ToggleRow("GPS perdu", "Prévenu quand le GPS ne répond plus depuis un moment : plus aucune alerte tant qu'il n'est pas revenu", settings.sayGps, icon = Glyphs.auto, tint = Color(0xFF8E8E93)) { on ->
+                }
+                Section("Signal") {
+                    ToggleRow("GPS perdu", "Prévenu quand plus aucune alerte n'est possible", settings.sayGps, icon = Glyphs.auto, tint = Color(0xFF8E8E93)) { on ->
                         onChange { it.copy(sayGps = on) }
                     }
                 }
@@ -245,193 +266,207 @@ fun SettingsScreen(
                         onChange { it.copy(autoRain = on) }
                     }
                     Divider()
-                    ToggleRow("Prévenir dès 3 km/h au-dessus", "Alerte dès 53 dans un 50, sans attendre la vitesse où un radar flashe", settings.earlySpeeding, icon = Glyphs.bell, tint = Color(0xFFFF9F0A)) { on ->
+                    ToggleRow("Prévenir dès 3 km/h au-dessus", "Dès 53 dans un 50, sans attendre la vitesse où un radar flashe", settings.earlySpeeding, icon = Glyphs.bell, tint = Color(0xFFFF9F0A)) { on ->
                         onChange { it.copy(earlySpeeding = on) }
                     }
                 }
             }
             SettingsPage.SCREEN -> {
-                Section(
-                    null,
-                    footer = "Musique en avant : dès qu'un radar, un tronçon ou un danger arrive, la carte reprend tout l'écran, puis la musique " +
-                        "revient. La vitesse reste toujours à sa place.\n\n" +
-                        "Canvas : environ 3 Mo par titre, gardés sur le téléphone ; tous les titres n'en ont pas, sinon la pochette floutée. " +
-                        "Les alertes de conduite sonnent toujours, même sans les sons des boutons.",
-                ) {
+                Section(null) {
+                    val skyStatus by SkyWatch.status.collectAsState()
                     ToggleRow(
-                        "Musique en avant",
-                        if (!Fluid.level.backdrop) {
-                            LEFT_OUT
-                        } else if (settings.canvasFirst) {
-                            "La vidéo de ta musique garde la plus grande partie de l'écran, la carte reste en haut"
-                        } else {
-                            "Désactivé : la carte prend l'écran dès que tu roules, la vidéo de ta musique ne monte qu'à l'arrêt"
-                        },
-                        settings.canvasFirst,
-                        icon = Glyphs.canvas,
-                        tint = Color(0xFFFF2D55),
-                    ) { on -> onChange { it.copy(canvasFirst = on) } }
+                        "Météo à l'écran",
+                        if (settings.weatherFx) skyStatus + (if (Fluid.level.movingWeather) "" else ". $WEATHER_STILL") else "Pluie, neige ou brouillard sur la carte, selon le temps qu'il fait",
+                        settings.weatherFx,
+                        icon = Glyphs.rain,
+                        tint = Color(0xFF5AC8FA),
+                    ) { on -> onChange { it.copy(weatherFx = on) } }
                     Divider()
-                    ToggleRow("Canvas", if (Fluid.level.backdrop) "La petite vidéo en boucle des titres, derrière la carte" else LEFT_OUT, settings.spotifyCanvas, icon = Glyphs.canvas, tint = Color(0xFFBF5AF2)) { on ->
-                        onChange { it.copy(spotifyCanvas = on) }
-                    }
+                    ToggleRow(
+                        "Écran au repos",
+                        "Sur batterie, la carte s'assombrit quand aucun radar n'est proche, et se rallume avant une alerte",
+                        settings.restScreen,
+                        icon = Glyphs.moon,
+                        tint = Color(0xFF5E5CE6),
+                    ) { on -> onChange { it.copy(restScreen = on) } }
                     Divider()
                     ToggleRow(
                         "Animations de départ et d'arrivée",
                         if (!Fluid.level.flight) {
                             LEFT_OUT
                         } else if (settings.flight) {
-                            "Le saut dans les étoiles quand tu touches « Démarrer », et le retour vers l'accueil quand tu t'arrêtes"
+                            "Le saut dans les étoiles au départ, le retour vers l'accueil à l'arrêt"
                         } else {
-                            "Désactivé : la carte s'ouvre dès que le GPS te trouve, et l'accueil revient tout de suite à l'arrêt"
+                            "Désactivé : la carte s'ouvre dès que le GPS te trouve"
                         },
                         settings.flight,
                         icon = Glyphs.globe,
                         tint = Color(0xFF5856D6),
                     ) { on -> onChange { it.copy(flight = on) } }
-                    Divider()
-                    val skyStatus by SkyWatch.status.collectAsState()
-                    ToggleRow(
-                        "Météo à l'écran",
-                        if (!Fluid.level.weather) LEFT_OUT else if (settings.weatherFx) skyStatus else "Pluie, neige ou brouillard dessinés sur la carte, selon le temps qu'il fait",
-                        settings.weatherFx,
-                        icon = Glyphs.rain,
-                        tint = Color(0xFF5AC8FA),
-                    ) { on -> onChange { it.copy(weatherFx = on) } }
-                    Divider()
-                    ToggleRow("Sons des boutons", "Un son très léger quand tu changes quelque chose, jamais quand tu passes d'une page à l'autre", settings.uiSounds, icon = Glyphs.sound, tint = Color(0xFFAF52DE)) { on ->
-                        onChange { it.copy(uiSounds = on) }
-                    }
                 }
-                FluidityRows(settings.fluidity) { choice -> onChange { it.copy(fluidity = choice) } }
+                Section(null, footer = Fluidity.Choice.SUMMARY) {
+                    MenuRow(SettingsPage.FLUIDITY, settings.fluidity.label, Glyphs.gauge, Color(0xFF30B0C7), null) { page = it }
+                }
             }
+            SettingsPage.FLUIDITY -> FluidityRows(settings.fluidity) { choice -> onChange { it.copy(fluidity = choice) } }
             SettingsPage.MUSIC -> {
                 Section(
-                    null,
-                    footer = "Musique : Android appelle cela « accès aux notifications » ; Zenith n'y lit que la musique en cours. " +
-                        "Option grisée : Infos de l'appli Zenith → ⋮ → « Autoriser les paramètres restreints ».\n\n" +
-                        "Il faut l'un des deux : cet accès (tous les lecteurs) ou ton compte Spotify. Spotify n'accepte que 5 comptes, " +
+                    "Tes lecteurs",
+                    footer = "Un des deux suffit. Android appelle le premier « accès aux notifications » ; Zenith n'y lit que la musique en cours. " +
+                        "Option grisée : Infos de l'appli Zenith, ⋮, « Autoriser les paramètres restreints ». Spotify n'accepte que 5 comptes, " +
                         "ajoutés par l'auteur.",
                 ) {
-                    InfoRow(
-                        "Musique",
-                        when {
-                            mediaAllowed -> "Titre, pochette et commandes de ton lecteur pendant la conduite"
-                            spotify.connected -> "Spotify connecté. Cet accès ajouterait les autres lecteurs (Deezer, YouTube Music…)"
-                            else -> "Obligatoire, ou bien ton compte Spotify : pour voir et piloter ta musique"
-                        },
-                        done = mediaAllowed,
-                        icon = Glyphs.music,
-                        tint = Color(0xFFFF2D55),
-                    )
-                    if (!mediaAllowed) {
-                        Divider()
-                        ActionRow(
-                            if (Build.VERSION.SDK_INT >= 33 && mediaStep == 1) "Débloquer (paramètres restreints)" else "Autoriser l'accès",
-                            sound = UiSound.Kind.OPEN,
+                    if (mediaAllowed) {
+                        InfoRow("Tous les lecteurs", "Titre, pochette et commandes pendant la conduite", done = true, icon = Glyphs.music, tint = Color(0xFFFF2D55))
+                    } else {
+                        PillRow(
+                            "Tous les lecteurs",
+                            if (spotify.connected) "Pour voir aussi Deezer, YouTube Music…" else "Pour voir et piloter ta musique, quelle que soit l'appli",
+                            if (Build.VERSION.SDK_INT >= 33 && mediaStep == 1) "Débloquer" else "Autoriser",
+                            Glyphs.music,
+                            Color(0xFFFF2D55),
                             onClick = onAllowMedia,
                         )
                     }
                     Divider()
-                    SpotifyRows(spotify, mediaAllowed, onSpotifyConnect, onSpotifyDisconnect)
+                    SpotifyRow(spotify, mediaAllowed, onSpotifyConnect, onSpotifyDisconnect)
+                }
+                Section(
+                    "Pendant la conduite",
+                    footer = "Dès qu'un radar, un tronçon ou un danger arrive, la carte reprend tout l'écran, puis la musique revient. " +
+                        "Un Canvas pèse environ 3 Mo, gardés sur le téléphone ; les titres qui n'en ont pas montrent leur pochette.",
+                ) {
+                    ToggleRow(
+                        "Musique en avant",
+                        if (settings.canvasFirst) "La vidéo de ta musique garde le plus de place, la carte reste en haut" else "Désactivé : la carte prend l'écran dès que tu roules",
+                        settings.canvasFirst,
+                        icon = Glyphs.canvas,
+                        tint = Color(0xFFFF2D55),
+                    ) { on -> onChange { it.copy(canvasFirst = on) } }
+                    Divider()
+                    ToggleRow("Canvas", if (Fluid.level.movingVideo) "La petite vidéo en boucle des titres, derrière la carte" else VIDEO_STILL, settings.spotifyCanvas, icon = Glyphs.canvas, tint = Color(0xFFBF5AF2)) { on ->
+                        onChange { it.copy(spotifyCanvas = on) }
+                    }
                 }
             }
             SettingsPage.CAR -> {
                 Section(
                     null,
-                    footer = "Tu n'es pas au volant ? Touche « Arrêter » : Zenith ne se relance plus seul avant la fin du trajet. " +
-                        "Mieux vaut laisser le démarrage automatique activé.\n\n" +
-                        "Démarrage en roulant : Android demande « Activité physique », puis la position « Toujours autoriser » ; " +
-                        "sans elle, le GPS est coupé quand Zenith démarre seul.\n\n" +
-                        "L'arrêt automatique ne coupe jamais sur autoroute ni dans un bouchon. Une conduite lancée par ta voiture " +
-                        "s'arrête quand elle se déconnecte.",
+                    footer = "Tu es passager ? Touche « Arrêter » : Zenith ne se relance plus seul avant la fin du trajet. " +
+                        "L'arrêt automatique ne coupe jamais sur autoroute ni dans un bouchon.",
                 ) {
+                    val riding = permissions?.motionAvailable != false
                     ToggleRow(
                         "Démarrage automatique",
-                        if (settings.autoStart) "Zenith se lance seul quand tu roules ou quand ta voiture se connecte" else "Zenith ne se lance que si tu touches « Démarrer »",
+                        when {
+                            !settings.autoStart -> "Désactivé : Zenith ne se lance que si tu touches « Démarrer »"
+                            headUnit -> "Zenith se lance dès que l'autoradio s'allume avec le contact"
+                            settings.motionWanted && riding -> "Zenith se lance seul dès que tu roules, même fermé, presque sans batterie"
+                            settings.cars.isNotEmpty() -> "Zenith se lance dès que ta voiture se connecte"
+                            else -> "Il manque les services Google Play : enregistre ta voiture plus bas"
+                        },
                         settings.autoStart,
                         icon = Glyphs.auto,
                         tint = Color(0xFF32D74B),
                     ) { on -> onChange { it.copy(autoStart = on) } }
-                    if (settings.autoStart) {
-                        if (headUnit) {
-                            Divider()
-                            ToggleRow("Démarrage à l'allumage", "Zenith se lance dès que l'autoradio s'allume avec le contact", settings.bootStart, icon = Glyphs.car, tint = Color(0xFF34C759)) { on ->
-                                onChange { it.copy(bootStart = on) }
-                            }
-                        }
+                    val missing = when {
+                        !settings.motionWanted || permissions?.motionAvailable != true -> null
+                        !permissions.activity -> "Autoriser l'activité physique"
+                        !permissions.backgroundLocation -> "Autoriser la position « Toujours »"
+                        else -> null
+                    }
+                    if (missing != null) {
                         Divider()
-                        MotionRows(settings, permissions, onChange, onMotionPermission)
+                        ActionRow(missing, sound = UiSound.Kind.OPEN, onClick = onMotionPermission)
+                    }
+                    if (settings.autoStart && permissions?.overlayAvailable == true && !permissions.overlay) {
                         Divider()
-                        CarRows(settings.cars, onPairCar, onUnpairCar)
+                        PillRow(
+                            "S'ouvrir à l'écran",
+                            "Sans cette autorisation, Zenith démarre bien, mais sans se montrer",
+                            "Autoriser",
+                            Glyphs.screen,
+                            Color(0xFF0A84FF),
+                            onClick = onOverlay,
+                        )
                     }
                     Divider()
-                    ToggleRow("Arrêt automatique", "Zenith s'arrête seul une fois garé 10 min, si tu repars à pied ou sans GPS", settings.autoStop, icon = Glyphs.park, tint = Color(0xFF8E8E93)) { on ->
+                    ToggleRow("Arrêt automatique", "Une fois garé 10 min, ou si tu repars à pied", settings.autoStop, icon = Glyphs.park, tint = Color(0xFF8E8E93)) { on ->
                         onChange { it.copy(autoStop = on) }
                     }
                 }
+                if (settings.autoStart && CarLink.supported) CarRows(settings.cars, settings.carOnly, onPairCar, onUnpairCar) { on -> onChange { it.copy(carOnly = on) } }
             }
             SettingsPage.APP -> {
-                Section(null, footer = UpdateReminder.EXPLAINED) {
-                    InfoRow(
-                        "Mises à jour",
+                Section("Mises à jour", footer = UpdateReminder.EXPLAINED) {
+                    PillRow(
+                        "Zenith $version",
                         when (update) {
-                            is UpdateState.UpToDate -> "À jour : version ${update.version}"
+                            is UpdateState.UpToDate -> "À jour"
                             UpdateState.Checking -> "Recherche d'une nouvelle version…"
                             is UpdateState.Downloading -> "Téléchargement de la version ${update.version}… ${(update.progress * 100).roundToInt()} %"
                             is UpdateState.Ready ->
                                 if (update.asked) "Version ${update.version} téléchargée, elle s'installe" else "Version ${update.version} prête à installer"
-                            is UpdateState.PutOff -> "Version ${update.version} pas encore installée : touche « Rechercher maintenant »"
+                            is UpdateState.PutOff -> "Version ${update.version} pas encore installée : touche « Rechercher »"
                             is UpdateState.Installing, is UpdateState.NeedsConfirmation -> "Installation en cours…"
                             is UpdateState.Failed -> update.message
                             is UpdateState.Blocked -> "Version ${update.version} bloquée par " + if (update.playProtect) "Play Protect" else "le téléphone (Blocage automatique)"
-                            UpdateState.Idle -> "Version $version. Zenith cherche une nouvelle version à chaque ouverture"
+                            UpdateState.Idle -> "Une nouvelle version est cherchée à chaque ouverture"
                         },
-                        done = update is UpdateState.UpToDate,
-                        icon = Glyphs.update,
-                        tint = Color(0xFF0A84FF),
+                        "Rechercher",
+                        Glyphs.update,
+                        Color(0xFF0A84FF),
+                        sound = UiSound.Kind.TAP,
+                        onClick = onCheckUpdate,
                     )
                     Divider()
-                    ActionRow("Rechercher maintenant", onClick = onCheckUpdate)
-                    Divider()
-                    ActionRow("Nouveautés de la version $version", sound = UiSound.Kind.OPEN, onClick = onWhatsNew)
-                    if (onPlayProtect != null) {
-                        Divider()
-                        InfoRow(
-                            "Play Protect",
-                            if (playProtect == false) {
-                                "Désactivé : les mises à jour de Zenith s'installent sans sa question. Il ne vérifie plus aucune appli du téléphone"
-                            } else {
-                                (if (playProtect == true) "Activé : il peut te demander ton accord à chaque mise à jour. " else "") +
-                                    "Pour ne plus voir sa question, désactive « Analyser les applications avec Play Protect » " +
-                                    "(Play Store, ta photo de profil, Play Protect, roue dentée). Il ne vérifiera alors plus aucune appli du téléphone"
-                            },
-                            icon = Glyphs.warning,
-                            tint = Color(0xFF34C759),
-                        )
-                        Divider()
-                        ActionRow("Ouvrir Play Protect", sound = UiSound.Kind.OPEN, onClick = onPlayProtect)
-                    }
-                    if (onSamsungSleep != null) {
-                        Divider()
-                        InfoRow("Samsung : jamais en veille", "Sinon Samsung endort Zenith et les alertes peuvent rester muettes", icon = Glyphs.park, tint = Color(0xFF8E8E93))
-                        Divider()
-                        ActionRow("Ouvrir la batterie de Samsung", sound = UiSound.Kind.OPEN, onClick = onSamsungSleep)
-                    }
-                    if (onShareTrip != null) {
-                        Divider()
-                        InfoRow("Dernier trajet", "Envoie-le si une alerte a manqué ou était fausse", icon = Glyphs.trip, tint = Color(0xFF8E8E93))
-                        Divider()
-                        ActionRow("Partager le trajet", sound = UiSound.Kind.OPEN, onClick = onShareTrip)
+                    ActionRow("Voir les nouveautés", sound = UiSound.Kind.OPEN, onClick = onWhatsNew)
+                }
+                if (onPlayProtect != null || onSamsungSleep != null) {
+                    Section(
+                        "Ton téléphone",
+                        footer = if (onPlayProtect != null && playProtect != false) {
+                            "Pour ne plus voir la question de Play Protect : Play Store, ta photo de profil, Play Protect, roue dentée, puis désactive " +
+                                "« Analyser les applications ». Il ne vérifiera alors plus aucune appli du téléphone."
+                        } else {
+                            null
+                        },
+                    ) {
+                        if (onPlayProtect != null) {
+                            PillRow(
+                                "Play Protect",
+                                if (playProtect == false) {
+                                    "Désactivé : il ne vérifie plus aucune appli, et Zenith se met à jour sans sa question"
+                                } else {
+                                    "Il peut te demander ton accord à chaque mise à jour"
+                                },
+                                "Ouvrir",
+                                Glyphs.warning,
+                                Color(0xFF34C759),
+                                onClick = onPlayProtect,
+                            )
+                        }
+                        if (onSamsungSleep != null) {
+                            if (onPlayProtect != null) Divider()
+                            PillRow("Jamais en veille", "Sinon Samsung endort Zenith et les alertes peuvent rester muettes", "Ouvrir", Glyphs.battery, Color(0xFF8E8E93), onClick = onSamsungSleep)
+                        }
                     }
                 }
-                Section(null, footer = "Pour les leçons de conduite : la carte seule, aucun son, et le téléphone vibre doucement dans ta poche avant chaque carrefour.") {
+                Section("Aider à corriger", footer = "Le trajet et le relevé restent sur ton téléphone tant que tu ne les envoies pas.") {
+                    if (onShareTrip != null) {
+                        PillRow("Dernier trajet", "Si une alerte a manqué ou était fausse", "Partager", Glyphs.trip, Color(0xFF8E8E93), onClick = onShareTrip)
+                        Divider()
+                    }
+                    MenuRow(SettingsPage.REPORT, null, Glyphs.gauge, Color(0xFF30B0C7), null) { page = it }
+                }
+                Section(null, footer = "Pour les leçons : la carte seule, aucun son, et le téléphone vibre dans ta poche avant chaque carrefour.") {
                     MenuRow(SettingsPage.PRACTICE, null, Glyphs.learner, Color(0xFF30B0C7), null) { page = it }
                 }
             }
             SettingsPage.PRACTICE -> PracticeRows(settings, canVibrate, silenceAccess, onStartPractice, onPracticeDemo, onSilenceAccess, onTestBuzz) { strength ->
                 onChange { it.copy(buzzStrength = strength) }
             }
+            SettingsPage.REPORT -> ReportRows(onShareReport)
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -599,7 +634,7 @@ private fun SettingsMenu(
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            "Zenith $version\nCartes © OpenFreeMap © OpenStreetMap\nRadars et voitures radar : data.gouv.fr (Licence Ouverte), OpenStreetMap (ODbL), Lufop\n" +
+            "Zenith $version\nCartes © OpenFreeMap © OpenMapTiles © OpenStreetMap\nRadars et voitures radar : data.gouv.fr (Licence Ouverte), OpenStreetMap (ODbL), Lufop\n" +
                 "Astuce : appui long sur le logo de l'accueil pour un trajet de démo.",
             color = zen.dim,
             fontSize = 12.sp,
@@ -636,7 +671,7 @@ private fun MenuRow(page: SettingsPage, value: String?, icon: ImageVector, tint:
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RowIcon(icon, tint)
-        Text(page.title, color = text, fontSize = 17.sp, modifier = Modifier.weight(1f))
+        Text(page.title, color = text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         value?.let {
             Spacer(Modifier.width(8.dp))
             Text(it, color = dim, fontSize = 17.sp, maxLines = 1, softWrap = false)
@@ -790,14 +825,17 @@ private fun Section(title: String?, footer: String? = null, content: @Composable
     }
 }
 
-/** The hairline between two rows of a group, inset like iOS. */
+/** The hairline between two rows of a group, inset like iOS: from the words, [RowStart] in a group without tiles. */
 @Composable
-private fun Divider() {
-    Box(Modifier.padding(start = RowTextStart).fillMaxWidth().height(0.5.dp).background(zen.hairline))
+private fun Divider(start: Dp = RowTextStart) {
+    Box(Modifier.padding(start = start).fillMaxWidth().height(0.5.dp).background(zen.hairline))
 }
 
 /** Where a row's words start: after its coloured tile. Hairlines and actions line up there. */
 private val RowTextStart = 60.dp
+
+/** Where a row starts, and its words in a group without tiles. */
+private val RowStart = 18.dp
 
 /** A row's coloured tile, or the room for one. */
 @Composable
@@ -835,11 +873,11 @@ private fun ToggleRow(
     }
 }
 
-/** Something to try: its tile, its name, what it is, and what a touch does ([pill]). Without a button's sound: it plays its own. */
+/** One thing to do: its tile, its name, what it is, and what a touch does ([pill]). [sound] null: what it opens plays its own. */
 @Composable
-private fun TryRow(title: String, text: String, pill: String, icon: ImageVector, tint: Color, onTry: () -> Unit) {
+private fun PillRow(title: String, text: String, pill: String, icon: ImageVector, tint: Color, sound: UiSound.Kind? = UiSound.Kind.OPEN, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().tap(sound = null, lift = 1f, onClick = onTry).padding(horizontal = 18.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().tap(sound = sound, lift = 1f, onClick = onClick).padding(horizontal = 18.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RowIcon(icon, tint)
@@ -875,7 +913,7 @@ private fun VoiceRow() {
             ducker.shutdown()
         }
     }
-    TryRow("La voix de Zenith", "Claire, la même sur tous les téléphones, sans Internet", "Écouter", Glyphs.sound, Color(0xFF5E5CE6)) {
+    PillRow("La voix de Zenith", "Claire, la même sur tous les téléphones", "Écouter", Glyphs.sound, Color(0xFF5E5CE6), sound = null) {
         (AlertSounds.drive ?: own)?.play(null, Speech.SAMPLE, urgent = true)
     }
 }
@@ -884,25 +922,31 @@ private fun VoiceRow() {
 @Composable
 private fun SoundOutputRows(chosen: SoundChoice, onChoose: (SoundChoice) -> Unit) {
     Section(
-        "Sortie du son en Bluetooth",
-        footer = "Un seul endroit à la fois, bip et voix ensemble. Un casque ou un intercom de moto est reconnu à son nom : l'alerte " +
-            "va toujours dans tes oreilles. Sur le haut-parleur du téléphone, elle suit le volume des alarmes.",
+        null,
+        footer = "Quand le téléphone est relié en Bluetooth, le bip et la voix sortent au même endroit. Un casque ou un intercom de moto est " +
+            "reconnu à son nom : l'alerte va toujours dans tes oreilles. Sur le téléphone, elle suit le volume des alarmes.",
     ) {
         SoundChoice.entries.forEachIndexed { i, choice ->
             if (i > 0) Divider()
             ChoiceRow(
+                choice.label,
                 when (choice) {
-                    SoundChoice.AUTO -> "Automatique"
-                    SoundChoice.CAR -> "Voiture"
-                    SoundChoice.PHONE -> "Téléphone"
-                },
-                when (choice) {
-                    SoundChoice.AUTO -> "Dans la voiture quand le téléphone y joue de la musique, sinon sur le téléphone : l'alerte s'entend même si la voiture est sur la radio"
+                    SoundChoice.AUTO -> "Dans la voiture si ta musique y joue, sinon sur le téléphone"
                     SoundChoice.CAR -> "Toujours dans la voiture"
                     SoundChoice.PHONE -> "Toujours sur le haut-parleur du téléphone"
                 },
                 chosen == choice,
                 UiSound.Kind.TAP,
+                icon = when (choice) {
+                    SoundChoice.AUTO -> Glyphs.auto
+                    SoundChoice.CAR -> Glyphs.car
+                    SoundChoice.PHONE -> Glyphs.screen
+                },
+                tint = when (choice) {
+                    SoundChoice.AUTO -> Color(0xFF32D74B)
+                    SoundChoice.CAR -> Color(0xFF0A84FF)
+                    SoundChoice.PHONE -> Color(0xFF636366)
+                },
             ) { onChoose(choice) }
         }
     }
@@ -911,25 +955,58 @@ private fun SoundOutputRows(chosen: SoundChoice, onChoose: (SoundChoice) -> Unit
 /** How much is drawn: automatic, or always the same ([Fluid]). */
 @Composable
 private fun FluidityRows(chosen: Fluidity.Choice, onChoose: (Fluidity.Choice) -> Unit) {
-    Section(Fluidity.Choice.TITLE, footer = Fluidity.Choice.FOOTER) {
+    Section(null, footer = Fluidity.Choice.FOOTER) {
         Fluidity.Choice.entries.forEachIndexed { i, choice ->
-            if (i > 0) Divider()
-            ChoiceRow(choice.label, choice.explained(Fluid.level), chosen == choice, UiSound.Kind.TAP) { onChoose(choice) }
+            if (i > 0) Divider(RowStart)
+            ChoiceRow(choice.label, choice.explained(Fluid.level, Fluid.strain), chosen == choice, UiSound.Kind.TAP) { onChoose(choice) }
         }
     }
 }
 
-/** Under a setting whose effect the level of [Fluid] leaves out. */
+/** Under a setting whose effect the level of [Fluid] leaves out, or draws without moving. */
 private const val LEFT_OUT = Fluidity.Choice.LEFT_OUT
+private const val VIDEO_STILL = Fluidity.Choice.VIDEO_STILL
+private const val WEATHER_STILL = Fluidity.Choice.WEATHER_STILL
 
-/** One of several choices, a check at the chosen one; [sound] null: the choice plays its own. */
+/** « Relevé de fluidité »: what is drawn, why, and what the last drive cost ([Fluid.report]); shared only from here. */
 @Composable
-private fun ChoiceRow(title: String, text: String, chosen: Boolean, sound: UiSound.Kind?, onChoose: () -> Unit) {
+private fun ReportRows(onShare: (List<FluidReport.Line>) -> Unit) {
+    val context = LocalContext.current
+    var lines by remember { mutableStateOf<List<FluidReport.Line>>(emptyList()) }
+    // Read again when the level or the last drive changes under the page.
+    val running by DriveState.running.collectAsState()
+    LaunchedEffect(Fluid.level, Fluid.strain, running) { lines = Fluid.report(context) }
+    Section(null, footer = FluidReport.FOOTER) {
+        lines.forEachIndexed { i, line ->
+            if (i > 0) Divider(RowStart)
+            Column(Modifier.fillMaxWidth().padding(horizontal = RowStart, vertical = 11.dp)) {
+                Text(line.title, color = zen.text, fontSize = 17.sp)
+                Spacer(Modifier.height(2.dp))
+                Text(line.value, color = zen.secondary, fontSize = LocalRowText.current.text, lineHeight = LocalRowText.current.line)
+            }
+        }
+    }
+    if (lines.isNotEmpty()) {
+        Section(null) { ActionRow(FluidReport.SHARE, sound = UiSound.Kind.OPEN) { onShare(lines) } }
+    }
+}
+
+/** One of several choices, a check at the chosen one; [icon] null: no tile, the words from the edge; [sound] null: the choice plays its own. */
+@Composable
+private fun ChoiceRow(
+    title: String,
+    text: String,
+    chosen: Boolean,
+    sound: UiSound.Kind?,
+    icon: ImageVector? = null,
+    tint: Color = zen.accent,
+    onChoose: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().tap(sound = sound, lift = 1f, onClick = onChoose).padding(horizontal = 18.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RowIcon(null, zen.accent)
+        if (icon != null) RowIcon(icon, tint)
         Column(Modifier.weight(1f)) {
             Text(title, color = zen.text, fontSize = 17.sp)
             Spacer(Modifier.height(2.dp))
@@ -976,28 +1053,29 @@ private fun ActionRow(label: String, color: Color = zen.accent, sound: UiSound.K
 }
 
 /**
- * The cars whose Bluetooth starts Zenith: one row each, removable, and a row to add another.
- * Any of them connecting starts the drive; its disconnection ends it.
+ * The cars whose Bluetooth starts Zenith, before it even rides: one row each, removable, and a row to
+ * add one. Any of them connecting starts the drive; its disconnection ends it. [only]: no other
+ * vehicle starts Zenith.
  */
 @Composable
-private fun CarRows(cars: List<Car>, onAdd: () -> Unit, onRemove: (Car) -> Unit) {
-    InfoRow(
-        "Démarrage en voiture",
-        when {
-            !CarLink.supported -> "Nécessite Android 13 ou plus récent"
-            cars.isEmpty() -> "Zenith démarre quand le Bluetooth de ta voiture se connecte"
-            cars.size == 1 -> "Démarre et s'arrête avec « ${cars[0].name} »"
-            else -> "Démarre et s'arrête avec tes ${cars.size} voitures"
+private fun CarRows(cars: List<Car>, only: Boolean, onAdd: () -> Unit, onRemove: (Car) -> Unit, onOnly: (Boolean) -> Unit) {
+    Section(
+        if (cars.size > 1) "Mes voitures" else "Ma voiture",
+        footer = if (cars.isEmpty()) {
+            "Facultatif : Zenith démarre alors dès que le Bluetooth de ta voiture se connecte, avant même de rouler, et s'arrête quand tu coupes le contact."
+        } else {
+            "Zenith démarre dès que son Bluetooth se connecte, et s'arrête quand tu coupes le contact."
         },
-        icon = Glyphs.link,
-        tint = Color(0xFF64D2FF),
-    )
-    if (!CarLink.supported) return
-    for (car in cars) {
-        key(car.associationId) { CarRow(car, onRemove) }
+    ) {
+        for (car in cars) {
+            key(car.associationId) { CarRow(car, onRemove) }
+        }
+        ActionRow(if (cars.isEmpty()) "Ajouter ma voiture" else "Ajouter une autre voiture", sound = UiSound.Kind.OPEN, onClick = onAdd)
+        if (cars.isNotEmpty()) {
+            Divider()
+            ToggleRow("Seulement avec ma voiture", "Pas dans un bus, un train ou la voiture d'un autre", only, icon = Glyphs.car, tint = Color(0xFF34C759), onToggle = onOnly)
+        }
     }
-    Divider()
-    ActionRow(if (cars.isEmpty()) "Choisir la voiture" else "Ajouter une voiture", sound = UiSound.Kind.OPEN, onClick = onAdd)
 }
 
 /** A paired car, popping in when just added. */
@@ -1009,7 +1087,6 @@ private fun CarRow(car: Car, onRemove: (Car) -> Unit) {
         enter = arriving() + expandVertically(Moves.GLIDE.spec()),
     ) {
         Column {
-            Divider()
             Row(Modifier.fillMaxWidth().padding(start = RowTextStart, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).background(Green, CircleShape))
                 Spacer(Modifier.width(12.dp))
@@ -1024,6 +1101,7 @@ private fun CarRow(car: Car, onRemove: (Car) -> Unit) {
                         .padding(horizontal = 10.dp, vertical = 9.dp),
                 )
             }
+            Divider()
         }
     }
 }
@@ -1033,62 +1111,21 @@ private fun CarRow(car: Car, onRemove: (Car) -> Unit) {
  * notification access. Spotify's own session wins when the access is there.
  */
 @Composable
-private fun SpotifyRows(account: SpotifyAccount, mediaAllowed: Boolean, onConnect: () -> Unit, onDisconnect: () -> Unit) {
-    InfoRow(
-        "Compte Spotify",
-        when {
-            !account.configured -> "Identifiant Spotify absent de cette version"
-            account.connected -> "Connecté : ${account.userName ?: "ton compte"}" + when {
-                account.premium == false -> " · sans Premium, commandes grisées"
-                mediaAllowed -> " · l'appli Spotify passe d'abord"
-                else -> ""
-            }
-            else -> "Pour voir ta musique Spotify sans l'accès ci-dessus"
-        },
-        done = account.connected,
-        icon = Glyphs.music,
-        tint = Color(0xFF30D158),
-    )
-    if (!account.configured) return
-    Divider()
-    if (account.connected) {
-        ActionRow("Se déconnecter", color = Destructive, sound = UiSound.Kind.CLOSE, onClick = onDisconnect)
-    } else {
-        ActionRow("Se connecter à Spotify", sound = UiSound.Kind.OPEN, onClick = onConnect)
+private fun SpotifyRow(account: SpotifyAccount, mediaAllowed: Boolean, onConnect: () -> Unit, onDisconnect: () -> Unit) {
+    val text = when {
+        !account.configured -> "Identifiant Spotify absent de cette version"
+        account.connected -> "Connecté : ${account.userName ?: "ton compte"}" + when {
+            account.premium == false -> " · sans Premium, commandes grisées"
+            mediaAllowed -> " · l'appli Spotify passe d'abord"
+            else -> ""
+        }
+        else -> "Pour voir ta musique Spotify sans l'accès ci-dessus"
     }
-}
-
-/** Automatic start by activity recognition, with the permission still missing if any. */
-@Composable
-private fun MotionRows(
-    settings: SettingsState,
-    permissions: Permissions?,
-    onChange: ((SettingsState) -> SettingsState) -> Unit,
-    onPermission: () -> Unit,
-) {
-    val available = permissions?.motionAvailable == true
-    val missing = when {
-        !available || !settings.motionStart -> null
-        permissions?.activity != true -> "Autoriser l'activité physique"
-        permissions?.backgroundLocation != true -> "Autoriser la position « Toujours »"
-        else -> null
-    }
-    ToggleRow(
-        "Démarrage en roulant",
-        when {
-            !available -> "Nécessite les services Google Play"
-            missing != null -> "Il manque une autorisation"
-            settings.motionStart -> "Zenith sent que tu es en voiture, même fermé, presque sans batterie"
-            else -> "Désactivé : seulement avec le Bluetooth de ta voiture"
-        },
-        settings.motionStart,
-        enabled = available,
-        icon = Glyphs.car,
-        tint = Color(0xFF34C759),
-    ) { on -> onChange { it.copy(motionStart = on) } }
-    if (missing != null) {
-        Divider()
-        ActionRow(missing, sound = UiSound.Kind.OPEN, onClick = onPermission)
+    val tint = Color(0xFF30D158)
+    when {
+        !account.configured -> InfoRow("Compte Spotify", text, icon = Glyphs.music, tint = tint)
+        account.connected -> PillRow("Compte Spotify", text, "Déconnecter", Glyphs.music, tint, sound = UiSound.Kind.CLOSE, onClick = onDisconnect)
+        else -> PillRow("Compte Spotify", text, "Connecter", Glyphs.music, tint, onClick = onConnect)
     }
 }
 
@@ -1136,7 +1173,7 @@ private fun PracticeRows(
         // hide whether the vibration can be heard, which is what the driver checks here.
         Section("Force des vibrations", footer = "Touche une force pour la sentir, puis essaie chaque vibration, le téléphone dans ta poche.") {
             BuzzStrength.entries.forEachIndexed { i, strength ->
-                if (i > 0) Divider()
+                if (i > 0) Divider(RowStart)
                 ChoiceRow(
                     strength.label,
                     when (strength) {
@@ -1155,12 +1192,13 @@ private fun PracticeRows(
         Section("Essayer les vibrations") {
             Buzz.entries.forEachIndexed { i, buzz ->
                 if (i > 0) Divider()
-                TryRow(
+                PillRow(
                     buzz.title,
                     buzz.meaning,
                     "Essayer",
                     Glyphs.vibrate,
                     if (buzz == Buzz.SPEED) Destructive else if (buzz == Buzz.PRIORITY) Color(0xFFFF9F0A) else Color(0xFF0A84FF),
+                    sound = null,
                 ) { onTest(buzz, settings.buzzStrength) }
             }
         }

@@ -30,7 +30,8 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 | « Ignorer » dans la petite fenêtre | dans son menu (un appui dessus) | impossible : iOS n'y met aucun bouton à nous ; c'est l'Activité en direct qui le porte |
 | Musique lue | tous les lecteurs (accès aux notifications), sinon compte Spotify | Spotify (compte connecté) et Apple Music seulement |
 | Commandes de Spotify | toujours avec l'accès aux notifications | seulement avec Spotify Premium |
-| Démarrage à la voiture | Bluetooth, par l'écran compagnon d'Android | automatisation de l'app Raccourcis |
+| Démarrage à la voiture | Bluetooth, par l'écran compagnon d'Android ; s'arrête à la déconnexion | automatisation de l'app Raccourcis, qui démarre toujours ; s'arrête seule une fois garé |
+| « Seulement avec ma voiture » | oui | sans objet : iOS ne dit pas quelle voiture |
 | Démarrage à l'allumage (autoradio) | oui | sans objet : iOS ne lance aucune appli au démarrage |
 | Mises à jour | la fenêtre installe seule au bout de 10 s ; sans confirmation dès Android 12 | la même fenêtre, sans compte à rebours (BariStore est une autre appli : elle ne s'ouvre que d'un appui), puis une confirmation dans BariStore ; la notification à l'arrivée ouvre BariStore |
 | Play Protect | la fenêtre dit s'il est activé et l'ouvre d'un appui | sans objet |
@@ -43,7 +44,10 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 | Sortie des alertes en Bluetooth | `SoundRouter` : la voiture ou le haut-parleur, réglage pour forcer | celle d'iOS, sans réglage : une appli qui ne fait que jouer du son ne peut pas choisir le haut-parleur |
 | Volume monté en conduite | API du volume | glissière d'un `MPVolumeView` hors écran |
 | Batterie à l'écran | pourcentage et pile | pile seule |
-| Vieil appareil (`Fluid`) | niveau d'après la version, la mémoire et la note de Google ; carte dessinée avec moins de pixels | niveau d'après le modèle ; la carte garde sa netteté |
+| Vieil appareil (`Fluid`) | niveau d'après la version, la mémoire et la note de Google ; allégée, carte dessinée avec moins de pixels | niveau d'après le modèle ; la carte garde sa netteté |
+| GPS, écran éteint | une position par seconde | réglé par iOS |
+| Petite fenêtre, pour laisser le téléphone à Waze | carte à 15 images/s | Canvas à 24 images/s, 12 quand l'iPhone chauffe ou économise sa batterie |
+| Fluidité mesurée (`FrameWatch`) | images de l'écran et de la carte | retard de l'horloge de la carte |
 | Verre liquide | imité | celui d'iOS, interrupteurs d'iOS 27 |
 | Nouveautés après mise à jour | texte de la release GitHub | champ `history` de `baristore.json` |
 | Autorisation musique | obligatoire (accès ou compte Spotify) | Apple Music conseillé, aucun compte Spotify exigé |
@@ -60,10 +64,11 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 
 ## Pont Kotlin → Swift
 
-- Swift ne voit que des classes simples (`CoreSnapshot`, `CoreRadar`, `CoreEvent`…), converties en types Swift dans `ios/Zenith/Core/CoreTypes.swift`. Seuls ce fichier, le moteur, les données, la musique, les réglages et l'entraînement au permis (`Buzzer`, `PracticeSilence`) importent `ZenithCore`.
+- Swift ne voit que des classes simples (`CoreSnapshot`, `CoreRadar`, `CoreEvent`…), converties en types Swift dans `ios/Zenith/Core/CoreTypes.swift`. Les écrans lisent ces types ; n'importent `ZenithCore` que les fichiers qui appellent `Bridge`.
 - Entraînement au permis : `Bridge.setPractice`, `buzzStarts` / `buzzPulseMs` / `buzzIntensity` (motif d'une vibration), `buzzStrengths` / `buzzTitles` / `buzzMeanings` (textes de la page) ; `CoreSnapshot.practice*` (voir `entrainement.md`).
 - Un nombre absent vaut `-1`.
 - Les annonces arrivent déjà décidées : `Bridge.setAnnounce` reçoit les réglages, `CoreEvent.cue` / `text` / `urgent` disent le son, la phrase et l'urgence. La démo suit aussi les réglages d'annonces et le profil.
+- Fluidité et économie : `Bridge.fluid…`, `strain…`, `rest…` (écran au repos), `sight…` et `simple…` (carte simple), `still…` (image fixe), `meter…` ; règles dans `fluidite.md`.
 - Autres entrées utiles : `Bridge.roadsNear` (routes à 600 m pour la petite fenêtre), `Bridge.gpsVoice` (« GPS perdu » dit), `Bridge.autoStartAllowed` (pause du démarrage automatique après « Arrêter »).
 - Non fait : attraper dans le rapport de plantage une exception Kotlin non prévue (tous les appels qui peuvent lever passent déjà par `Bridge`).
 
@@ -94,7 +99,7 @@ Décision de l'auteur : Zenith y marche le plus possible, ne bloque jamais, dit 
 
 - **Reconnu** par `LiveContainer.inside` (variable `LC_HOME_PATH`, sinon appli hors du dossier des applis d'iOS). C'est le seul test : ne pas en ajouter d'autre.
 - **Autorisations** : celles de LiveContainer, communes à toutes ses applis. Seule la position exacte est exigée (`Permissions.locationEnough` ; LiveContainer a `NSLocationDefaultAccuracyReduced`, donc approximative par défaut). « Toujours », notifications, mouvements et musique ont « Plus tard » et ne font jamais revenir l'accueil. Une page de l'accueil dit une fois ce qui manque (clé `container_told`).
-- **Démarrage à la voiture** : ni actions Raccourcis ni réveil par iOS. Zenith fabrique le lien `livecontainer://livecontainer-launch?bundle-name=…&container-folder-name=…&open-url=<base64>` (`core/ContainerLink`), copié dans Réglages › En voiture et ouvert par une automatisation ; LiveContainer rend alors `zenith://voiture` à Zenith (`onOpenURL`, `DriveEngine.startFromCarLink`). Ce lien est ignoré hors de LiveContainer : rien d'extérieur ne démarre une conduite dans un Zenith installé. Cette conduite s'arrête seule une fois garé (personne ne dit que la voiture s'est déconnectée).
+- **Démarrage à la voiture** : ni actions Raccourcis ni réveil par iOS. Zenith fabrique le lien `livecontainer://livecontainer-launch?bundle-name=…&container-folder-name=…&open-url=<base64>` (`core/ContainerLink`), copié dans Réglages › En voiture › Démarrer avec ta voiture et ouvert par une automatisation ; LiveContainer rend alors `zenith://voiture` à Zenith (`onOpenURL`, `DriveEngine.startFromCarLink`). Ce lien est ignoré hors de LiveContainer : rien d'extérieur ne démarre une conduite dans un Zenith installé. Cette conduite s'arrête seule une fois garé (personne ne dit que la voiture s'est déconnectée).
 - **Schéma** : `lcAppUrlScheme`, que LiveContainer ajoute à `UserDefaults` (un deuxième LiveContainer a le sien), sinon `livecontainer`.
 - **Mises à jour** : le bouton ouvre l'écran de LiveContainer (`bundle-name=ui`). Aucun lien ne peut y ajouter une source ni installer depuis une appli ouverte.
 - **Waze et Maps** : `canOpenURL` répond toujours non ; les deux sont proposés, celui qui refuse de s'ouvrir disparaît jusqu'au prochain lancement (`NavAppsGone`).
@@ -117,26 +122,31 @@ Décision de l'auteur : Zenith y marche le plus possible, ne bloque jamais, dit 
 - **Satellites** : iOS ne donne pas leur nombre ; le décollage en compte un par palier de précision atteint (150, 65, 25, 10 m) (`DriveEngine.satellites`).
 - **GPS perdu** : mêmes délais que le cœur. Une position venue du Wi-Fi ou des antennes (`Bridge.roughPosition`) n'est jamais donnée au moteur ni prise pour un signal : elle charge les routes au départ et dit « pas perdu » à l'arrêt, rien d'autre. La voix passe par `DriveEngine.watchSignal` et `Bridge.gpsVoice`.
 - **Boussole du point bleu** : `startUpdatingHeading`, `trueHeading`, seulement pendant que le point est affiché sur un écran visible, jamais dans la petite fenêtre.
-- **Carte fluide** : redessinée par un `CADisplayLink` (glissement entre deux points, règles dans `core/Glide`).
+- **Carte fluide** : redessinée par un `CADisplayLink` (glissement entre deux points, règles dans `core/Glide`) ; la carte simple par une `TimelineView`, sur un `Canvas` SwiftUI.
+- **Toucher qui rallume l'écran au repos** (`TouchWatch`) : un geste posé sur la fenêtre, qui voit chaque doigt et ne prend rien aux boutons.
 - **Pluie** : 15 s au plus par relevé météo.
 - **GPX** : le fichier est créé au premier point (jamais de trajet vide).
 - **Conduite reprise quand iOS tue l'appli en route** : clés `drive_origin` et `drive_alive` ; reprise dans les 15 min avec la même origine, jamais traitée comme une conduite à confirmer (`DriveEngine.resumeCut`), même « Démarrage automatique » coupé. Elle a lieu au réveil par un changement de position (`MotionStarter` les suit pendant toute vraie conduite, avec « Toujours »), au retour dans Zenith, ou en touchant la notification. Pas dans les 2 min qui suivent un plantage.
 - **« Zenith s'est arrêté, plus d'alertes »** : notification programmée 3 min plus loin et repoussée chaque minute tant que la conduite vit ; iOS l'affiche donc seul quand plus personne ne la repousse. Retirée par « Arrêter ».
 - **Appli balayée pendant une conduite** : la conduite se termine proprement, l'Activité en direct quitte l'écran verrouillé.
 
-### Démarrage en roulant (`MotionStarter`)
+### Démarrage automatique (`MotionStarter`)
 
-- Position « Toujours » + changements significatifs de position (iOS réveille Zenith tous les 500 m environ, appli fermée) + coprocesseur de mouvement (`CMMotionActivityManager`) : voiture → conduite ; marche, course ou vélo sûrs → fin de trajet.
-- La conduite ainsi démarrée reste **cachée** jusqu'à la confirmation par le GPS (`core/DriveConfirm`, voir `docs/agents/conduite.md`) : ni notification, ni son, ni Activité en direct. Confirmée, la notification « Zenith est en route » le dit. Jamais confirmée en 5 min : elle s'arrête sans trace.
-- **Seulement à la montée en voiture** (clé `motion_quiet_since`) : iOS redit « en voiture » à chaque changement. Après « Arrêter » ou une conduite jamais confirmée, rien ne redémarre tant que le téléphone n'a pas été vu hors du véhicule (arrêté ou à pied), 12 h au plus. Toute autre fin (garé, à pied, voiture déconnectée) est une fin de trajet : le prochain départ n'attend rien.
+- Position « Toujours » + changements significatifs de position (iOS réveille Zenith tous les 500 m environ, 5 min au plus tôt, appli fermée) + coprocesseur de mouvement (`CMMotionActivityManager`) : voiture → conduite ; marche, course ou vélo sûrs → fin de trajet.
+- **Deux lieux éloignés en peu de temps suffisent aussi** (`core/RideWatch`, comme la barrière d'Android) : le coprocesseur ne dit rien d'utile d'un téléphone dans la main d'un passager. Le dernier lieu est gardé d'un réveil à l'autre (`ride_seen`). « Mouvements et forme » refusé, ce signal reste seul.
+- La conduite ainsi démarrée reste **cachée** jusqu'à la confirmation par le GPS (`core/DriveConfirm`, voir `docs/agents/conduite.md`) : ni notification, ni son, ni Activité en direct. Confirmée, la notification « Zenith est en route » le dit. Jamais confirmée : elle s'arrête sans trace.
+- **Seulement à la montée en voiture** (clé `motion_quiet_since`) : iOS redit « en voiture » à chaque changement. Après « Arrêter » ou une conduite jamais confirmée, rien ne redémarre tant que le téléphone n'a pas été vu hors du véhicule (arrêté ou à pied), 12 h au plus ; 45 min au même endroit lèvent aussi l'attente, et, après une conduite jamais confirmée, s'éloigner de 400 m (`ride_false_start` : il roulait vraiment). Toute autre fin (garé, à pied, raccourci) est une fin de trajet : le prochain départ n'attend rien.
 - **Fin de trajet lue au réveil** : appli endormie, iOS ne donne aucune activité. Chaque réveil (changement de position) relit l'historique du coprocesseur depuis la pause : marche, course ou vélo sûrs = trajet fini, la pause se lève.
 - La pause après « Arrêter » d'une conduite démarrée seule suit `core/AutoStartPause` par `Bridge.autoStartAllowed`. La sortie du véhicule suit `core/VehicleExit`.
 
-### Démarrage à la connexion de la voiture (Raccourcis)
+### Démarrer avec la voiture (Raccourcis)
 
-- iOS ne donne aux applis ni la connexion Bluetooth ni CarPlay. Une automatisation de l'app Raccourcis lance les actions de Zenith (`ios/Shared/DriveIntents.swift`, App Intents) : `CarConnectedIntent` « Voiture connectée » (conduite en fond, origine `.car`, pas d'arrêt par `ParkDetector`), `CarDisconnectedIntent` « Voiture déconnectée » (arrête seulement une conduite démarrée par la voiture), et pour Siri `StartDriveIntent` / `StopDriveIntent`.
-- Ce sont des `LiveActivityIntent` : iOS les exécute dans l'appli et elles peuvent lancer l'Activité en direct même en fond. Le bouton « Arrêter » de l'Activité en direct utilise `StopDriveIntent`.
-- Réglage « Démarrage automatique » coupé : « Voiture connectée » ne fait plus rien (iOS ne permet pas à une appli de couper l'automatisation elle-même) ; « Voiture déconnectée » et l'arrêt automatique restent. Les réglages expliquent la mise en place.
+- iOS ne donne aux applis ni la connexion Bluetooth ni CarPlay : une automatisation de l'app Raccourcis lance une action de Zenith (`ios/Shared/DriveIntents.swift`, App Intents).
+- **Une seule action pour démarrer, une pour arrêter**, les mêmes pour la voiture et pour Siri. `StartDriveIntent` « Démarrer la conduite » démarre **toujours** (`startFromShortcut`) : ni le réglage « Démarrage automatique », ni une pause, ni la vitesse ne la retiennent, un raccourci est un ordre. Si iOS refuse, une notification dit pourquoi. `StopDriveIntent` « Arrêter la conduite » finit le trajet sans pause de 12 h. Ne pas revenir à « Voiture connectée » à côté de « Démarrer » : l'auteur ne savait pas laquelle choisir.
+- `CarConnectedIntent` et `CarDisconnectedIntent` restent, cachées et dépréciées (`DeprecatedAppIntent`), pour les automatisations déjà faites.
+- La conduite (origine `.car`) s'arrête seule une fois garé, contrairement à Android : l'action à la déconnexion est facultative, iOS ne dirait rien.
+- Ce sont des `LiveActivityIntent` : iOS les exécute dans l'appli et elles peuvent lancer l'Activité en direct même en fond. Le bouton « Arrêter » de l'Activité en direct a la sienne, cachée (`EndDriveIntent`) : elle vaut « Arrêter » à l'écran, avec sa pause.
+- La marche à suivre est une page des réglages (En voiture › Démarrer avec ta voiture), en quatre étapes numérotées ; dans LiveContainer, elle donne le lien à copier.
 
 ## Données sur l'iPhone (`DriveData.swift`)
 
@@ -145,6 +155,7 @@ Décision de l'auteur : Zenith y marche le plus possible, ne bloque jamais, dit 
 - Mêmes règles qu'Android pour les tuiles : la copie du téléphone d'abord, le renouvellement ensuite, sur sa propre file (`renewing`) pour ne retenir ni les tuiles ni les radars.
 - Dossiers `data` et trajets hors de la sauvegarde iCloud (`URL.leaveOutOfBackup`) ; les jetons Spotify sont dans le trousseau, sur ce téléphone seulement.
 - **Téléchargements** : les listes de radars ont leur propre file (les tuiles n'attendent pas derrière `radars.json`). Pas de limite courte pour un téléchargement entier : 15 s sans un octet, 15 min en tout (la tuile de Paris, 9,5 Mo, recommençait sans fin sur un réseau faible avec 120 s).
+- Copie prête à lire des tuiles (`TilePack`), routes en avance, liste des radars compressée : comme sur Android (`conduite.md`) ; `core-ios/WholeFile.kt` lit et écrit la copie sans passer par Swift.
 - Les routes proches pour la petite fenêtre (`DriveModel.nearbyRoads`) ne sont calculées que quand elle peut s'afficher.
 
 ## Son (`AudioFocus`)
@@ -179,7 +190,7 @@ Décision de l'auteur : Zenith y marche le plus possible, ne bloque jamais, dit 
 
 - iOS n'a aucune fenêtre flottante libre : c'est l'image dans l'image vidéo (`AVPictureInPictureController` sur un `AVSampleBufferDisplayLayer` nourri d'images de `PipScreen`). Elle s'ouvre seule en quittant Zenith pendant une conduite (réglage « Petite fenêtre automatique »), toujours large (640 × 360, 16:9) comme sur Android ; iOS choisit seul la taille affichée, qui s'agrandit en écartant deux doigts. Le calque doit être à l'écran (`PipAnchor` dans `RootView`).
 - **La carte y est dessinée par Zenith** : MapLibre ne dessine ni hors écran ni en fond (pas de GPU pour une appli en fond). `PipMap` trace les routes déjà chargées autour de la voiture, la route suivie en surbrillance, les radars, les itinéraires et les routes des voitures radar (`PipMap.drawPatrols`).
-- **Fluide avec le Canvas** (`PipController.renderLayered`) : la vidéo est posée à 24 images/s par Core Graphics ; le reste (carte, vitesse, puces) est dessiné par SwiftUI à part, sur une image transparente refaite 4 fois par seconde (10 quand le cadre rouge pulse, 8 quand il neige). Ne pas revenir à toute la fenêtre redessinée à chaque image.
+- **Fluide avec le Canvas** (`PipController.renderLayered`) : la vidéo est posée à 24 images/s (12 quand l'iPhone est ménagé) par Core Graphics ; le reste (carte, vitesse, puces) est dessiné par SwiftUI à part, sur une image transparente refaite 4 fois par seconde (10 quand le cadre rouge pulse, 8 quand il neige). Ne pas revenir à toute la fenêtre redessinée à chaque image.
 - **Météo** : la pluie qui tombe sautait à ce rythme ; elle n'y est que des gouttes posées sur la vitre, sans glisser (`WeatherCanvas.still`). La neige garde 8 images/s.
 - **Pas d'allure de lecteur vidéo** : la clé non documentée `controlsStyle` = 1 d'AVKit retire lecture / pause, barre de progression et sauts ; restent la croix et le retour à Zenith. La valeur 2 les retirerait aussi : on ne pourrait plus fermer. Posée seulement si le contrôleur répond à `setControlsStyle:`.
 - Revenir dans Zenith par son icône ferme la petite fenêtre (`didBecomeActive` → `stopPictureInPicture`).
@@ -226,6 +237,6 @@ Rien ne tourne dans le conteneur, et le Swift n'est compilé que par `ios.yml`. 
 - le verre liquide, les interrupteurs et l'aspect iOS 27 des commandes ;
 - le thème « Automatique » qui suit le téléphone ;
 - Spotify baissé puis mis en pause sur un autoradio ou une enceinte (jamais essayé en voiture) ;
-- le démarrage en roulant caché jusqu'à la confirmation, la reprise d'une conduite après que iOS a tué l'appli et sa notification ;
+- le démarrage en roulant (passager compris) caché jusqu'à la confirmation, le raccourci « Démarrer la conduite » écran verrouillé, les anciennes automatisations « Voiture connectée », la reprise d'une conduite après que iOS a tué l'appli et sa notification ;
 - tout ce qui touche LiveContainer (reconnaissance, lien de la voiture, notifications, Spotify, Apple Music, petite fenêtre) et le radar en notification avec son bouton « Ignorer » ;
 - le tri des positions Wi-Fi (seuils de 30 et 100 m) dans un tunnel, un parking, en ville.

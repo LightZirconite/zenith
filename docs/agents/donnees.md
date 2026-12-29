@@ -40,14 +40,14 @@ Licences à citer : OpenStreetMap (ODbL), data.gouv.fr (Licence Ouverte).
 - Tâche des tuiles, groupe `data-tiles` (hors de `data-release`) : télécharge l'extrait France, filtre les routes, caméras et relations `enforcement` (`drive.osm.pbf`), fait un second petit extrait `places.osm.pbf` (`osmium tags-filter -R … n/place=city,town,village r/admin_level=8`), lance `build_radars.py osm`, `build_patrols.py fetch`, `build_roads.py`, contrôle le tout (`check_data.py osm` et `tiles`), puis publie `osm_radars.json`, les tuiles, `manifest.json` et `patrols.json.gz`. Les fichiers en ligne qui servent de comparaison sont lus au début, avant les deux heures de travail.
 - `places.osm.pbf` est obligatoire : l'extrait des routes (`w/highway`) ne garde ni les nœuds `place` ni les communes. Sans lui, l'étape `osm` n'a lu que 69 villes et le texte officiel n'a donné un sens qu'à 2 radars. `-R` évite de tirer les contours des communes.
 - Tâche `abroad`, groupe `data-abroad`, une fois par mois (fichier de 28 jours ou plus, champ `generated`) : extraits Geofabrik de Belgique, Luxembourg, Pays-Bas, Allemagne, Suisse, Autriche, Italie, Monaco, Espagne, Andorre et Portugal, filtrés un par un, fusionnés, puis la même étape `osm` → `osm_abroad.json`. Tous les pays ou rien. Contrôlé par `check_data.py osm --abroad`.
-- Tâche de fusion, groupe `data-release` : `merge` puis `check_data.py radars`, publie `radars.json`, `official.json`, `radars_abroad.json`.
+- Tâche de fusion, groupe `data-release` : `merge` puis `check_data.py radars`, publie `radars.json`, `official.json`, `radars_abroad.json` et les copies `.gz` des deux listes de radars, que les applis téléchargent.
 - Dernière tâche : relance la chaîne `radars` si aucun passage ne tourne.
 - Geofabrik refuse parfois la connexion quelques minutes : `curl --retry 8 --retry-delay 90 --retry-all-errors`.
 
 ### `radars.yml` (récolte Lufop et fusion)
 
 - Tâche `delay` : attente aléatoire (jusqu'à 45 min), hors du groupe.
-- Tâche `radars`, groupe `data-release` : récolte Lufop, sauvegarde de la base, `merge`, `check_data.py radars`, publication de `radars.json`, `official.json`, `radars_abroad.json`, `lufop.json.enc` et sa copie.
+- Tâche `radars`, groupe `data-release` : récolte Lufop, sauvegarde de la base, `merge`, `check_data.py radars`, publication de `radars.json`, `official.json`, `radars_abroad.json`, des copies `.gz` des deux listes, de `lufop.json.enc` et sa copie.
 - Tâche `next`, hors du groupe : dort 3 h à 4 h 50 (pour tenir dans les 6 h d'une tâche), puis relance `radars.yml` (`workflow_dispatch`, `chained=true` : une part aléatoire du quota, pas tout). Elle reste « en cours » pendant sa pause : c'est normal, son nom d'étape le dit.
 - Lancement manuel sans `chained` : `all`, tout le quota restant d'un coup.
 

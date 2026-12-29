@@ -8,6 +8,7 @@ import zenith.core.LatLon
 import zenith.core.DriveSnapshot
 import zenith.core.AlertEvent
 import zenith.core.Radar
+import zenith.core.RoadNetwork
 import zenith.core.SoundNote
 import zenith.core.TripStats
 import zenith.core.TripSummary
@@ -112,6 +113,11 @@ object DriveState {
     /** The drive that just ended, in a few numbers, for the home screen; null once seen or too short. */
     val lastTrip: StateFlow<TripSummary?> = _lastTrip
 
+    /** The roads of the running drive, for the map drawn from them ([SimpleMap]); none read yet, or no drive: null. */
+    @Volatile
+    var roads: () -> RoadNetwork? = { null }
+        internal set
+
     fun clearLastTrip() {
         _lastTrip.value = null
     }
@@ -177,6 +183,7 @@ object DriveState {
 
     internal fun stopped() {
         if (_running.value) _lastTrip.value = trip.summary()
+        roads = { null }
         _running.value = false
         _waiting.value = false
         _snapshot.value = null

@@ -62,7 +62,7 @@ final class Permissions: NSObject, CLLocationManagerDelegate {
         if LiveContainer.inside { return n }
         if !notifications { n += 1 }
         // A device without motion coprocessor (some iPads) cannot give it: never blocks the welcome.
-        if SettingsStore.shared.motionWanted && CMMotionActivityManager.isActivityAvailable() && !motion { n += 1 }
+        if SettingsStore.shared.autoStart && CMMotionActivityManager.isActivityAvailable() && !motion { n += 1 }
         return n
     }
 

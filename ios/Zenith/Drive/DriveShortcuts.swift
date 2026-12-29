@@ -15,17 +15,5 @@ struct DriveShortcuts: AppShortcutsProvider {
             shortTitle: "Arrêter la conduite",
             systemImageName: "stop.circle"
         )
-        AppShortcut(
-            intent: CarConnectedIntent(),
-            phrases: ["Voiture connectée à \(.applicationName)"],
-            shortTitle: "Voiture connectée",
-            systemImageName: "car"
-        )
-        AppShortcut(
-            intent: CarDisconnectedIntent(),
-            phrases: ["Voiture déconnectée de \(.applicationName)"],
-            shortTitle: "Voiture déconnectée",
-            systemImageName: "car.side.arrowtriangle.down"
-        )
     }
 }

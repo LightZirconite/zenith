@@ -3,10 +3,12 @@ package zenith.core
 /**
  * How much the app draws, for the phone it runs on: everything on a recent one, less on an older or
  * smaller one, the essentials on the oldest. The alerts, the voice, the speed, the limit, the map and
- * the controls are the same everywhere; only the scenery goes. The same three on Android and iPhone.
+ * the controls are the same everywhere; only the scenery is lightened, and lightened rather than taken
+ * away: a picture in place of the video, a still weather. The same three on Android and iPhone.
  *
- * Decided by [ofAndroid] or [ofIphone] from what the device is, lowered by [FrameWatch] when it is
- * seen struggling, or forced by the driver ([Choice]).
+ * Decided by [ofAndroid] or [ofIphone] from what the device is, corrected by what it was seen to do
+ * ([FluidMemory]), spared at once while it is hot or saving its battery ([Strain]), or forced by the
+ * driver ([Choice]).
  */
 enum class Fluidity(
     /** The map is drawn at this many pixels per dp at most, then enlarged (Android). */
@@ -21,31 +23,39 @@ enum class Fluidity(
     val blur: Boolean,
     /** The take-off and the way back, when the driver turned them on. */
     val flight: Boolean,
-    /** The music's video, or its cover, behind the map. */
-    val backdrop: Boolean,
-    /** The weather falling over the map and home. The rain still lowers the limits. */
-    val weather: Boolean,
+    /** The music's video plays behind the map, which melts into it; else a still picture, melted beforehand. */
+    val movingVideo: Boolean,
+    /** The weather falls over the map and home; else a veil and a few drops that stay put. */
+    val movingWeather: Boolean,
     /** Movements that never end (the logo breathing, the ring round Start, the stars). */
     val idleMoves: Boolean,
     /** Buildings on the map. */
     val buildings: Boolean,
+    /** The map is drawn by Zenith from its own roads ([MapProjection]), without MapLibre. */
+    val simpleMap: Boolean,
 ) {
     FULL(
-        mapPxPerDp = Float.MAX_VALUE, mapFrameMs = 32, skyFrameMs = 10, particles = 1f,
-        blur = true, flight = true, backdrop = true, weather = true, idleMoves = true, buildings = true,
+        mapPxPerDp = Float.MAX_VALUE, mapFrameMs = 32, skyFrameMs = 10, particles = 1f, blur = true, flight = true,
+        movingVideo = true, movingWeather = true, idleMoves = true, buildings = true, simpleMap = false,
     ),
     LIGHT(
-        mapPxPerDp = 2f, mapFrameMs = 32, skyFrameMs = 32, particles = 0.5f,
-        blur = false, flight = false, backdrop = true, weather = true, idleMoves = true, buildings = false,
+        mapPxPerDp = 2f, mapFrameMs = 32, skyFrameMs = 32, particles = 0.5f, blur = false, flight = false,
+        movingVideo = true, movingWeather = true, idleMoves = true, buildings = false, simpleMap = false,
     ),
     MINIMAL(
-        mapPxPerDp = 1.5f, mapFrameMs = 48, skyFrameMs = 32, particles = 0.5f,
-        blur = false, flight = false, backdrop = false, weather = false, idleMoves = false, buildings = false,
+        mapPxPerDp = 2f, mapFrameMs = 48, skyFrameMs = 32, particles = 0.5f, blur = false, flight = false,
+        movingVideo = false, movingWeather = false, idleMoves = false, buildings = false, simpleMap = true,
     ),
     ;
 
     /** One step lighter; the lightest stays. */
     fun lighter(): Fluidity = entries[(ordinal + 1).coerceAtMost(entries.lastIndex)]
+
+    /** One step richer; the richest stays. */
+    fun richer(): Fluidity = entries[(ordinal - 1).coerceAtLeast(0)]
+
+    /** The scenery under [strain]: lightened now, whatever the device can do. The map does not follow: it would load again. */
+    fun under(strain: Strain): Fluidity = maxOf(this, strain.atLeast)
 
     /** The driver's choice in the settings. [AUTO], the default, follows the device. */
     enum class Choice(val label: String, val forced: Fluidity?) {
@@ -55,25 +65,37 @@ enum class Fluidity(
         MINIMAL("Minimale", Fluidity.MINIMAL),
         ;
 
-        /** What it does, under its name in the settings; [now] is what is drawn at the moment. */
-        fun explained(now: Fluidity): String = when (this) {
-            AUTO -> when (now) {
-                Fluidity.FULL -> "Zenith s'adapte à ton appareil. En ce moment : tout est affiché"
-                Fluidity.LIGHT -> "Zenith s'adapte à ton appareil. En ce moment : un affichage allégé"
-                Fluidity.MINIMAL -> "Zenith s'adapte à ton appareil. En ce moment : l'essentiel seulement"
-            }
+        /** What it does, under its name in the settings; [now] is what is drawn at the moment, [strain] why it may be less than usual. */
+        fun explained(now: Fluidity, strain: Strain = Strain.NONE): String = when (this) {
+            AUTO -> "Zenith s'adapte à ton appareil. En ce moment : " + when (now) {
+                Fluidity.FULL -> "tout est affiché"
+                Fluidity.LIGHT -> "un affichage allégé"
+                Fluidity.MINIMAL -> "l'essentiel seulement"
+            } + strain.because?.let { ", $it" }.orEmpty()
             FULL -> "Tout : la vidéo de la musique, la météo sur la carte, les flous et les animations"
             LIGHT -> "Sans les flous, les bâtiments de la carte ni le décollage dans les étoiles, avec moins de pluie et d'étoiles"
-            MINIMAL -> "Pour les appareils les plus lents : plus de vidéo derrière la carte, ni de météo dessinée, ni d'étoiles qui bougent"
+            MINIMAL -> "Pour les appareils les plus lents : une carte plus simple, une image à la place de la vidéo, une météo et des étoiles immobiles"
         }
 
         companion object {
             const val TITLE = "Fluidité"
+
+            /** Under the row that opens the choices. */
+            const val SUMMARY = "Zenith affiche moins de décors sur un appareil lent, ou qui chauffe. Les alertes restent les mêmes partout."
             const val FOOTER = "Automatique : Zenith regarde quel appareil tu as, puis si l'écran suit vraiment. S'il traîne, " +
-                "il affiche moins de décors à la prochaine ouverture. Les alertes, la voix, la vitesse, la limite et la carte restent les mêmes partout."
+                "il affiche moins de décors à la prochaine ouverture, et réessaie quelques jours plus tard. Si l'appareil chauffe ou économise sa " +
+                "batterie, les décors s'allègent tout de suite. Les alertes, la voix, la vitesse et la limite restent les mêmes partout."
+
+            private const val BACK = "Pour retrouver le mouvement : Écran, « Fluidité »"
 
             /** Under a setting whose effect the level leaves out. */
-            const val LEFT_OUT = "Retiré sur cet appareil pour que Zenith reste fluide. Pour le retrouver : « Fluidité », plus bas"
+            const val LEFT_OUT = "Retiré sur cet appareil pour que Zenith reste fluide. Pour le retrouver : Écran, « Fluidité »"
+
+            /** Under the setting of the music's video, where a still picture takes its place. */
+            const val VIDEO_STILL = "Une image fixe la remplace pour que Zenith reste fluide. $BACK"
+
+            /** Under the setting of the drawn weather, where it does not move. */
+            const val WEATHER_STILL = "Dessinée sans bouger pour que Zenith reste fluide. $BACK"
 
             /** From its stored name; unknown or none: [AUTO]. */
             fun of(name: String?): Choice = entries.firstOrNull { it.name == name } ?: AUTO
@@ -81,6 +103,15 @@ enum class Fluidity(
     }
 
     companion object {
+        /** The map in the small window, over Waze or Maps: 15 pictures a second leave them the phone. */
+        const val SMALL_WINDOW_MAP_MS = 66L
+
+        /** Pictures a second of the music's video in the iPhone's small window, drawn one by one by Zenith... */
+        const val SMALL_WINDOW_VIDEO_FPS = 24
+
+        /** ...and while the iPhone is hot or saves its battery. */
+        const val SMALL_WINDOW_VIDEO_STRAINED_FPS = 12
+
         /** Android 10 and older: phones from before 2020 and most car screens. */
         private const val OLD_ANDROID = 29
 
@@ -123,49 +154,67 @@ enum class Fluidity(
             }
         }
 
-        /** What is drawn: the driver's choice, else the device's level, or the lighter one it was [seen] to need. */
-        fun of(choice: Choice, device: Fluidity, seen: Fluidity?): Fluidity =
-            choice.forced ?: if (seen != null && seen > device) seen else device
+        /** What is drawn: the driver's choice, else the device's level as corrected by what was [learned]. */
+        fun of(choice: Choice, device: Fluidity, learned: FluidMemory): Fluidity = choice.forced ?: learned.level(device)
     }
 }
 
+/** Why the phone is to be spared at the moment, from the lightest reason to the strongest. */
+enum class Strain(
+    /** The scenery is at least this light. */
+    val atLeast: Fluidity,
+    /** After "en ce moment : …", in the settings. */
+    val because: String?,
+) {
+    NONE(Fluidity.FULL, null),
+
+    /** Android's "moderate": the phone has begun to slow itself down. */
+    WARM(Fluidity.LIGHT, "parce que l'appareil chauffe"),
+
+    /** The driver turned the battery saver on. */
+    SAVING(Fluidity.MINIMAL, "parce que l'économie d'énergie est activée"),
+
+    /** Android's "severe", the iPhone's "serious", and above. */
+    HOT(Fluidity.MINIMAL, "parce que l'appareil est très chaud"),
+}
+
 /**
- * Watches whether the pictures really come in time, to lighten a device its name did not give away
- * (worn battery, heat, a slow car screen). Counts pictures by windows of [WINDOW]; one is bad when
- * more than [BAD_SHARE] of them took longer than [LATE_MS]. After [BAD_WINDOWS] bad ones among the
- * last [WINDOWS], [struggling] holds for good: the caller notes it, once per opening of the app.
+ * Turns what the phone says of its heat and its battery saver into a [Strain]. The heat counts at
+ * once, and is over only after [CALM_MS] without it, so that the scenery does not come and go.
  */
-class FrameWatch {
-    private var shown = 0
-    private var late = 0
-    private val recent = ArrayDeque<Boolean>()
+class StrainWatch {
+    private var heat = Strain.NONE
+    private var coolSinceMs: Long? = null
 
-    var struggling = false
-        private set
-
-    /** One picture that took [ms] to be made. True once, when the device has just proved too slow. */
-    fun frame(ms: Double): Boolean {
-        if (struggling) return false
-        shown++
-        if (ms > LATE_MS) late++
-        if (shown < WINDOW) return false
-        recent.addLast(late > WINDOW * BAD_SHARE)
-        if (recent.size > WINDOWS) recent.removeFirst()
-        shown = 0
-        late = 0
-        struggling = recent.count { it } >= BAD_WINDOWS
-        return struggling
+    /** [heatNow]: [Strain.NONE], [Strain.WARM] or [Strain.HOT]; [nowMs] on a clock that only goes forward. */
+    fun update(heatNow: Strain, saving: Boolean, nowMs: Long): Strain {
+        if (heatNow >= heat) {
+            heat = heatNow
+            coolSinceMs = null
+        } else {
+            val since = coolSinceMs ?: nowMs.also { coolSinceMs = it }
+            if (nowMs - since >= CALM_MS) {
+                heat = heatNow
+                coolSinceMs = null
+            }
+        }
+        return if (saving) maxOf(heat, Strain.SAVING) else heat
     }
 
-    companion object {
-        /** Under 30 pictures a second, whatever the screen's own rate. */
-        const val LATE_MS = 34.0
-        const val WINDOW = 300
-        private const val BAD_SHARE = 0.25
-        const val WINDOWS = 10
-        const val BAD_WINDOWS = 7
+    /** The heat has gone down but still counts: to be asked again without waiting for news of it. */
+    val cooling: Boolean get() = coolSinceMs != null
 
-        /** Seen struggling in this many openings of the app, one step lighter: a single bad day is not enough. */
-        const val STRIKES = 2
+    companion object {
+        const val CALM_MS = 120_000L
+
+        /** From Android's thermal status (0 none, 1 light, 2 moderate, 3 severe… 6). */
+        fun ofAndroid(status: Int): Strain = when {
+            status >= 3 -> Strain.HOT
+            status == 2 -> Strain.WARM
+            else -> Strain.NONE
+        }
+
+        /** From the iPhone's thermal state (0 nominal, 1 fair, 2 serious, 3 critical): "fair" is an ordinary drive in summer. */
+        fun ofIphone(state: Int): Strain = if (state >= 2) Strain.HOT else Strain.NONE
     }
 }

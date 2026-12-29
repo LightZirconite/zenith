@@ -38,6 +38,17 @@ private enum MusicLook {
     static let landMaskFocus: [FadeStop] = [(0, 0), (0.07, 0), (0.227, 0.55), (0.38, 0.88), (0.6, 1)]
     /** Landscape, the music's page: the backdrop whole (as many stops as the masks above, to blend with them). */
     static let landWhole: [FadeStop] = [(0, 1), (0.1, 1), (0.25, 1), (0.5, 1), (1, 1)]
+
+    /** The cover over the background, and how much more in music mode. */
+    static func coverStrength(calm: Bool) -> Double { calm ? 0.3 : 0.62 }
+    static let coverFocus = 0.3
+
+    /**
+     * The veil over the music for the speed and the buttons to stay readable, at the top, in the
+     * middle and at the bottom; lighter in music mode. Kept light (13/11/2026, the author: "le Canvas
+     * n'est pas assez visible").
+     */
+    static func veil(_ focus: Double) -> [Double] { [0.12 - 0.08 * focus, 0.24 - 0.12 * focus, 0.58 - 0.08 * focus] }
 }
 
 /**
@@ -568,6 +579,8 @@ struct MusicBackdrop: View {
     var fromRight: Bool = false
     /** Landscape, the music's page (0 to 1): no fade at all, the video has the whole panel. */
     var whole: Double = 0
+    /** The video is seen playing, or not any more. */
+    var onVideo: (Bool) -> Void = { _ in }
 
     /** The file whose first frame is up: the video fades in only then, never onto black. */
     @State private var shownFile: URL? = nil
@@ -576,7 +589,8 @@ struct MusicBackdrop: View {
         let file = canvas ? MusicCenter.shared.canvasFile : nil
         let videoUp = file != nil && shownFile == file
         let videoAlpha = videoUp ? min(1, (calm ? 0.45 : 1) + 0.15 * focus) : 0
-        let artAlpha = min(1, (calm ? 0.3 : 0.62) + 0.3 * focus)
+        let artAlpha = min(1, MusicLook.coverStrength(calm: calm) + MusicLook.coverFocus * focus)
+        let veil = MusicLook.veil(focus)
         ZStack {
             if let art = media.art {
                 // A tiny copy upscaled is already soft; the blur smooths it out.
@@ -596,13 +610,11 @@ struct MusicBackdrop: View {
                     .opacity(videoAlpha)
                     .animation(Moves.drift, value: videoAlpha)
             }
-            // Darkening for the speed and the buttons to stay readable, stronger at the bottom; lighter in music mode.
             LinearGradient(
                 stops: [
-                    // Kept light (13/11/2026, the author: "le Canvas n'est pas assez visible").
-                    .init(color: Zen.background.opacity(0.12 - 0.08 * focus), location: 0),
-                    .init(color: Zen.background.opacity(0.24 - 0.12 * focus), location: 0.5),
-                    .init(color: Zen.background.opacity(0.58 - 0.08 * focus), location: 1),
+                    .init(color: Zen.background.opacity(veil[0]), location: 0),
+                    .init(color: Zen.background.opacity(veil[1]), location: 0.5),
+                    .init(color: Zen.background.opacity(veil[2]), location: 1),
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -612,7 +624,28 @@ struct MusicBackdrop: View {
         .backdropFade(focus: focus, fromRight: fromRight, whole: whole)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .onChange(of: videoUp && media.playing, initial: true) { _, plays in onVideo(plays) }
+        .onDisappear { onVideo(false) }
     }
+}
+
+/**
+ * The same picture as [MusicBackdrop] under the map's mask, for [MusicStill]: [map], the map's stops
+ * over the same place. Landscape: [fromRight], the backdrop on [width] of the panel; [whole], the
+ * music's page.
+ */
+func backdropStill(map: [FadeStop], calm: Bool, focus: Double, dim: Double, fromRight: Bool = false, width: CGFloat = 1, whole: Bool = false) -> StillFade {
+    let own: [FadeStop] = whole ? [(0, 1), (1, 1)]
+        : fromRight ? within(blendStops(MusicLook.landMask, MusicLook.landMaskFocus, focus), from: 1 - width, k: width, after: 1)
+        : blendStops(MusicLook.mask, MusicLook.maskFocus, focus)
+    return StillFade(
+        across: fromRight,
+        map: whole ? [(0, 0), (1, 0)] : map,
+        own: own,
+        strength: min(1, MusicLook.coverStrength(calm: calm) + MusicLook.coverFocus * focus),
+        veil: MusicLook.veil(focus),
+        dim: dim
+    )
 }
 
 private extension View {
@@ -622,10 +655,7 @@ private extension View {
      */
     @ViewBuilder
     func backdropFade(focus: Double, fromRight: Bool, whole: Double) -> some View {
-        if !Fluid.shared.level.backdrop {
-            // No map to melt into: the page alone, faded in as a whole.
-            opacity(whole)
-        } else if fromRight {
+        if fromRight {
             horizontalFade(blendStops(blendStops(MusicLook.landMask, MusicLook.landMaskFocus, focus), MusicLook.landWhole, whole))
         } else {
             verticalFade(blendStops(MusicLook.mask, MusicLook.maskFocus, focus))

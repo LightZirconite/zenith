@@ -41,7 +41,7 @@ final class SettingsStore {
     var raiseVolume: Bool { didSet { defaults.set(raiseVolume, forKey: "raise_volume") } }
     /** A drive started by hand ends by itself once the car is parked. */
     var autoStop: Bool { didSet { defaults.set(autoStop, forKey: "auto_stop") } }
-    /** Master switch of every automatic start (riding, car shortcut): off, a drive only starts by hand. */
+    /** Zenith starts by itself as soon as the phone rides in a vehicle (MotionStarter). A shortcut always starts it. */
     var autoStart: Bool { didSet { defaults.set(autoStart, forKey: "auto_start") } }
     /**
      * Earlier versions opened Zenith at home when the phone wrongly said "in a vehicle", and some
@@ -49,8 +49,6 @@ final class SettingsStore {
      * once to turn it back on (Android's auto_start_invite). Whoever turns it off later is never asked.
      */
     var autoStartInvite: Bool { didSet { defaults.set(autoStartInvite, forKey: "auto_start_invite") } }
-    /** Drive started by itself when the phone starts riding in a vehicle. */
-    var motionStart: Bool { didSet { defaults.set(motionStart, forKey: "motion_start") } }
     /** Rain mode from the weather (Open-Meteo) while driving. */
     var autoRain: Bool { didSet { defaults.set(autoRain, forKey: "auto_rain") } }
     /** Rain, snow, storm, fog drawn over the screen from the weather where the phone is (SkyWatch). */
@@ -59,7 +57,8 @@ final class SettingsStore {
     var spotifyCanvas: Bool { didSet { defaults.set(spotifyCanvas, forKey: "spotify_canvas") } }
     /** The music's video keeps most of the screen at any speed (Cockpit); off: the map first. */
     var canvasFirst: Bool { didSet { defaults.set(canvasFirst, forKey: "canvas_first") } }
-    /** Square small window, larger; else a 16:9 strip that leaves Waze visible. */
+    /** On battery, the drive screen dims while nothing is to be watched (core ScreenRest). */
+    var restScreen: Bool { didSet { defaults.set(restScreen, forKey: "rest_screen") } }
     /** Soft sounds under the finger on every button; the alerts are not concerned. */
     var uiSounds: Bool { didSet { defaults.set(uiSounds, forKey: "ui_sounds") } }
     /**
@@ -101,9 +100,6 @@ final class SettingsStore {
     /** Inside LiveContainer: what is lost there was said (the welcome's page). */
     var containerTold: Bool { didSet { defaults.set(containerTold, forKey: "container_told") } }
 
-    /** The start by riding is wanted: its own switch and the master one. */
-    var motionWanted: Bool { autoStart && motionStart }
-
     private init() {
         let d = UserDefaults.standard
         func bool(_ key: String, _ fallback: Bool) -> Bool {
@@ -125,17 +121,22 @@ final class SettingsStore {
         pauseMusic = bool("alerts_pause", true)
         raiseVolume = bool("raise_volume", true)
         autoStop = bool("auto_stop", true)
-        autoStart = bool("auto_start", true)
+        // Earlier versions had a switch of its own for the riding: off, nothing started by itself but the shortcuts.
+        autoStart = bool("auto_start", true) && bool("motion_start", true)
+        if d.object(forKey: "motion_start") != nil {
+            d.set(bool("auto_start", true) && bool("motion_start", true), forKey: "auto_start")
+            d.removeObject(forKey: "motion_start")
+        }
         if d.object(forKey: "auto_start_invite") == nil { d.set(!bool("auto_start", true), forKey: "auto_start_invite") }
         autoStartInvite = d.bool(forKey: "auto_start_invite")
         autoPauseSince = (d.object(forKey: "auto_pause_since") as? NSNumber)?.int64Value ?? 0
         motionQuietSince = (d.object(forKey: "motion_quiet_since") as? NSNumber)?.int64Value ?? 0
-        motionStart = bool("motion_start", true)
         containerTold = bool("container_told", false)
         autoRain = bool("auto_rain", true)
         weatherFx = bool("weather_fx", true)
         spotifyCanvas = bool("spotify_canvas", true)
         canvasFirst = bool("canvas_first", true)
+        restScreen = bool("rest_screen", true)
         uiSounds = bool("ui_sounds", true)
         flight = bool("flight_fx", false)
         fluidity = Int(Bridge.shared.fluidityChoice(key: d.string(forKey: "fluidity")))

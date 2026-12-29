@@ -37,6 +37,33 @@ class IslandTest {
     }
 
     @Test
+    fun `the island sits on the real hole of the camera`() {
+        // A hole 28 wide in the middle of a 412 screen, its middle 26 down: known exactly, or from the edge.
+        val drawn = Island.camera(192f, 12f, 220f, 40f, 412f)!!
+        assertEquals(26f, drawn.centerY)
+        assertEquals(36f, drawn.width)
+        assertEquals(drawn, Island.camera(192f, 0f, 220f, 40f, 412f))
+        // A drop as wide as it is high, from the edge: its own middle.
+        assertEquals(15f, Island.camera(191f, 0f, 221f, 30f, 412f)!!.centerY)
+        // A little off the middle: as much more room on both sides. In a corner, or a wide notch: none.
+        assertEquals(56f, Island.camera(202f, 12f, 230f, 40f, 412f)!!.width)
+        assertNull(Island.camera(20f, 12f, 48f, 40f, 412f))
+        assertNull(Island.camera(106f, 0f, 306f, 30f, 412f))
+    }
+
+    @Test
+    fun `the island at rest keeps the hole in its middle`() {
+        assertEquals(37f, Island.restHeight(26f))
+        assertEquals(7.5f, Island.top(26f))
+        // Near the edge: lower, so still centred on the hole.
+        assertEquals(32f, Island.restHeight(20f))
+        assertEquals(4f, Island.top(20f))
+        // Very near: never thinner than its words.
+        assertEquals(30f, Island.restHeight(15f))
+        assertEquals(4f, Island.top(15f))
+    }
+
+    @Test
     fun `the limit tick never sits at the end of the ring`() {
         for (limit in listOf(20, 30, 50, 70, 80, 90, 110, 130)) {
             val tick = Gauge.tick(limit)!!

@@ -6,6 +6,9 @@ import SwiftUI
  * drift, a storm's distant lightning, fog drifting in soft banks. Every particle is a pure function
  * of its index and the time. strength from SkyLook.strength; at 0 nothing is drawn and no frame
  * is asked for. The caller masks it like the map, so it never covers the music's Canvas.
+ *
+ * On an iPhone to spare ([Fluid]), a picture instead: a light veil and what has landed on the glass,
+ * drawn once and left there; from one to the other, a soft crossfade.
  */
 struct WeatherLayer: View {
     let look: SkyLook
@@ -21,17 +24,27 @@ struct WeatherLayer: View {
     @State private var start = Date()
 
     var body: some View {
+        let moving = Fluid.shared.level.movingWeather
         Group {
             if drawn > 0.01 {
-                TimelineView(.animation(minimumInterval: Fluid.shared.level.skyFrameS)) { context in
-                    WeatherCanvas(
-                        kind: kind,
-                        strength: drawn,
-                        speedKmh: Double(min(max(speedKmh ?? 0, 0), 150)),
-                        time: context.date.timeIntervalSince(start).truncatingRemainder(dividingBy: 600),
-                        flashAge: alerting ? -1 : context.date.timeIntervalSince(flashAt)
-                    )
+                ZStack {
+                    if moving {
+                        TimelineView(.animation(minimumInterval: Fluid.shared.level.skyFrameS)) { context in
+                            WeatherCanvas(
+                                kind: kind,
+                                strength: drawn,
+                                speedKmh: Double(min(max(speedKmh ?? 0, 0), 150)),
+                                time: context.date.timeIntervalSince(start).truncatingRemainder(dividingBy: 600),
+                                flashAge: alerting ? -1 : context.date.timeIntervalSince(flashAt)
+                            )
+                        }
+                        .transition(Moves.fade(Moves.fadeIn))
+                    } else {
+                        WeatherCanvas(kind: kind, strength: drawn, speedKmh: 0, time: Self.pictureAt, picture: true)
+                            .transition(Moves.fade(Moves.fadeIn))
+                    }
                 }
+                .animation(Moves.fadeIn, value: moving)
                 .opacity(visible ? 1 : 0)
             }
         }
@@ -60,6 +73,9 @@ struct WeatherLayer: View {
         }
     }
 
+    /** The moment the still picture was taken: the banks of fog are spread out, not one over the other. */
+    private static let pictureAt = 20.0
+
     private func follow(_ s: Double) {
         if s > 0.01 { drawn = s }
         withAnimation(.linear(duration: 2)) { visible = s > 0.01 }
@@ -78,14 +94,17 @@ struct WeatherCanvas: View {
     var flashAge: Double = -1
     /** Drawn a few times a second (the small window): drops resting on the glass, nothing falling fast. */
     var still = false
+    /** A photograph of it: a veil, and each drop there, whole. */
+    var picture = false
 
     var body: some View {
         Canvas { ctx, size in
             guard strength > 0.01 else { return }
+            if picture { Self.veil(&ctx, size, kind, strength) }
             switch kind {
             case .rain, .storm:
-                if !still { Self.rain(&ctx, size, time, strength, speedKmh, heavy: kind == .storm) }
-                Self.drops(&ctx, size, time, strength, still ? 0 : speedKmh, slide: !still)
+                if !still && !picture { Self.rain(&ctx, size, time, strength, speedKmh, heavy: kind == .storm) }
+                Self.drops(&ctx, size, time, strength, still ? 0 : speedKmh, slide: !still && !picture, whole: picture)
                 Self.lightning(&ctx, size, flashAge, strength)
             case .snow: Self.snow(&ctx, size, time, strength, speedKmh)
             case .fog: Self.fog(&ctx, size, time, strength)
@@ -105,6 +124,17 @@ struct WeatherCanvas: View {
 
     private static func rgba(_ r: Double, _ g: Double, _ b: Double, _ a: Double) -> Color {
         Color(red: r / 255, green: g / 255, blue: b / 255).opacity(min(max(a, 0), 1))
+    }
+
+    /** What the falling rain or snow gives the picture as a whole: a light veil. */
+    private static func veil(_ ctx: inout GraphicsContext, _ size: CGSize, _ kind: SkyKind, _ strength: Double) {
+        let color: Color
+        switch kind {
+        case .rain, .storm: color = rgba(120, 140, 170, 0.12 * strength)
+        case .snow: color = rgba(235, 240, 250, 0.10 * strength)
+        case .fog, .clear: return
+        }
+        ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(color))
     }
 
     /** Fewer particles in a small window (the picture-in-picture) than on a whole phone screen, and on an iPhone to spare. */
@@ -179,9 +209,12 @@ struct WeatherCanvas: View {
     /**
      * Water on the glass, as on a windscreen: a fine mist of tiny droplets, and drops that land with
      * a little splash, stay, sometimes run down leaving a trail of beads, then dry. At speed they run
-     * more and live shorter. [slide] false (drawn a few times a second): they stay put.
+     * more and live shorter. [slide] false (drawn a few times a second): they stay put. [whole]: a
+     * picture, none of them landing nor drying.
      */
-    private static func drops(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double, _ strength: Double, _ speed: Double, slide: Bool) {
+    private static func drops(
+        _ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double, _ strength: Double, _ speed: Double, slide: Bool, whole: Bool
+    ) {
         guard min(size.width, size.height) >= 1 else { return }
         let k = strength.squareRoot()
         let w = size.width, h = size.height
@@ -193,7 +226,7 @@ struct WeatherCanvas: View {
             let life = 4 + 6 * hash(i, 21)
             let shifted = t + hash(i, 22) * life
             let cycle = Int(shifted / life)
-            let age = (shifted - Double(cycle) * life) / life
+            let age = whole ? 0.4 : (shifted - Double(cycle) * life) / life
             let seed = i &* 104_729 &+ cycle
             let a = (age < 0.1 ? age / 0.1 : age > 0.75 ? (1 - age) / 0.25 : 1) * k
             let r = (0.8 + 1.6 * hash(seed, 23)) * unit
@@ -206,7 +239,7 @@ struct WeatherCanvas: View {
             let life = 2.4 + 3.8 * hash(i, 11) - 1.2 * fast
             let shifted = t + hash(i, 12) * life
             let cycle = Int(shifted / life)
-            let age = (shifted - Double(cycle) * life) / life
+            let age = whole ? 0.4 : (shifted - Double(cycle) * life) / life
             let seed = i &* 7919 &+ cycle
             let r0 = (3 + 8 * hash(seed, 13) * hash(seed, 14)) * unit
             let x0 = hash(seed, 15) * w

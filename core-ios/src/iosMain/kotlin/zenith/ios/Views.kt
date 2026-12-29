@@ -258,14 +258,20 @@ class CoreNoteSection(val title: String, val items: List<String>)
 /** What a level of core Fluidity draws; [number]: its place, 0 everything to 2 the essentials. */
 class FluidLevel internal constructor(level: Fluidity) {
     val number: Int = level.ordinal
-    val lighter: Int = level.lighter().ordinal
     val mapFps: Double = 1_000.0 / level.mapFrameMs
     val skyFrameS: Double = level.skyFrameMs / 1_000.0
     val particles: Double = level.particles.toDouble()
     val blur: Boolean = level.blur
     val flight: Boolean = level.flight
-    val backdrop: Boolean = level.backdrop
-    val weather: Boolean = level.weather
+    val movingVideo: Boolean = level.movingVideo
+    val movingWeather: Boolean = level.movingWeather
     val idleMoves: Boolean = level.idleMoves
     val buildings: Boolean = level.buildings
+    val simpleMap: Boolean = level.simpleMap
 }
+
+/** One line of the page « Relevé de fluidité » (FluidReport). */
+class CoreLine(val title: String, val value: String)
+
+/** The roads of Zenith's own map (RoadSketch): small streets up to [minorM] from the car, larger ones up to [majorM]. */
+class CoreSketch(val roads: List<CoreRoad>, val minorM: Double, val majorM: Double)

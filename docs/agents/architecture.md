@@ -20,7 +20,7 @@ Fiche pour les agents : modules, workflows GitHub, fichiers publiés et leurs fo
 ## Modules et dossiers
 
 ```
-core/      Kotlin pur, testé (48 fichiers de tests) : géo, Kalman, map-matching, horizon routier,
+core/      Kotlin pur, testé (66 fichiers de tests) : géo, Kalman, map-matching, horizon routier,
            moteur d'alertes, règles FR, lecture des packs et des tuiles, GPX, DrivingSession
            (pipeline déterministe : replay = direct), règles d'écran (Cockpit, Island), démo.
   src/main   compilé pour Android ET iOS.
@@ -28,7 +28,8 @@ core/      Kotlin pur, testé (48 fichiers de tests) : géo, Kalman, map-matchin
              Phrases (`./gradlew -q :core:phrases` : tout ce que la voix peut dire), CanvasFinder (cache Canvas), DemoDriveJvm (ressource de la démo).
   src/main/resources/demo/roads_85_19.json   tuile de Corse de la démo, embarquée.
 core-ios/  Kotlin/Native : les sources de core/src/main compilées en ZenithCore.xcframework (statique,
-           iosArm64). src/iosMain : Bridge.kt et Views.kt (l'entrée de Swift), GzipSource.kt (tuiles en flux).
+           iosArm64). src/iosMain : Bridge.kt et Views.kt (l'entrée de Swift), GzipSource.kt (tuiles en flux),
+           WholeFile.kt (copies prêtes à lire).
 app/       Android, Compose (app/src/main/kotlin/zenith/app) : couche mince. DriveService, DriveData,
            DriveScreen, DriveMap (MapLibre), Welcome, AlertSounds, TripRecorder, Updater…
 ios/       iPhone, SwiftUI : project.yml (XcodeGen), Zenith/ (App, Audio, Core, Drive, Music, Pip, UI),
@@ -101,8 +102,8 @@ gh api repos/LightZirconite/zenith/actions/jobs/<id de la tâche>/logs
 
 | Fichier | Produit par | Contenu |
 |---|---|---|
-| `radars.json` | data.yml, radars.yml | Fusion officiel (data.gouv + carte Sécurité routière) + OSM + Lufop, France et bords, lue par l'app ; `zones` = itinéraires de contrôle |
-| `radars_abroad.json` | data.yml, radars.yml | Radars hors de France, même format sans `zones` ; lu par l'app seulement à l'étranger |
+| `radars.json`, `radars.json.gz` | data.yml, radars.yml | Fusion officiel (data.gouv + carte Sécurité routière) + OSM + Lufop, France et bords ; `zones` = itinéraires de contrôle. L'app lit la copie `.gz`, sinon l'autre, que les anciennes versions demandent encore |
+| `radars_abroad.json`, `radars_abroad.json.gz` | data.yml, radars.yml | Radars hors de France, même format sans `zones` ; lu par l'app seulement à l'étranger |
 | `official.json` | data.yml, radars.yml | Dernière copie valide des deux sources officielles et cache des détails de la carte : si une source tombe, la fusion reprend sa copie |
 | `osm_radars.json` | data.yml | Caméras et relations `enforcement` OSM de France ; `places` = villes et villages `[nom, lat, lon, rang]` |
 | `osm_abroad.json` | data.yml (tâche `abroad`, quand le fichier a 28 jours ou plus) | Même format pour onze pays voisins (`generated`, pas de villes) |

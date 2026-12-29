@@ -10,7 +10,7 @@ enum DriveOrigin: String {
     case demo
     /** The phone started riding in a vehicle (motion + significant location changes). */
     case motion
-    /** The car connected (Shortcuts automation "Voiture connectée"): it ends with the car. */
+    /** A shortcut asked for it (the car's automation, Siri). */
     case car
     /**
      * The driving-test practice (Réglages > Application > Entraînement au permis): the map alone,
@@ -65,6 +65,9 @@ struct DataStatus: Equatable {
     var roadsReady = false
     var radarError: String?
     var tileError: String?
+    /** How long the last road tile took to be read on the phone; [readPacked]: from its ready-to-read copy. */
+    var readMs: Int?
+    var readPacked = false
 
     var error: String? { tileError ?? radarError }
 }

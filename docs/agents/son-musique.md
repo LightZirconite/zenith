@@ -50,7 +50,7 @@ Android : `AudioDucker.kt`. iPhone : `AudioFocus` (détail dans `docs/agents/ios
 ## Son intelligent (`core/SmartSound.kt`, testé)
 
 - **Où sort une alerte, en Bluetooth** (`SoundRouter`, Android) : une voiture ne joue le téléphone que si elle est réglée dessus ; qui écoute la radio n'entendrait pas une alerte envoyée là. L'alerte suit donc la musique : le téléphone en joue (ou vient d'en jouer, 5 s), elle part dans la voiture ; il n'en joue pas, elle sort de son haut-parleur. Une seule sortie à la fois, voix comprise. Casque, écouteurs, intercom de casque moto (reconnus à leur nom) : toujours dans les oreilles. Autoradio et prise jack : rien à choisir.
-- Réglage « Sortie du son en Bluetooth » (clé `sound_choice`) : **Automatique** par défaut, Voiture ou Téléphone pour forcer. Android seulement, voir `docs/agents/ios.md`.
+- Réglage « Sortie du son » (page de Son et voix, clé `sound_choice`) : **Automatique** par défaut, Voiture ou Téléphone pour forcer. Android seulement, voir `docs/agents/ios.md`.
 - Haut-parleur : joué comme une alarme (`USAGE_ALARM`), le seul volume qu'Android garde à part de celui de la voiture ; monté à 60 % pour la conduite comme celui des médias (`DriveVolumes`). Volume des alarmes à zéro, ou pas de haut-parleur : la voiture.
 - **Force selon la vitesse** (`SmartSound.beepDb`) : pleine à partir de 110 km/h, jusqu'à 9 dB plus douce en ville, la voix baissée de moitié moins ; jamais plus douce si le volume est déjà bas. Pas de micro.
 - **Réveil du Bluetooth** (`leadMs`) : 300 ms de silence avant un son, 700 ms si rien ne jouait, rien si Zenith vient de parler ; sinon la voiture avale le début.
@@ -132,7 +132,7 @@ Réglage « Canvas Spotify », clé `spotify_canvas`, activé par défaut. Le Ca
 - **Lecture** : `MediaPlayer` + `TextureView` (aucune dépendance), muet, en boucle, recadré au centre par matrice. Il ne joue que si la musique joue et que l'activité est démarrée (écran allumé, devant ou en petite fenêtre) ; il est libéré avec le composable. Toute erreur (lecteur, fichier, réseau) est silencieuse : la vidéo est oubliée et la pochette reste.
 - `AndroidView` n'appelle sa fabrique qu'une fois : `CanvasVideo` est sous `key(file)`, sinon l'ancienne `TextureView` resterait branchée sur un lecteur libéré.
 - Un seul lecteur vidéo à la fois : passer en petite fenêtre retire l'écran de conduite (lecteur libéré) avant de créer celui de la fenêtre.
-- Sans Canvas : la pochette floutée (copie de 24 px agrandie, plus `Modifier.blur` sur Android 12+). L'ambiance à l'écran (`MusicBackdrop`, masques, opacités, mode musique) est dans `docs/agents/interface.md`.
+- Sans Canvas : la pochette floutée (copie de 24 px agrandie, plus `Modifier.blur` sur Android 12+). Au niveau minimal ou appareil très chaud, une image fixe de la pochette à la place des deux (`MusicStill`, voir `docs/agents/fluidite.md`). L'ambiance à l'écran (`MusicBackdrop`, masques, opacités, mode musique) est dans `docs/agents/interface.md`.
 - **Services morts ou payants** (testés le 28/10/2026), à ne pas rebrancher : Paxsenix demande une clé (401 `key_required`) ; plusieurs déploiements Vercel de `spotify-canvas-api` ont disparu (`DEPLOYMENT_NOT_FOUND`) ou répondent 500 ; l'API publique d'Odesli (song.link) répond 401 `PUBLIC_API_ACCESS_DEPRECATED` ; les autres projets exigent un cookie `sp_dc` d'un compte connecté : jamais dans Zenith.
 
 ## Compte Spotify sur Android (`SpotifyAuth.kt`, `SpotifyPlayer.kt`)
