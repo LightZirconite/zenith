@@ -22,8 +22,9 @@ fun charSourceOf(text: String): CharSource {
  * The points of a road segment in one flat array (lat, lon, lat, lon…). A city's tiles hold
  * millions of points: as LatLon objects they filled a 256 MB heap (Paris and its 8 neighbours:
  * 238 MB, Pixel 8 Pro out of memory), as doubles they take 16 bytes each.
+ * [knownLengthM]: the length of the line when it was measured before ([TilePack]).
  */
-class PointList(private val flat: DoubleArray) : AbstractList<LatLon>(), RandomAccess {
+class PointList(private val flat: DoubleArray, internal val knownLengthM: Double? = null) : AbstractList<LatLon>(), RandomAccess {
     override val size: Int get() = flat.size / 2
 
     override fun get(index: Int): LatLon {

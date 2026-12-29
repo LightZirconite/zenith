@@ -68,7 +68,11 @@ data class RoadSegment(
         require(points.size >= 2) { "segment $id needs at least 2 points" }
     }
 
-    val lengthM: Double = points.zipWithNext { a, b -> Geo.distanceM(a, b) }.sum()
+    val lengthM: Double = (points as? PointList)?.knownLengthM ?: run {
+        var sum = 0.0
+        for (i in 1 until points.size) sum += Geo.distanceM(points[i - 1], points[i])
+        sum
+    }
 
     /** Limit for travel in that direction; a one-way road's single limit holds whichever way it is stored. */
     fun limitKmh(forward: Boolean): Int? = when {
@@ -146,7 +150,9 @@ class RoadNetwork(segments: Collection<RoadSegment>) {
         }
     }
 
-    /** Every drivable direction of every segment within [radiusM] of [p]. */
+    /** Every segment that may pass within [radiusM] of [p], and some a little further. */
+    fun around(p: LatLon, radiusM: Double): Collection<RoadSegment> = index.query(BBox.around(p, radiusM))
+
     /**
      * The roads within about [radiusM] of [p] that the radar cars keep driving at [epochMs]
      * ([PatrolSlots]), for the map: the driver sees such a stretch before entering it.
@@ -154,6 +160,7 @@ class RoadNetwork(segments: Collection<RoadSegment>) {
     fun patrolled(p: LatLon, radiusM: Double, epochMs: Long): List<RoadSegment> =
         index.query(BBox.around(p, radiusM)).filter { PatrolSlots.hot(it.patrolSlots, epochMs) }.distinctBy { it.id }
 
+    /** Every drivable direction of every segment within [radiusM] of [p]. */
     fun candidates(p: LatLon, radiusM: Double): List<RoadCandidate> {
         val frame = LocalFrame(p)
         val out = mutableListOf<RoadCandidate>()

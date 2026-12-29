@@ -18,9 +18,14 @@ import zenith.core.Daylight
 import zenith.core.DemoDrive
 import zenith.core.DemoScenario
 import zenith.core.DriveConfirm
+import zenith.core.DriveFigures
+import zenith.core.DriveMeter
 import zenith.core.DriveVolume
 import zenith.core.DriverProfile
 import zenith.core.DrivingSession
+import zenith.core.FluidFacts
+import zenith.core.FluidMemory
+import zenith.core.FluidReport
 import zenith.core.Fluidity
 import zenith.core.FrameWatch
 import zenith.core.Gauge
@@ -34,6 +39,7 @@ import zenith.core.HttpAnswer
 import zenith.core.Island
 import zenith.core.LatLon
 import zenith.core.Loudness
+import zenith.core.MapSight
 import zenith.core.Moves
 import zenith.core.ParkDetector
 import zenith.core.PlayerChoice
@@ -47,7 +53,10 @@ import zenith.core.RainDetector
 import zenith.core.ReleaseNotes
 import zenith.core.RoadNetwork
 import zenith.core.RoadSegment
+import zenith.core.RoadSketch
 import zenith.core.RoadTiles
+import zenith.core.ScreenRest
+import zenith.core.SimpleCamera
 import zenith.core.Sky
 import zenith.core.SkyKind
 import zenith.core.SkyLook
@@ -58,12 +67,17 @@ import zenith.core.SpeedRules
 import zenith.core.SpeedStabilizer
 import zenith.core.SpotifyDuck
 import zenith.core.SpotifyTrack
+import zenith.core.StillPicture
+import zenith.core.Strain
+import zenith.core.StrainWatch
 import zenith.core.TileCache
+import zenith.core.TilePack
 import zenith.core.TripStats
 import zenith.core.UpdateReminder
 import zenith.core.UpdateStep
 import zenith.core.VehicleExit
 import zenith.core.Weather
+import kotlin.math.roundToInt
 
 /**
  * Entry points for the Swift app. A Kotlin exception reaching Swift aborts the app, so every call
@@ -210,11 +224,31 @@ object Bridge {
         }
     }.getOrNull()
 
+    /** The ready-to-read copy of a tile ([TilePack]), whose own file has [sourceBytes]; nil when it is not that very tile's. */
+    fun tilePacked(path: String, sourceBytes: Long): List<RoadSegment>? =
+        runCatching { WholeFile.read(path)?.let { TilePack.decode(it, sourceBytes) } }.getOrNull()
+
+    /** Writes that copy of [segments], just read from a file of [sourceBytes]; false: the tile is read as text again next time. */
+    fun packTile(segments: List<RoadSegment>, path: String, sourceBytes: Long): Boolean =
+        runCatching { TilePack.encode(segments, sourceBytes)?.let { WholeFile.write(path, it) } == true }.getOrDefault(false)
+
+    /** The name of the ready-to-read copy of the tile [name]. */
+    fun packName(name: String): String = TilePack.fileName(name)
+
+    fun packSuffix(): String = TilePack.SUFFIX
+
+    /** The gzip file [source] written plain to [target]; false when it is damaged. */
+    fun unzip(source: String, target: String): Boolean = runCatching { WholeFile.unzip(source, target) }.getOrDefault(false)
+
     fun network(tiles: List<List<RoadSegment>>): RoadNetwork = RoadNetwork(tiles.flatten().distinctBy { it.id })
 
     /** Road tiles around a point: [i0, j0, i1, j1, …]. */
     fun tilesAround(lat: Double, lon: Double, marginM: Double): List<Int> =
         RoadTiles.keysAround(LatLon(lat, lon), marginM).flatMap { listOf(it.i, it.j) }
+
+    /** Road tiles the car is heading for ([RoadTiles.keysAhead]): [i0, j0, i1, j1, …]. */
+    fun tilesAhead(lat: Double, lon: Double, headingDeg: Double): List<Int> =
+        RoadTiles.keysAhead(LatLon(lat, lon), headingDeg).flatMap { listOf(it.i, it.j) }
 
     fun tileFileName(i: Int, j: Int): String = RoadTiles.Key(i, j).fileName
 
@@ -671,9 +705,12 @@ object Bridge {
     /** What this device ([machine], "iPhone12,1") draws, as a level's number: 0 everything, 1 light, 2 the essentials. */
     fun fluidityOf(machine: String): Int = Fluidity.ofIphone(machine).ordinal
 
-    /** What is drawn: the driver's [choice] (its place in [fluidityChoices]), else the [device]'s level or the lighter one it was [seen] to need (-1: none). */
-    fun fluidity(choice: Int, device: Int, seen: Int): FluidLevel =
-        FluidLevel(Fluidity.of(choiceOf(choice), Fluidity.entries[device], Fluidity.entries.getOrNull(seen)))
+    /** What this iPhone is drawn at: the driver's [choice] (its place in [fluidityChoices]), else the [device]'s level corrected by what was learned ([memory], the text kept). */
+    fun fluidity(choice: Int, device: Int, memory: String): FluidLevel =
+        FluidLevel(Fluidity.of(choiceOf(choice), Fluidity.entries[device], FluidMemory.of(memory)))
+
+    /** [level] spared for a [strain]: the scenery only, never the map. */
+    fun fluidityUnder(level: Int, strain: Int): FluidLevel = FluidLevel(Fluidity.entries[level].under(Strain.entries[strain]))
 
     private fun choiceOf(choice: Int): Fluidity.Choice = Fluidity.Choice.entries.getOrElse(choice) { Fluidity.Choice.AUTO }
 
@@ -685,23 +722,153 @@ object Bridge {
 
     fun fluidityChoice(key: String?): Int = Fluidity.Choice.of(key).ordinal
 
-    /** What each choice does; [now]: the number of the level drawn. */
-    fun fluidityExplained(choice: Int, now: Int): String = choiceOf(choice).explained(Fluidity.entries[now])
+    /** What each choice does; [now]: the number of the level drawn, [strain] why it may be less than usual. */
+    fun fluidityExplained(choice: Int, now: Int, strain: Int): String = choiceOf(choice).explained(Fluidity.entries[now], Strain.entries[strain])
 
     fun fluidityTitle(): String = Fluidity.Choice.TITLE
 
     fun fluidityFooter(): String = Fluidity.Choice.FOOTER
 
-    /** Under a setting whose effect the level leaves out. */
+    /** Under a setting whose effect the level leaves out... */
     fun fluidityLeftOut(): String = Fluidity.Choice.LEFT_OUT
 
-    fun frameWatch() = FrameWatch()
+    /** ...or draws without moving. */
+    fun fluidityVideoStill(): String = Fluidity.Choice.VIDEO_STILL
 
-    /** One picture that took [ms]; true once, when the device has just proved too slow. */
-    fun frameTook(watch: FrameWatch, ms: Double): Boolean = watch.frame(ms)
+    fun fluidityWeatherStill(): String = Fluidity.Choice.WEATHER_STILL
 
-    /** Openings of the app where it must have struggled before one level less. */
-    fun fluidityStrikes(): Int = FrameWatch.STRIKES
+    /** What was learned of the device ([FluidMemory], kept as a text) once the app opens: time to try the level above? */
+    fun fluidOpened(memory: String, device: Int, nowMs: Long): String =
+        FluidMemory.of(memory).opened(Fluidity.entries[device], nowMs).text()
+
+    /** The same once the device could not follow the level [drawn]. */
+    fun fluidStruggled(memory: String, drawn: Int, nowMs: Long): String =
+        FluidMemory.of(memory).struggled(Fluidity.entries[drawn], nowMs).text()
+
+    /** The same once it followed it for a good while. */
+    fun fluidKeptUp(memory: String, drawn: Int, device: Int, nowMs: Long): String =
+        FluidMemory.of(memory).keptUp(Fluidity.entries[drawn], Fluidity.entries[device], nowMs).text()
+
+    fun strainWatch() = StrainWatch()
+
+    /** Why the phone is to be spared now, as a number (0: it is not). [heat]: ProcessInfo.ThermalState's own. */
+    fun strain(watch: StrainWatch, heat: Int, saving: Boolean, nowMs: Long): Int =
+        watch.update(StrainWatch.ofIphone(heat), saving, nowMs).ordinal
+
+    /** The heat went down but still counts: to be asked again in this many seconds; 0: no need. */
+    fun strainAgainS(watch: StrainWatch): Double = if (watch.cooling) StrainWatch.CALM_MS / 1000.0 else 0.0
+
+    /** Watches the pictures of the map, one asked for every [gapMs]. */
+    fun mapWatch(gapMs: Double): FrameWatch = FrameWatch(FrameWatch.mapLateMs(gapMs.toLong()))
+
+    /** One picture that took [ms]: 1 the device has just proved to keep up, 2 not to, 0 nothing new. */
+    fun frameTook(watch: FrameWatch, ms: Double): Int = if (watch.frame(ms)) watch.verdict.ordinal else 0
+
+    /** A longer wait than this many milliseconds between two pictures is not a late one. */
+    fun mapAsleepMs(): Double = FrameWatch.MAP_ASLEEP_MS.toDouble()
+
+    /** Pictures a second of the music's video in the small window; [strained]: the iPhone is to be spared. */
+    fun smallWindowVideoFps(strained: Boolean): Int =
+        if (strained) Fluidity.SMALL_WINDOW_VIDEO_STRAINED_FPS else Fluidity.SMALL_WINDOW_VIDEO_FPS
+
+    // ---- What a drive costs, and the page that says it ----
+
+    fun driveMeter(nowMs: Long) = DriveMeter(nowMs)
+
+    /** [level] 0 to 100, -1 unknown. */
+    fun meterBattery(meter: DriveMeter, level: Double, charging: Boolean, nowMs: Long) =
+        meter.battery(level.takeIf { it >= 0 }, charging, nowMs)
+
+    fun meterStrain(meter: DriveMeter, strain: Int, nowMs: Long) = meter.strain(Strain.entries[strain], nowMs)
+
+    /** The drive so far, as the text to keep. iOS tells nothing of the screen's own pictures: the map's say it. */
+    fun meterText(meter: DriveMeter, nowMs: Long, map: FrameWatch?): String = meter.figures(nowMs, screen = null, map = map).text()
+
+    /** The page « Relevé de fluidité ». Levels and [strain] as numbers; [readMs] and [usedMb] -1 unknown; [drive]: the text kept. */
+    fun fluidReport(
+        choice: Int, device: Int, base: Int, now: Int, strain: Int, memory: String, readMs: Long, readPacked: Boolean, usedMb: Int, drive: String?,
+    ): List<CoreLine> = FluidReport.lines(
+        FluidFacts(
+            choiceOf(choice), Fluidity.entries[device], Fluidity.entries[base], Fluidity.entries[now], Strain.entries[strain], FluidMemory.of(memory),
+            readMs.takeIf { it >= 0 }, readPacked, usedMb.takeIf { it >= 0 }, DriveFigures.of(drive),
+        ),
+    ).map { CoreLine(it.title, it.value) }
+
+    /** The page as a text to share. */
+    fun fluidReportText(app: String, device: String, lines: List<CoreLine>): String =
+        FluidReport.text(app, device, lines.map { FluidReport.Line(it.title, it.value) })
+
+    fun fluidReportTitle(): String = FluidReport.TITLE
+
+    fun fluidReportSubtitle(): String = FluidReport.SUBTITLE
+
+    fun fluidReportShare(): String = FluidReport.SHARE
+
+    fun fluidReportFooter(): String = FluidReport.FOOTER
+
+    // ---- The screen at rest ----
+
+    fun screenRest() = ScreenRest()
+
+    /** Something asks for the eyes: see ScreenRest.worthWatching. [speedKmh], [limitKmh] and [upcomingM] -1 unknown. */
+    fun worthWatching(busy: Boolean, speedKmh: Int, limitKmh: Int, upcomingM: Double, demo: Boolean): Boolean =
+        ScreenRest.worthWatching(busy, speedKmh.takeIf { it >= 0 }, limitKmh.takeIf { it >= 0 }, upcomingM.takeIf { it >= 0 }, demo)
+
+    /** True: dimmed. */
+    fun restUpdate(rest: ScreenRest, watch: Boolean, allowed: Boolean, nowMs: Long, demo: Boolean): Boolean = rest.update(watch, allowed, nowMs, demo)
+
+    fun restTouched(rest: ScreenRest, nowMs: Long) = rest.touched(nowMs)
+
+    fun restVeil(dark: Boolean): Double = (if (dark) ScreenRest.VEIL_DARK else ScreenRest.VEIL_LIGHT).toDouble()
+
+    fun restSideAlpha(): Double = ScreenRest.SIDE_ALPHA.toDouble()
+
+    fun restMapFps(): Double = 1_000.0 / ScreenRest.MAP_FRAME_MS
+
+    // ---- The map drawn by Zenith ----
+
+    fun mapSight() = MapSight()
+
+    fun sightStyleAsked(sight: MapSight, nowMs: Long) = sight.styleAsked(nowMs)
+
+    fun sightStyleLoaded(sight: MapSight) = sight.styleLoaded()
+
+    fun sightStyleFailed(sight: MapSight) = sight.styleFailed()
+
+    /** What became of a tile of the online map: 0 asked of the network, 1 there, 2 refused. */
+    fun sightTile(sight: MapSight, what: Int, z: Int, x: Int, y: Int, nowMs: Long) = sight.tile(MapSight.Tile.entries[what], z, x, y, nowMs)
+
+    /** The online map has nothing to show where the car is. */
+    fun sightBlind(sight: MapSight, lat: Double, lon: Double, nowMs: Long): Boolean = sight.blind(LatLon(lat, lon), nowMs)
+
+    fun sightEveryS(): Double = MapSight.EVERY_MS / 1000.0
+
+    /** Ground to show ahead on it, in meters; [framedM]: the radar to frame, -1 none; [small]: the small window. */
+    fun simpleRange(speedKmh: Int, framedM: Double, small: Boolean): Double =
+        SimpleCamera.wantedRange(speedKmh.takeIf { it >= 0 }, framedM.takeIf { it >= 0 }, small)
+
+    /** The roads round the car for it (RoadSketch.choose), small streets first. */
+    fun simpleRoads(network: RoadNetwork?, lat: Double, lon: Double): CoreSketch? = runCatching {
+        network?.let { RoadSketch.choose(it, LatLon(lat, lon)) }?.let { c ->
+            CoreSketch(c.roads.map { s -> CoreRoad(s.points.flatMap { listOf(it.lat, it.lon) }, s.roadClass) }, c.minorM, RoadSketch.MAJOR_M)
+        }
+    }.getOrNull()
+
+    // ---- The music where its video does not play ----
+
+    /** The painted picture's size (StillPicture), width then height, for a place [width] by [height]. */
+    fun stillSize(width: Double, height: Double): List<Int> = StillPicture.size(width.roundToInt(), height.roundToInt()).toList()
+
+    fun stillChangeS(): Double = StillPicture.CHANGE_MS / 1000.0
+
+    /** The picture itself (StillPicture.paint), opaque ARGB in, ARGB not premultiplied out; null: nothing to draw. */
+    fun stillPaint(
+        cover: IntArray, w: Int, h: Int, background: Int, across: Boolean,
+        map: FloatArray, own: FloatArray, strength: Float, veil: FloatArray, dim: Float,
+    ): IntArray? = runCatching { StillPicture.paint(cover, w, h, background, across, map, own, strength, veil, dim) }.getOrNull()
+
+    /** The music's share behind the map where nothing of it moves, the car driving on (Cockpit). */
+    fun musicOnRoad(): Float = Cockpit.MUSIC_ON_ROAD
 }
 
 /** A canvas lookup answer (see [Bridge.canvasAnswer]). */
