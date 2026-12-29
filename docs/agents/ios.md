@@ -191,7 +191,7 @@ Décision de l'auteur : Zenith y marche le plus possible, ne bloque jamais, dit 
 - Extension `ZenithLiveActivity` (`ios/ZenithWidget/`), mise à jour locale par l'appli. Jamais de push : impossible avec un identifiant Apple gratuit.
 - Une seule Activité : vitesse, limite, radar et barre, « Arrêter la conduite », « Ignorer » pendant une alerte puis « Radar ignoré · Annuler » (`IgnoreRadarIntent`, `RestoreRadarIntent` ; aussi dans la Dynamic Island dépliée) ; elle montre aussi « GPS perdu » et « Voiture radar possible ».
 - Elle ne peut démarrer qu'avec Zenith devant, ou depuis une `LiveActivityIntent` (Raccourcis, Siri). Une conduite démarrée seule en roulant n'en a pas tant que Zenith n'est pas ouvert.
-- iOS n'affiche pas l'Activité en direct d'une appli au premier plan : dans Zenith, l'île d'alerte est dessinée par l'appli (`AlertIsland.swift`) et naît exactement sur la Dynamic Island, du même noir. Par-dessus Waze, c'est la vraie Dynamic Island.
+- iOS n'affiche pas l'Activité en direct d'une appli au premier plan : dans Zenith, l'île d'alerte est dessinée par l'appli (`AlertIsland.swift`) et naît sur la Dynamic Island, du même noir ; au repos elle montre la vitesse et la limite (ou le prochain radar), comme la vraie. Par-dessus Waze, c'est la vraie Dynamic Island.
 - La barre d'état se range pendant la conduite et tant que l'île parle (`immersiveBars`).
 
 ## Interface propre à iOS

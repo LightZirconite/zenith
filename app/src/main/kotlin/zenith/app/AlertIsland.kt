@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
@@ -89,6 +90,7 @@ private val ACROSS_TOP = 10.dp
 /** What the island holds: the data is kept with it, so a shrinking island still shows its last words. */
 private sealed interface IslandContent {
     data object None : IslandContent
+    data class Rest(val s: DriveSnapshot?) : IslandContent
     data class Approach(val alert: ActiveAlert, val progress: Float, val detail: String?) : IslandContent
     data class SlowDown(val alert: ActiveAlert, val progress: Float, val over: String?) : IslandContent
     data class Section(val section: SectionStatus) : IslandContent
@@ -97,6 +99,12 @@ private sealed interface IslandContent {
     data class Ignored(val text: String) : IslandContent
     data class Note(val note: SoundNote) : IslandContent
 }
+
+/** The room of the time and the battery, on both sides of the island at rest. */
+private val CORNERS_ROOM = 182.dp
+
+/** Least room on each side of the camera for the speed, or a radar's distance. */
+private val REST_SIDE = 54.dp
 
 /** Up to this many letters, a note fits a shorter island. */
 private const val NOTE_SHORT = 26
@@ -113,7 +121,8 @@ private val IGNORE_GAP = 8.dp
  * Upright, laid over the whole screen (edge to edge). Across, laid over the scene's panel: it sits
  * over the map, beside the speed ([Cockpit.mapRoomAcross]). [passedAtMs] changes at each radar or section passed.
  * Under a radar's island, « Ignorer » ([onIgnore], with the radar's id); the island then says so for a
- * moment, with « Annuler » ([onRestore]).
+ * moment, with « Annuler » ([onRestore]). Upright with a camera in the middle, it stays there at rest,
+ * the speed on its left, the next radar or the limit on its right, as on the iPhone.
  */
 @Composable
 fun AlertIsland(
@@ -144,7 +153,7 @@ fun AlertIsland(
     val up = state != Island.State.NONE
     LaunchedEffect(up) { onShown(up) }
     DisposableEffect(Unit) { onDispose { onShown(false) } }
-    val content: IslandContent = when (state) {
+    fun content(rest: Boolean): IslandContent = when (state) {
         Island.State.APPROACH -> IslandContent.Approach(alert!!, progress, detail(alert, s))
         Island.State.SLOW_DOWN -> IslandContent.SlowDown(alert!!, progress, Island.overText(s?.speedKmh, alert.limitKmh))
         Island.State.SECTION -> IslandContent.Section(s!!.section!!)
@@ -152,7 +161,7 @@ fun AlertIsland(
         Island.State.HAZARD -> IslandContent.Hazard(s!!.hazard!!)
         Island.State.IGNORED -> IslandContent.Ignored(Island.ignoredText(s!!.ignored!!.type))
         Island.State.NOTE -> IslandContent.Note(note!!)
-        Island.State.NONE -> IslandContent.None
+        Island.State.NONE -> if (rest) IslandContent.Rest(s) else IslandContent.None
     }
 
     // Where the camera is: the island is born there. A punch hole off to a side (or none, or
@@ -178,8 +187,16 @@ fun AlertIsland(
         // Across, there is no height for it above the speed: the map's side of the panel is its room.
         val room = if (landscape) Cockpit.mapRoomAcross(maxWidth.value, maxHeight.value).dp else maxWidth
         val bigWidth = minOf(room - 24.dp, if (landscape) 420.dp else 370.dp)
+        // At rest, between the time and the battery, which stay beside it. Not around a camera off the
+        // middle or too wide for the words: nothing is written under it.
+        val camera = with(density) { hole?.width()?.toDp() } ?: 0.dp
+        val centered = hole != null && with(density) { kotlin.math.abs(hole.centerX() - view.width / 2).toDp() } < 12.dp
+        val restWidth = minOf(maxWidth - CORNERS_ROOM, camera + 160.dp)
+        val side = (restWidth - camera) / 2 - 14.dp
+        val rest = !landscape && centered && side >= REST_SIDE
+        val content = content(rest)
         val (w, h, r) = when (state) {
-            Island.State.NONE -> Triple(30.dp, 30.dp, 15.dp)
+            Island.State.NONE -> Triple(if (rest) restWidth else 30.dp, 30.dp, 15.dp)
             Island.State.APPROACH -> Triple(bigWidth, 88.dp, 30.dp)
             Island.State.SLOW_DOWN -> Triple(bigWidth, 136.dp, 32.dp)
             Island.State.SECTION -> Triple(bigWidth, 110.dp, 32.dp)
@@ -192,7 +209,8 @@ fun AlertIsland(
         val width by animateDpAsState(w, grow, label = "islandW")
         val height by animateDpAsState(h, grow, label = "islandH")
         val radius by animateDpAsState(r, grow, label = "islandR")
-        val shown by animateFloatAsState(if (state == Island.State.NONE) 0f else 1f, tween(if (state == Island.State.NONE) Moves.FADE_IN_MS else Moves.FADE_OUT_MS), label = "islandAlpha")
+        val seen = up || rest
+        val shown by animateFloatAsState(if (seen) 1f else 0f, tween(if (!seen) Moves.FADE_IN_MS else Moves.FADE_OUT_MS), label = "islandAlpha")
         val halo by animateColorAsState(
             when (state) {
                 Island.State.APPROACH -> IslandOrange
@@ -251,6 +269,7 @@ fun AlertIsland(
                     is IslandContent.Hazard -> HazardRow(shownContent.hazard)
                     is IslandContent.Ignored -> IgnoredRow(shownContent.text, onRestore)
                     is IslandContent.Note -> NoteRow(shownContent.note)
+                    is IslandContent.Rest -> RestRow(shownContent.s, side)
                     IslandContent.None -> Box(Modifier.fillMaxSize())
                 }
                 }
@@ -314,7 +333,8 @@ private fun describe(c: IslandContent): String = when (c) {
     is IslandContent.Hazard -> "${c.hazard.kind.label} dans ${distanceText(c.hazard.distanceM)}"
     is IslandContent.Ignored -> c.text
     is IslandContent.Note -> c.note.text
-    IslandContent.None -> ""
+    // The big number says it already.
+    is IslandContent.Rest, IslandContent.None -> ""
 }
 
 /** A radar's little camera in its colour. */
@@ -449,6 +469,39 @@ private fun HazardRow(h: HazardAhead) {
         Spacer(Modifier.width(9.dp))
         Text(h.kind.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text(distanceText(h.distanceM), color = IslandYellow, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+    }
+}
+
+/** Nothing to announce: the speed on the left of the camera; the next radar on the road, else the limit, on the right. */
+@Composable
+private fun RestRow(s: DriveSnapshot?, side: Dp) {
+    val live by DriveState.liveSpeed.collectAsState()
+    val outage by DriveState.gpsOutage.collectAsState()
+    val speed = if (outage != null) null else live ?: s?.speedKmh
+    Row(Modifier.fillMaxSize().padding(horizontal = 10.dp).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.width(side), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                speed?.toString() ?: "--",
+                color = speedColor(speed, s?.limitKmh),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontFamily = Digits,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Text(" km/h", color = IslandDim, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        }
+        Spacer(Modifier.weight(1f))
+        Row(Modifier.width(side), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+            val next = s?.upcoming
+            if (next != null) {
+                RadarTile(Color(radarColorArgb(next.radar.type)), 15.dp)
+                Spacer(Modifier.width(4.dp))
+                Text(distanceText(next.distanceM), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = Digits, maxLines = 1, softWrap = false)
+            } else {
+                s?.limitKmh?.let { LimitSign(it, uncertain = s.limitSource.isGuess(), size = 22.dp) }
+            }
+        }
     }
 }
 
