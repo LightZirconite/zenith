@@ -135,12 +135,9 @@ jobs:
           # The previous source lists the builds to keep: a download that fails stops the job (retried
           # first), or the older IPAs would be deleted below. Only a release without one starts empty.
           assets=$(scripts/release_assets.sh ios)
-          # This once: the source still has its former name.
-          source=baristore.json
-          grep -qx baristore.json <<< "$assets" || source=sidestore.json
-          if grep -qx "$source" <<< "$assets"; then
+          if grep -qx baristore.json <<< "$assets"; then
             for attempt in 1 2 3; do
-              gh release download ios -p "$source" -O previous.json --clobber && break
+              gh release download ios -p baristore.json -O previous.json --clobber && break
               [ "$attempt" != 3 ] || { echo "::error::baristore.json illisible : publication arrêtée"; exit 1; }
               sleep $((20 * attempt))
             done
