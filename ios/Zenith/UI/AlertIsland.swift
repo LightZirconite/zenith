@@ -30,6 +30,8 @@ extension DriveScreen {
         let passedAgoMs: Int64
         /** That radar would have flashed. */
         let passFlash: Bool
+        /** Why a sound was just heard, the voice being off. */
+        let note: SoundNote?
         /** The whole screen's width, safe area included. */
         let screenWidth: CGFloat
         let safeTop: CGFloat
@@ -49,6 +51,9 @@ extension DriveScreen {
         private static let hardware = CGSize(width: 126, height: 37)
         private static let hardwareTop: CGFloat = 11
 
+        /** Up to this many letters, a note fits a shorter island. */
+        private static let noteShort = 26
+
         /** « Ignorer »: big enough for a thumb while driving. */
         private static let ignoreSize = CGSize(width: 136, height: 48)
 
@@ -60,7 +65,8 @@ extension DriveScreen {
                 section: snapshot?.section != nil,
                 passedAgoMs: passedAgoMs,
                 hazard: snapshot?.hazard != nil,
-                ignored: snapshot?.ignored != nil
+                ignored: snapshot?.ignored != nil,
+                note: note != nil
             )
             let island = dynamicIsland
             let look = shape(mode, island: island)
@@ -121,6 +127,10 @@ extension DriveScreen {
             case .ignored:
                 // Under the camera: « Annuler » needs its whole height, clear of it.
                 return (CGSize(width: min(wide, 290), height: island ? Self.hardware.height + 48 : 48), island ? 36 : 24, 1)
+            case .note:
+                // Under the camera too: the words stay in one piece.
+                let width = CGFloat((note?.text.count ?? 0) > Self.noteShort ? 340 : 270)
+                return (CGSize(width: min(wide, width), height: island ? Self.hardware.height + 44 : 48), island ? 34 : 24, 1)
             }
         }
 
@@ -165,7 +175,34 @@ extension DriveScreen {
                         .frame(width: size.width, height: size.height, alignment: .bottom)
                         .transition(Self.contentFade)
                 }
+            case .note:
+                if let note {
+                    noteView(note)
+                        .frame(width: size.width, height: size.height, alignment: island ? .bottom : .center)
+                        .transition(Self.contentFade)
+                }
             }
+        }
+
+        /** Why a sound was just heard, the voice being off: a bell, a few words; on two lines rather than cut. */
+        private func noteView(_ note: SoundNote) -> some View {
+            HStack(spacing: 9) {
+                ZStack {
+                    Circle().fill(note.warn ? Ink.red : Ink.orange).frame(width: 24, height: 24)
+                    Image(systemName: "bell.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.black)
+                }
+                Text(verbatim: note.text)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 16)
+            .frame(height: 44)
         }
 
         private func ignoreButton(_ id: String) -> some View {
@@ -476,6 +513,8 @@ extension DriveScreen {
                 return "\(hazard.label) dans \(Words.distance(hazard.distanceM))"
             case .ignored:
                 return snapshot?.ignored ?? ""
+            case .note:
+                return note?.text ?? ""
             }
         }
     }

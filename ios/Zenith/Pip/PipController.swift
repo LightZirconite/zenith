@@ -298,7 +298,8 @@ final class PipController: NSObject {
             canvasBehind: canvasBehind,
             now: now,
             weather: settings.skyDrawn ? SkyWatch.shared.look : .clear,
-            outage: model.gpsOutage?.label
+            outage: model.gpsOutage?.label,
+            note: model.note
         )
         return PipFrame(screen: screen, size: size)
     }

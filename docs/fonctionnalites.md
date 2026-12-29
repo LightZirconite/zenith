@@ -20,6 +20,7 @@ Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tourn
 - Radars autonomes possibles : les endroits où il en est parfois posé un, annoncés comme possibles
 - Voitures radar privées : personne ne sait où elles roulent aujourd'hui, mais Zenith te prévient sur les routes et aux heures où elles ont vraiment roulé souvent (mesures publiées par l'État ; il n'en publie presque aucune en Île-de-France, Auvergne-Rhône-Alpes, Provence-Alpes-Côte d'Azur, Occitanie et Corse)
 - Alertes vocales en français avec la voix de Zenith, la même sur tous les téléphones et sans Internet, et bips qui se rapprochent en douceur si tu roules trop vite ; la musique ou la vidéo baisse, se met en pause le temps de l'alerte, puis remonte en douceur (ou baisse seulement, au choix)
+- Voix coupée : quand un bip sonne, un petit texte dit pourquoi à l'écran pendant quelques secondes
 - Un son qui se règle seul : plus doux en ville, plus fort sur autoroute ; en Bluetooth, l'alerte sort de la voiture si ton téléphone y joue la musique, sinon du haut-parleur du téléphone (Android), pour ne jamais être perdue quand tu écoutes la radio
 - Moyenne en direct sur les radars tronçons
 - Dangers de la route sur ta route : passages à niveau, virages dangereux et enfants signalés dans OpenStreetMap

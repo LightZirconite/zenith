@@ -42,6 +42,8 @@ struct PipScreen: View {
     var weather: SkyLook = .clear
     /** "GPS perdu" / "Localisation désactivée": no speed, and this in the radar's pill. */
     var outage: String? = nil
+    /** Why a sound was just heard without the voice, in the radar's pill for a moment. */
+    var note: SoundNote? = nil
 
     var body: some View {
         GeometryReader { geo in
@@ -129,7 +131,7 @@ struct PipScreen: View {
 
     /**
      * The radar being announced, else the next one on the road: a pill at the top, red while too fast
-     * for it. No position: why, in its place.
+     * for it. No position: why, in its place; for a moment, why a sound was heard ([note]).
      */
     @ViewBuilder
     private func nextRadar(unit: CGFloat, danger: Bool) -> some View {
@@ -144,6 +146,17 @@ struct PipScreen: View {
                 .padding(.horizontal, unit * 5)
                 .padding(.vertical, unit * 3)
                 .background(Capsule().fill(look.pill).strokeBorder(look.pillRim, lineWidth: unit * 0.5))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, unit * 5)
+        } else if let note, alert == nil {
+            Text(note.text)
+                .font(.system(size: unit * 8, weight: .bold))
+                .foregroundStyle(note.warn ? Color.white : look.text)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, unit * 5)
+                .padding(.vertical, unit * 3)
+                .background(Capsule().fill(note.warn ? PipPalette.red : look.pill).strokeBorder(note.warn ? Color.clear : look.pillRim, lineWidth: unit * 0.5))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .padding(.top, unit * 5)
         } else if let radar = alert?.radar ?? upcoming?.radar, let distance = alert?.distanceM ?? upcoming?.distanceM {

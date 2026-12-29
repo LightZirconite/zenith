@@ -203,6 +203,12 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 - Urgent (`Announcement.urgent` : ralentis, limite, flash) : passe devant, les annonces plus vieilles en attente sautent.
 - Parler seulement quand c'est vraiment utile : des conducteurs se sont plaints que « ça parle alors qu'on est à peine au-dessus ».
 
+## Un son sans la voix (`SoundNote`)
+
+- Voix coupée, un son dont rien à l'écran ne dit la raison s'explique 4 s (`SHOWN_MS`) dans l'île d'alerte et la petite fenêtre : « Trop vite : limite 80 », « Itinéraire de contrôle sur 12 km », « Voiture radar possible ici », « Fin du tronçon : 87 de moyenne », pluie, GPS retrouvé ; pendant un tronçon, aussi un danger de la route ou un radar passé trop vite (l'île montre alors la moyenne). Rouge quand c'est la vitesse.
+- Pas de texte de plus pour un radar, « Ralentis », un début de tronçon ou le GPS perdu : l'île ou une puce le disent déjà. Un radar annoncé passe toujours devant.
+- Un nouveau son a sa phrase dans `SoundNote`, 35 lettres au plus (`SoundNoteTest` rejoue la démo : aucun son sans explication).
+
 ## Bips de danger (`DangerBeeps`)
 
 - Trop vite près d'un radar : plus il est près, plus les bips sont rapprochés (de 1,6 s à 0,38 s, en continu) et nets (trois couleurs : au-delà de 190 m, de 100 m, dessous). Les trois premiers d'une série arrivent en douceur (−6, −4, −2 dB) : ils préviennent sans faire sursauter.

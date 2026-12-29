@@ -27,6 +27,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
@@ -52,6 +53,7 @@ import zenith.core.LatLon
 import zenith.core.ParkDetector
 import zenith.core.RadarIndex
 import zenith.core.RainDetector
+import zenith.core.SoundNote
 import zenith.core.SpeedStabilizer
 import zenith.core.UpdateReminder
 import zenith.core.VehicleExit
@@ -75,6 +77,10 @@ class DriveService : Service(), LocationListener {
     private lateinit var session: DrivingSession
     private lateinit var ducker: AudioDucker
     private lateinit var sounds: AlertSounds
+
+    /** Takes the last [SoundNote] off the screen. */
+    @Volatile
+    private var noteJob: Job? = null
 
     // Live drive only (the demo has no GPS, no downloads and records nothing).
     private var data: DriveData? = null
@@ -486,6 +492,7 @@ class DriveService : Service(), LocationListener {
     private fun sayOutage(say: GpsLossVoice.Say) {
         if (destroyed || hidden || practice || !UserSettings.state.value.sayGps) return
         sounds.play(AlertTone.CHIME, say.text)
+        explain(SoundNote.of(say))
     }
 
     /** Rain mode from the weather: checked every 10 minutes at the car's position (rounded to ~10 km), spoken when it changes. */
@@ -520,7 +527,10 @@ class DriveService : Service(), LocationListener {
                     if (raining != s.raining) {
                         UserSettings.update(this@DriveService) { it.copy(raining = raining) }
                         // The practice says nothing: the lower limits are enough.
-                        if (!practice) sounds.play(AlertTone.CHIME, RainDetector.spoken(raining))
+                        if (!practice) {
+                            sounds.play(AlertTone.CHIME, RainDetector.spoken(raining))
+                            explain(SoundNote.rain(raining))
+                        }
                     }
                 }
                 delay(if (now != null) WEATHER_EVERY_MS else 2 * 60_000L)
@@ -663,7 +673,7 @@ class DriveService : Service(), LocationListener {
                 ?.map { it.points }.orEmpty()
             DriveState.nearby(radarIndex.near(snapshot.position, 3_000.0), zones, patrols)
         }
-        snapshot.events.forEach(::announce)
+        snapshot.events.forEach { announce(it, snapshot.section != null) }
         snapshot.practice?.buzzes?.forEach { Buzzer.play(this, it, UserSettings.state.value.buzzStrength) }
         danger = snapshot.alerts.firstOrNull { it.overLimit }
             ?.let { Triple(SystemClock.elapsedRealtime(), it.distanceM, (snapshot.speedKmh ?: 0) / 3.6) }
@@ -671,12 +681,24 @@ class DriveService : Service(), LocationListener {
     }
 
     /** Tone first, then the spoken text right after it; what is heard is the driver's choice (core [Announcer.plan]). */
-    private fun announce(event: AlertEvent) {
+    private fun announce(event: AlertEvent, inSection: Boolean) {
         // Stopped on the main thread while this step ran: nothing more is said. Hidden: not a drive
         // yet. The practice: never a sound, its vibrations come from the snapshot.
         if (destroyed || hidden || practice) return
-        val plan = Announcer.plan(event, UserSettings.state.value.announce) ?: return
+        val plan = Announcer.plan(event, UserSettings.state.value.announce, inSection) ?: return
         sounds.play(plan.cue, plan.text, plan.urgent)
+        explain(plan.note)
+    }
+
+    /** With the voice off, a sound alone does not say why it rang: the screen does, for a moment ([SoundNote]). Any thread. */
+    private fun explain(note: SoundNote?) {
+        if (note == null || UserSettings.state.value.voice) return
+        noteJob?.cancel()
+        DriveState.note(note)
+        noteJob = scope.launch {
+            delay(SoundNote.SHOWN_MS)
+            DriveState.note(null)
+        }
     }
 
     /**

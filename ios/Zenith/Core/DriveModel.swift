@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import ZenithCore
 
 /** What started the running drive. */
 enum DriveOrigin: String {
@@ -111,6 +112,9 @@ final class DriveModel {
     private(set) var liveSpeed: Int?
     /** The position is missing during the drive (nil while fixes come): no speed is shown then. */
     private(set) var gpsOutage: GpsOutage?
+    /** Why a sound was just heard, the voice being off; nil again a few seconds later. */
+    private(set) var note: SoundNote?
+    @ObservationIgnored private var noteEnd: DispatchWorkItem?
     /** The running drive is a simulated one (the hidden demo, or the practice's). */
     private(set) var demo = false
     private(set) var origin: DriveOrigin = .hand
@@ -141,6 +145,7 @@ final class DriveModel {
         self.origin = origin
         liveSpeed = nil
         gpsOutage = nil
+        setNote(nil)
         lastKnown = nil
         firstSight = nil
         lastTrip = nil
@@ -177,6 +182,17 @@ final class DriveModel {
         if gpsOutage != outage { gpsOutage = outage }
     }
 
+    /** [note] on screen for a moment, or nothing any more. */
+    func setNote(_ note: SoundNote?) {
+        noteEnd?.cancel()
+        noteEnd = nil
+        if self.note != note { self.note = note }
+        guard note != nil else { return }
+        let end = DispatchWorkItem { [weak self] in self?.note = nil }
+        noteEnd = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + Bridge.shared.noteS(), execute: end)
+    }
+
     func setSatellites(used: Int, visible: Int) {
         if gps.used != used || gps.visible != visible {
             gps.used = used
@@ -209,6 +225,7 @@ final class DriveModel {
         lastKnown = nil
         liveSpeed = nil
         gpsOutage = nil
+        setNote(nil)
         demo = false
         origin = .hand
         nearbyRadars = []

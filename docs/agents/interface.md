@@ -119,6 +119,7 @@ Le portrait couché, sur le modèle de CarPlay. Constantes dans `DriveScreen.kt`
 
 ## Île d'alerte (`AlertIsland`, règles dans `core/Island.kt`)
 
+- **Voix coupée** : l'île dit 4 s pourquoi un son vient de sonner (`NOTE`, une cloche et une phrase courte), voir `alertes.md`, « Un son sans la voix ».
 - Une île noire sort de la caméra et dit ce qui compte : approche (genre, distance, barre orange, petit panneau ; « sens non vérifié » s'il n'est pas connu), « Ralentis » (grand, rouge, « 18 km/h au-dessus »), tronçon (moyenne, reste), « Radar passé » 2,5 s (vert, rouge si flash probable), danger de la route (`HAZARD`, jaune, compacte, après les radars).
 - **« Ignorer »** : pastille noire de 136 × 48 juste sous l'île d'un radar, sur la carte. Touchée, l'île devient « Radar ignoré » avec « Annuler » 5 s (`IGNORED`). Règles : `alertes.md`, « Ignorer un radar ».
 - iPhone : elle naît exactement sur la Dynamic Island, même noir (iOS n'affiche pas l'Activité en direct d'une app au premier plan). Android : elle naît du trou de la caméra (`displayCutout`) ; sans trou centré, en haut au milieu. **En paysage**, elle se pose en haut du panneau, sur la carte, à gauche de la vitesse (`Cockpit.mapRoomAcross`) : au milieu, elle couvrait le compteur.

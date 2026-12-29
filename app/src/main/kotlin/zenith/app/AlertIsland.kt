@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +67,7 @@ import zenith.core.DriveSnapshot
 import zenith.core.HazardAhead
 import zenith.core.Island
 import zenith.core.SectionStatus
+import zenith.core.SoundNote
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import zenith.core.Moves
@@ -93,7 +95,11 @@ private sealed interface IslandContent {
     data class Passed(val flash: Boolean) : IslandContent
     data class Hazard(val hazard: HazardAhead) : IslandContent
     data class Ignored(val text: String) : IslandContent
+    data class Note(val note: SoundNote) : IslandContent
 }
+
+/** Up to this many letters, a note fits a shorter island. */
+private const val NOTE_SHORT = 26
 
 /** « Ignorer », under the island of a radar: big enough for a thumb while driving. */
 private val IGNORE_WIDTH = 136.dp
@@ -132,7 +138,8 @@ fun AlertIsland(
     // Distance at first sight of this radar, for the approach bar.
     var start by remember(alert?.radar?.id) { mutableFloatStateOf(alert?.distanceM?.toFloat() ?: 0f) }
     if (alert != null && alert.distanceM > start) start = alert.distanceM.toFloat()
-    val state = Island.state(alert != null, alert?.overLimit == true, s?.section != null, if (passedShown) 0L else -1L, s?.hazard != null, s?.ignored != null)
+    val note by DriveState.note.collectAsState()
+    val state = Island.state(alert != null, alert?.overLimit == true, s?.section != null, if (passedShown) 0L else -1L, s?.hazard != null, s?.ignored != null, note != null)
     val progress = alert?.let { Island.progress(it.distanceM, start.toDouble()) } ?: 0f
     val up = state != Island.State.NONE
     LaunchedEffect(up) { onShown(up) }
@@ -144,6 +151,7 @@ fun AlertIsland(
         Island.State.PASSED -> IslandContent.Passed(passedFlash)
         Island.State.HAZARD -> IslandContent.Hazard(s!!.hazard!!)
         Island.State.IGNORED -> IslandContent.Ignored(Island.ignoredText(s!!.ignored!!.type))
+        Island.State.NOTE -> IslandContent.Note(note!!)
         Island.State.NONE -> IslandContent.None
     }
 
@@ -178,6 +186,7 @@ fun AlertIsland(
             Island.State.PASSED -> Triple(230.dp, 37.dp, 19.dp)
             Island.State.HAZARD -> Triple(minOf(bigWidth, 290.dp), 40.dp, 20.dp)
             Island.State.IGNORED -> Triple(minOf(bigWidth, 290.dp), 48.dp, 24.dp)
+            Island.State.NOTE -> Triple(minOf(bigWidth, if (note!!.text.length > NOTE_SHORT) 340.dp else 270.dp), 48.dp, 24.dp)
         }
         val grow = Moves.ARRIVE.spec<Dp>()
         val width by animateDpAsState(w, grow, label = "islandW")
@@ -192,6 +201,7 @@ fun AlertIsland(
                 Island.State.PASSED -> if (passedFlash) IslandRed else IslandGreen
                 Island.State.HAZARD -> IslandYellow
                 Island.State.IGNORED -> IslandDim
+                Island.State.NOTE -> if (note!!.warn) IslandRed else IslandOrange
                 Island.State.NONE -> Color.Transparent
             },
             tween(Moves.FADE_IN_MS),
@@ -240,6 +250,7 @@ fun AlertIsland(
                     is IslandContent.Passed -> Passed(shownContent.flash)
                     is IslandContent.Hazard -> HazardRow(shownContent.hazard)
                     is IslandContent.Ignored -> IgnoredRow(shownContent.text, onRestore)
+                    is IslandContent.Note -> NoteRow(shownContent.note)
                     IslandContent.None -> Box(Modifier.fillMaxSize())
                 }
                 }
@@ -302,6 +313,7 @@ private fun describe(c: IslandContent): String = when (c) {
     is IslandContent.Passed -> if (c.flash) "Trop vite au radar" else "Radar passé"
     is IslandContent.Hazard -> "${c.hazard.kind.label} dans ${distanceText(c.hazard.distanceM)}"
     is IslandContent.Ignored -> c.text
+    is IslandContent.Note -> c.note.text
     IslandContent.None -> ""
 }
 
@@ -437,6 +449,18 @@ private fun HazardRow(h: HazardAhead) {
         Spacer(Modifier.width(9.dp))
         Text(h.kind.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text(distanceText(h.distanceM), color = IslandYellow, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+    }
+}
+
+/** Why a sound was just heard, the voice being off: a bell, a few words; on two lines rather than cut. */
+@Composable
+private fun NoteRow(note: SoundNote) {
+    Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(24.dp).background(if (note.warn) IslandRed else IslandOrange, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Glyphs.bell, contentDescription = null, tint = Color.Black, modifier = Modifier.size(15.dp))
+        }
+        Spacer(Modifier.width(9.dp))
+        Text(note.text, color = Color.White, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

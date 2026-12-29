@@ -53,6 +53,7 @@ import zenith.core.SkyKind
 import zenith.core.SkyLook
 import zenith.core.SmartSound
 import zenith.core.Speech
+import zenith.core.SoundNote
 import zenith.core.SpeedRules
 import zenith.core.SpeedStabilizer
 import zenith.core.SpotifyDuck
@@ -297,6 +298,15 @@ object Bridge {
     fun gpsVoice(lost: Boolean, off: Boolean, never: Boolean, nowMs: Long): String =
         runCatching { gpsVoice.step(lost, off, nowMs, never)?.text }.getOrNull() ?: ""
 
+    /** On screen instead of [text] (what [gpsVoice] says) when the voice is off; nil when a chip already says it. */
+    fun gpsNote(text: String): CoreNote? =
+        GpsLossVoice.Say.entries.firstOrNull { it.text == text }?.let(SoundNote::of)?.let(CoreNote::of)
+
+    fun rainNote(raining: Boolean): CoreNote = CoreNote.of(SoundNote.rain(raining))
+
+    /** Seconds a note stays. */
+    fun noteS(): Double = SoundNote.SHOWN_MS / 1000.0
+
     fun dangerBeeps() = DangerBeeps()
 
     /** Seconds between two asks of [dangerNext]. */
@@ -419,9 +429,9 @@ object Bridge {
 
     // ---- Alert island, speed ring, night, trip summary ----
 
-    /** [passedAgoMs]: -1 when no radar was passed. 0 none, 1 approach, 2 slow down, 3 section, 4 passed, 5 hazard, 6 ignored. */
-    fun islandState(alert: Boolean, overLimit: Boolean, section: Boolean, passedAgoMs: Long, hazard: Boolean, ignored: Boolean): Int =
-        Island.state(alert, overLimit, section, passedAgoMs, hazard, ignored).ordinal
+    /** [passedAgoMs]: -1 when no radar was passed. 0 none, 1 approach, 2 slow down, 3 section, 4 passed, 5 hazard, 6 ignored, 7 note. */
+    fun islandState(alert: Boolean, overLimit: Boolean, section: Boolean, passedAgoMs: Long, hazard: Boolean, ignored: Boolean, note: Boolean): Int =
+        Island.state(alert, overLimit, section, passedAgoMs, hazard, ignored, note).ordinal
 
     fun islandPassedMs(): Long = Island.PASSED_MS
 

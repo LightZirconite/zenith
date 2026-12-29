@@ -12,6 +12,7 @@ import zenith.core.Island
 import zenith.core.OverspeedLevel
 import zenith.core.Radar
 import zenith.core.SkyLook
+import zenith.core.SoundNote
 
 // What Swift reads from a drive: plain classes with simple fields, so the Swift side never deals
 // with Kotlin's boxed optionals or sealed types. A missing number is -1 (counts, limits, speeds,
@@ -80,12 +81,19 @@ class CoreZone(val zoneId: String, val points: List<Double>, val lengthM: Double
     }
 }
 
+/** Why a sound was heard, in a few words (SoundNote); [warn]: the driver goes too fast. */
+class CoreNote(val text: String, val warn: Boolean) {
+    internal companion object {
+        fun of(n: SoundNote) = CoreNote(n.text, n.warn)
+    }
+}
+
 /**
  * One alert event. [kind]: approach, brake, passed, sectionStarted, sectionEnded, overspeed,
  * limitChanged, zoneEntered, zoneLeft, hazard, patrolEntered. [cue]: tone played,
  * nil when nothing is heard; [text]: what the voice says then, nil for none;
  * both as the driver chose (AnnouncePrefs). [urgent]: said first, older queued texts dropped.
- * [level]: overspeed level name (NONE, OVER, WARN).
+ * [level]: overspeed level name (NONE, OVER, WARN). [note]: on screen when the voice is off, nil when the island already says it.
  */
 class CoreEvent(
     val kind: String,
@@ -104,10 +112,11 @@ class CoreEvent(
     val text: String?,
     val cue: CoreTone?,
     val urgent: Boolean,
+    val note: CoreNote?,
 ) {
     internal companion object {
-        fun of(e: AlertEvent, prefs: AnnouncePrefs): CoreEvent {
-            val plan = runCatching { Announcer.plan(e, prefs) }.getOrNull()
+        fun of(e: AlertEvent, prefs: AnnouncePrefs, inSection: Boolean): CoreEvent {
+            val plan = runCatching { Announcer.plan(e, prefs, inSection) }.getOrNull()
             fun v(
                 kind: String,
                 radar: Radar? = null,
@@ -123,7 +132,7 @@ class CoreEvent(
                 toKmh: Int? = null,
             ) = CoreEvent(
                 kind, e.timeMs, radar?.let(CoreRadar::of), distanceM, limitKmh ?: -1, speedKmh, wouldFlash, points,
-                averageKmh, level.name, resumed, fromKmh ?: -1, toKmh ?: -1, plan?.text, plan?.cue?.let(CoreTone::of), plan?.urgent == true,
+                averageKmh, level.name, resumed, fromKmh ?: -1, toKmh ?: -1, plan?.text, plan?.cue?.let(CoreTone::of), plan?.urgent == true, plan?.note?.let(CoreNote::of),
             )
             return when (e) {
                 is AlertEvent.Approach -> v("approach", e.radar, e.distanceM, e.limitKmh)
@@ -205,7 +214,7 @@ class CoreSnapshot(
             limitAheadKmh = s.limitAhead?.limitKmh ?: -1,
             limitAheadM = s.limitAhead?.distanceM ?: -1.0,
             ahead = s.ahead.flatMap { listOf(it.lat, it.lon) },
-            events = s.events.map { CoreEvent.of(it, prefs) },
+            events = s.events.map { CoreEvent.of(it, prefs, s.section != null) },
             estimated = s.estimated,
             drivenZone = s.zone?.let { CoreZone.of(it.zone, it.remainingM) },
             rainLowered = s.rainLowered,

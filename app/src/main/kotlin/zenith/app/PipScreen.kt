@@ -135,6 +135,11 @@ fun PipScreen(
         // Next radar: pill at the top, red while too fast for it. No position: why, in its place.
         val next = alert?.let { Triple(it.radar, it.limitKmh, it.distanceM) }
             ?: s?.upcoming?.let { Triple(it.radar, it.limitKmh, it.distanceM) }
+        // Why a sound was just heard without the voice; a radar announced speaks for itself.
+        val note by DriveState.note.collectAsState()
+        val noted = note.takeIf { alert == null && outage == null }
+        var noteShown by remember { mutableStateOf(noted) }
+        if (noted != null) noteShown = noted
         // Kept while the pill leaves, so it does not empty before it is gone.
         var nextShown by remember { mutableStateOf(next) }
         if (next != null) nextShown = next
@@ -155,7 +160,24 @@ fun PipScreen(
             )
         }
         Appear(
-            visible = next != null && outage == null,
+            visible = noted != null,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = (unit * 5).dp),
+        ) {
+            noteShown?.let {
+                Text(
+                    it.text,
+                    color = if (it.warn) Color.White else zen.text,
+                    fontSize = (unit * 8).sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (it.warn) Red else pillColor())
+                        .border(unit.dp / 2, if (it.warn) Color.Transparent else pillRim(), RoundedCornerShape(50))
+                        .padding(horizontal = (unit * 5).dp, vertical = (unit * 3).dp),
+                )
+            }
+        }
+        Appear(
+            visible = next != null && outage == null && noted == null,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = (unit * 5).dp),
         ) {
             nextShown?.let { (radar, radarLimit, distance) ->

@@ -586,6 +586,7 @@ struct DriveScreen: View {
                     progress: progress,
                     passedAgoMs: ago,
                     passFlash: passFlash,
+                    note: model.note,
                     screenWidth: full.size.width,
                     safeTop: safeTop,
                     panel: panel

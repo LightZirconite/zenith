@@ -383,7 +383,7 @@ struct SettingsView: View {
 
     private var alerts: some View {
         SettingsGroup(nil, footer: alertsFooter) {
-            SettingsToggleRow(icon: .voice, title: "Annonces vocales", text: "Une voix dit les alertes. Désactivé : seulement des bips", on: settings.voice) { settings.voice = $0 }
+            SettingsToggleRow(icon: .voice, title: "Annonces vocales", text: "Une voix dit les alertes. Désactivé : seulement des bips, et l'écran dit en quelques mots pourquoi", on: settings.voice) { settings.voice = $0 }
             if settings.voice {
                 SettingsSeparator()
                 voiceRow

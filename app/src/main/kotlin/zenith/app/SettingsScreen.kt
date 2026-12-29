@@ -162,7 +162,7 @@ fun SettingsScreen(
                 ) {
                     ToggleRow(
                         "Annonces vocales",
-                        "Une voix dit les alertes. Désactivé : seulement des bips",
+                        "Une voix dit les alertes. Désactivé : seulement des bips, et l'écran dit en quelques mots pourquoi",
                         settings.voice,
                         icon = Glyphs.voice,
                         tint = Color(0xFF5E5CE6),
