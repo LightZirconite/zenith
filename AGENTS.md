@@ -65,7 +65,7 @@ L'auteur dicte ses demandes à la voix : phrases longues, mots approximatifs, pl
 - **Bien réglé par défaut.** Un nouveau réglage arrive avec la valeur que l'auteur choisirait. Changer une valeur par défaut = une nouvelle clé (l'ancienne est oubliée), pour que le changement vaille aussi sur les applis déjà installées.
 - **Jamais d'action involontaire.** Un geste doit être volontaire et réversible.
 - **Rien d'interactif ne reste figé** : chaque bouton bouge et donne une légère vibration. Changer quelque chose fait un son à peine audible, « Démarrer » et « Arrêter » un son net, passer d'une page à l'autre aucun. Sons doux, en fondu, jamais aigus ni agressifs.
-- **Fluide avant tout.** Rien de lourd pendant un mouvement (carte, vidéo, son, lecture de fichier : avant, ou après `Moves.SETTLE_MS`) ; ce qui quitte l'écran part tel qu'il était, sans se vider ni sauter ; une page glisse toujours, elle n'apparaît jamais d'un coup. Détail : `docs/agents/interface.md`, « Fluidité ».
+- **Fluide avant tout.** Rien de lourd pendant un mouvement (carte, vidéo, son, lecture de fichier : avant, ou après `Moves.SETTLE_MS`) ; ce qui quitte l'écran part tel qu'il était, sans se vider ni sauter ; une page glisse toujours, elle n'apparaît jamais d'un coup. Un appareil lent perd du décor, jamais une alerte. Détail : `docs/agents/fluidite.md`.
 - **Mots simples.** Tout texte visible est en français, en phrases entières, sans jargon ; une description n'est jamais coupée.
 - **Responsive, dès Android 10.** Portrait, paysage, tablette, petit écran de voiture ; toute API plus récente qu'Android 8 est gardée par un test de version (la CI le refuse sinon).
 - **Ne casse pas ce qui marche** : démo, sons, transitions, rendu. Toute nouveauté visible a sa place dans la démo (`DemoDriveTest`).
@@ -93,6 +93,7 @@ scripts/    Outils de la CI (notes de version, source de l'iPhone, fichiers d'un
 | `core/` : route suivie, radars, alertes, annonces, limites affichées, bancs d'essai | `docs/agents/alertes.md` |
 | Service de conduite, démarrage et arrêt automatiques, autorisations, mises à jour, plantages, autoradio | `docs/agents/conduite.md` |
 | Tout ce qui se voit : style, écran de conduite, carte, décollage, réglages, thème, petite fenêtre | `docs/agents/interface.md` |
+| Animation, flou, masque, boucle, carte : fluidité et vieux appareils (`Fluid`, réglage « Fluidité ») | `docs/agents/fluidite.md` |
 | Son des alertes, voix, musique, carte Musique, Canvas, Spotify | `docs/agents/son-musique.md` |
 | `ios/`, `core-ios/` : ce qui est propre à l'iPhone | `docs/agents/ios.md` |
 | Entraînement au permis : carrefours des tuiles, vibrations, son du téléphone coupé | `docs/agents/entrainement.md` |

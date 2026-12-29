@@ -43,6 +43,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 | Sortie des alertes en Bluetooth | `SoundRouter` : la voiture ou le haut-parleur, réglage pour forcer | celle d'iOS, sans réglage : une appli qui ne fait que jouer du son ne peut pas choisir le haut-parleur |
 | Volume monté en conduite | API du volume | glissière d'un `MPVolumeView` hors écran |
 | Batterie à l'écran | pourcentage et pile | pile seule |
+| Vieil appareil (`Fluid`) | niveau d'après la version, la mémoire et la note de Google ; carte dessinée avec moins de pixels | niveau d'après le modèle ; la carte garde sa netteté |
 | Verre liquide | imité | celui d'iOS, interrupteurs d'iOS 27 |
 | Nouveautés après mise à jour | texte de la release GitHub | champ `history` de `baristore.json` |
 | Autorisation musique | obligatoire (accès ou compte Spotify) | Apple Music conseillé, aucun compte Spotify exigé |

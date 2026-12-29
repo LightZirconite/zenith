@@ -21,6 +21,7 @@ La colonne iPhone décrit Zenith installé avec BariStore. Dans LiveContainer, [
 | Play Protect | la fenêtre de mise à jour dit s'il est activé et l'ouvre d'un appui ; désactivé, tout s'installe seul | sans objet |
 | Samsung (blocage des mises à jour, mise en veille) | fenêtre et réglage qui y mènent | sans objet |
 | Batterie à l'écran pendant la conduite | pourcentage et petite pile | petite pile seule (iOS ne donne le niveau qu'à 5 % près) |
+| Appareil ancien ou lent (réglage « Fluidité ») | Zenith regarde la version d'Android, la mémoire et la puissance ; la carte devient aussi un peu moins nette | Zenith regarde le modèle ; la carte garde sa netteté |
 | Zenith coupé en pleine conduite par le téléphone | reprend tout seul, sinon une notification te le dit | une notification te le dit au bout de 3 minutes ; reprend tout seul en roulant, ou quand tu la touches |
 | Changement de téléphone | rien n'est copié (trajets, réglages, compte Spotify) | tes trajets ne sont pas copiés (hors d'iCloud) |
 | Verre liquide des boutons et des cartes | imité (Android ne sait pas flouter ce qui est derrière) | le verre d'iOS lui-même, interrupteurs d'iOS 27 |
