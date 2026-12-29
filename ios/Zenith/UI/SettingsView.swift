@@ -8,7 +8,6 @@ private enum SettingsPalette {
     static let group = Zen.group
     static let hairline = Zen.hairline
     static let accent = Zen.accent
-    static let destructive = Color(.sRGB, red: 0xFF / 255, green: 0x45 / 255, blue: 0x3A / 255, opacity: 1)
     static let green = Color(.sRGB, red: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, opacity: 1)
     static let dim = Zen.dim
     /** iOS's secondary label: footers, row texts and the status card. */
@@ -22,6 +21,10 @@ private enum SettingsPage: String, CaseIterable {
     case practice
     /** What is drawn on this iPhone and what the last drive cost it. */
     case report
+    /** How much is drawn. */
+    case fluidity
+    /** The car's own automation, step by step. */
+    case carShortcut
 
     var title: String {
         switch self {
@@ -36,14 +39,17 @@ private enum SettingsPage: String, CaseIterable {
         case .application: "Application"
         case .practice: "Entraînement au permis"
         case .report: Bridge.shared.fluidReportTitle()
+        case .fluidity: Bridge.shared.fluidityTitle()
+        case .carShortcut: "Démarrer avec ta voiture"
         }
     }
 
     /** The page it opens from (nil: the menu). */
     var parent: SettingsPage? {
         switch self {
-        case .practice: .application
-        case .report: .screen
+        case .practice, .report: .application
+        case .fluidity: .screen
+        case .carShortcut: .car
         default: nil
         }
     }
@@ -226,6 +232,8 @@ struct SettingsView: View {
         case .application: application
         case .practice: practiceRows
         case .report: reportRows
+        case .fluidity: fluidityRows
+        case .carShortcut: carShortcut
         }
     }
 
@@ -331,97 +339,95 @@ struct SettingsView: View {
     }
 
     /** What is said besides the radars: each can be turned off, for those who want the radars only. */
+    @ViewBuilder
     private var announced: some View {
-        SettingsGroup(nil, footer: announcedFooter) {
-            SettingsToggleRow(
-                icon: .speeding,
-                title: "Excès de vitesse",
-                text: "La voix dit « Limite 80 » quand tu roules trop vite",
-                on: settings.speeding
-            ) { settings.speeding = $0 }
+        SettingsGroup("Ta vitesse", footer: "Trop vite : à la vitesse où un radar flasherait (56 dans un 50, 96 dans un 90, 138 dans un 130).") {
+            SettingsToggleRow(icon: .speeding, title: "Excès de vitesse", text: "« Limite 80 » quand tu roules trop vite", on: settings.speeding) { settings.speeding = $0 }
             SettingsSeparator()
             SettingsToggleRow(
                 icon: .danger,
                 title: "Bips de danger",
-                text: "Des bips de plus en plus rapides si tu arrives trop vite sur un radar",
+                text: "De plus en plus rapides si tu arrives trop vite sur un radar",
                 on: settings.dangerBeeps
             ) { settings.dangerBeeps = $0 }
             SettingsSeparator()
             SettingsToggleRow(
                 icon: .passResult,
                 title: "Résultat au passage",
-                text: "Après un radar : « flash probable » si tu étais trop vite. Fin de tronçon : ta moyenne",
+                text: "« Flash probable » si tu étais trop vite, et ta moyenne en fin de tronçon",
                 on: settings.passResult
             ) { settings.passResult = $0 }
+        }
+        SettingsGroup(
+            "Sur la route",
+            footer: "Les radars sont toujours annoncés. Voitures radar : Zenith connaît les routes et les heures où elles ont roulé " +
+                "le plus souvent (mesures de l'État), pas l'endroit où elles sont aujourd'hui."
+        ) {
+            SettingsToggleRow(icon: .hazards, title: "Dangers de la route", text: "Passages à niveau, virages dangereux, sorties d'école", on: settings.hazards) { settings.hazards = $0 }
             SettingsSeparator()
             SettingsToggleRow(
                 icon: .zones,
                 title: "Itinéraires de contrôle",
-                text: "Routes où un radar est déplacé d'une cabine à l'autre : prévenu en y entrant",
+                text: "Routes où un radar est déplacé d'une cabine à l'autre",
                 on: settings.zones
             ) { settings.zones = $0 }
             SettingsSeparator()
             SettingsToggleRow(
-                icon: .hazards,
-                title: "Dangers de la route",
-                text: "Passages à niveau, virages dangereux, sorties d'école : prévenu avant",
-                on: settings.hazards
-            ) { settings.hazards = $0 }
-            SettingsSeparator()
-            SettingsToggleRow(
                 icon: .possibleRadars,
                 title: "Radars autonomes possibles",
-                text: "Endroits où un radar autonome est parfois posé : annoncés comme possibles. Désactivé : ni annoncés ni affichés",
+                text: "Endroits où l'on en pose parfois. Désactivé : ils quittent aussi la carte",
                 on: settings.possibleRadars
             ) { settings.possibleRadars = $0 }
             SettingsSeparator()
-            SettingsToggleRow(
-                icon: .patrols,
-                title: "Voitures radar",
-                text: "Prévenu en arrivant sur une route où les voitures radar privées roulent souvent à cette heure-ci",
-                on: settings.patrols
-            ) { settings.patrols = $0 }
-            SettingsSeparator()
-            SettingsToggleRow(
-                icon: .gpsLost,
-                title: "GPS perdu",
-                text: "Prévenu quand le GPS ne répond plus depuis un moment : plus aucune alerte tant qu'il n'est pas revenu",
-                on: settings.sayGps
-            ) { settings.sayGps = $0 }
+            SettingsToggleRow(icon: .patrols, title: "Voitures radar", text: "Routes où elles passent souvent à cette heure-ci", on: settings.patrols) { settings.patrols = $0 }
+        }
+        SettingsGroup("Signal") {
+            SettingsToggleRow(icon: .gpsLost, title: "GPS perdu", text: "Prévenu quand plus aucune alerte n'est possible", on: settings.sayGps) { settings.sayGps = $0 }
         }
     }
 
+    @ViewBuilder
     private var alerts: some View {
-        SettingsGroup(nil, footer: alertsFooter) {
-            SettingsToggleRow(icon: .voice, title: "Annonces vocales", text: "Une voix dit les alertes. Désactivé : seulement des bips, et l'écran dit en quelques mots pourquoi", on: settings.voice) { settings.voice = $0 }
+        SettingsGroup("Voix") {
+            SettingsToggleRow(
+                icon: .voice,
+                title: "Annonces vocales",
+                text: "Une voix dit les alertes. Désactivé : des bips, et quelques mots à l'écran",
+                on: settings.voice
+            ) { settings.voice = $0 }
             if settings.voice {
                 SettingsSeparator()
                 voiceRow
             }
-            SettingsSeparator()
+        }
+        SettingsGroup("Volume", footer: "Le son suit la voiture : plus discret en ville, plus fort quand tu roules vite.") {
             SettingsToggleRow(
                 icon: .volume,
                 title: "Monter le volume au départ",
-                text: "À 60 % s'il est plus bas, pour bien entendre. Remis comme avant à l'arrêt",
+                text: "À 60 % s'il est plus bas, puis remis comme avant à l'arrêt",
                 on: settings.raiseVolume
             ) { settings.raiseVolume = $0 }
             SettingsSeparator()
             SettingsToggleRow(
                 icon: .pause,
                 title: "Musique en pause pendant les alertes",
-                text: "La musique et les vidéos baissent, s'arrêtent le temps du bip et de la voix, puis reprennent en remontant doucement. Désactivé : elles baissent seulement",
+                text: "Elle reprend toute seule. Désactivé : elle baisse seulement",
                 on: settings.pauseMusic
             ) { settings.pauseMusic = $0 }
+        }
+        SettingsGroup("Boutons") {
+            SettingsToggleRow(icon: .uiSounds, title: "Sons des boutons", text: "Un son très léger quand tu changes quelque chose", on: settings.uiSounds) { settings.uiSounds = $0 }
         }
     }
 
     /** Zenith's voice, the same on every phone, to be heard outside a drive. */
     private var voiceRow: some View {
-        SettingsTryRow(
+        SettingsPillRow(
             icon: SettingsIcon(symbol: "speaker.wave.2.fill", rgb: 0x5E5CE6),
             title: "La voix de Zenith",
-            text: "Claire, la même sur tous les téléphones, sans Internet",
-            pill: "Écouter"
+            text: "Claire, la même sur tous les téléphones",
+            pill: "Écouter",
+            sound: nil
         ) {
             // The one of the drive under way, or two would talk over each other.
             let sounds = AlertSounds.drive ?? trial ?? AlertSounds()
@@ -454,76 +460,51 @@ struct SettingsView: View {
             SettingsToggleRow(
                 icon: .early,
                 title: "Prévenir dès 3 km/h au-dessus",
-                text: "Alerte dès 53 dans un 50, sans attendre la vitesse où un radar flashe",
+                text: "Dès 53 dans un 50, sans attendre la vitesse où un radar flashe",
                 on: settings.earlySpeeding
             ) { settings.earlySpeeding = $0 }
         }
     }
 
-    /** What the screen shows and plays besides the alerts: the music first, the take-off, the weather, the buttons' sounds. */
+    /** What the screen draws besides the alerts: the weather, the rest, the take-off, and how much of it. */
     @ViewBuilder
     private var display: some View {
-        SettingsGroup(nil, footer: displayFooter) {
-            SettingsToggleRow(
-                icon: .musicFirst,
-                title: "Musique en avant",
-                text: settings.canvasFirst
-                    ? "La vidéo de ta musique garde la plus grande partie de l'écran, la carte reste en haut"
-                    : "Désactivé : la carte prend l'écran dès que tu roules, la vidéo de ta musique ne monte qu'à l'arrêt",
-                on: settings.canvasFirst
-            ) { settings.canvasFirst = $0 }
-            SettingsSeparator()
-            SettingsToggleRow(
-                icon: .canvas,
-                title: "Canvas",
-                text: Fluid.shared.level.movingVideo ? "La petite vidéo en boucle des titres, derrière la carte" : Bridge.shared.fluidityVideoStill(),
-                on: settings.spotifyCanvas
-            ) { settings.spotifyCanvas = $0 }
-            SettingsSeparator()
-            SettingsToggleRow(
-                icon: .flight,
-                title: "Animations de départ et d'arrivée",
-                text: !Fluid.shared.level.flight ? Bridge.shared.fluidityLeftOut() : settings.flight
-                    ? "Le saut dans les étoiles quand tu touches « Démarrer », et le retour vers l'accueil quand tu t'arrêtes"
-                    : "Désactivé : la carte s'ouvre dès que le GPS te trouve, et l'accueil revient tout de suite à l'arrêt",
-                on: settings.flight
-            ) { settings.flight = $0 }
-            SettingsSeparator()
+        SettingsGroup(nil) {
             SettingsToggleRow(
                 icon: .weather,
                 title: "Météo à l'écran",
                 text: settings.weatherFx
                     ? SkyWatch.shared.status + (Fluid.shared.level.movingWeather ? "" : ". " + Bridge.shared.fluidityWeatherStill())
-                    : "Pluie, neige ou brouillard dessinés sur la carte, selon le temps qu'il fait",
+                    : "Pluie, neige ou brouillard sur la carte, selon le temps qu'il fait",
                 on: settings.weatherFx
             ) { settings.weatherFx = $0 }
             SettingsSeparator()
             SettingsToggleRow(
                 icon: .moon,
                 title: "Écran au repos",
-                text: "Sur batterie, quand aucun radar n'est proche, la carte s'assombrit ; la vitesse et la limite restent bien visibles. " +
-                    "Tout se rallume avant une alerte, ou quand tu touches l'écran",
+                text: "Sur batterie, la carte s'assombrit quand aucun radar n'est proche, et se rallume avant une alerte",
                 on: settings.restScreen
             ) { settings.restScreen = $0 }
             SettingsSeparator()
             SettingsToggleRow(
-                icon: .uiSounds,
-                title: "Sons des boutons",
-                text: "Un son très léger quand tu changes quelque chose, jamais quand tu passes d'une page à l'autre",
-                on: settings.uiSounds
-            ) { settings.uiSounds = $0 }
+                icon: .flight,
+                title: "Animations de départ et d'arrivée",
+                text: !Fluid.shared.level.flight ? Bridge.shared.fluidityLeftOut() : settings.flight
+                    ? "Le saut dans les étoiles au départ, le retour vers l'accueil à l'arrêt"
+                    : "Désactivé : la carte s'ouvre dès que le GPS te trouve",
+                on: settings.flight
+            ) { settings.flight = $0 }
         }
-        fluidityRows
-        SettingsGroup(nil, footer: Bridge.shared.fluidReportSubtitle()) {
-            MenuRow(page: .report, value: nil, icon: .gauge, selected: nil, open: open)
+        SettingsGroup(nil, footer: Bridge.shared.fluiditySummary()) {
+            MenuRow(page: .fluidity, value: Bridge.shared.fluidityChoices()[settings.fluidity], icon: .gauge, selected: nil, open: open)
         }
     }
 
     /** How much is drawn: automatic, or always the same (Fluid). */
     private var fluidityRows: some View {
-        SettingsGroup(Bridge.shared.fluidityTitle(), footer: Bridge.shared.fluidityFooter()) {
+        SettingsGroup(nil, footer: Bridge.shared.fluidityFooter()) {
             ForEach(Array(Bridge.shared.fluidityChoices().enumerated()), id: \.offset) { i, label in
-                if i > 0 { SettingsSeparator() }
+                if i > 0 { SettingsSeparator(inset: SettingsEdge) }
                 ChoiceRow(
                     label: label,
                     text: Bridge.shared.fluidityExplained(choice: Int32(i), now: Fluid.shared.level.number, strain: Fluid.shared.strain),
@@ -545,10 +526,9 @@ struct SettingsView: View {
         let _ = (Fluid.shared.level.number, Fluid.shared.strain, model.running)
         SettingsGroup(nil, footer: Bridge.shared.fluidReportFooter()) {
             ForEach(Fluid.shared.report()) { line in
-                if line.id > 0 { SettingsSeparator() }
+                if line.id > 0 { SettingsSeparator(inset: SettingsEdge) }
                 RowWords(title: line.title, text: line.value)
-                    .padding(.leading, SettingsTextInset)
-                    .padding(.trailing, 16)
+                    .padding(.horizontal, SettingsEdge)
                     .padding(.vertical, 11)
                     .accessibilityElement(children: .combine)
             }
@@ -558,73 +538,103 @@ struct SettingsView: View {
         }
     }
 
+    @ViewBuilder
     private var car: some View {
-        SettingsGroup(nil, footer: carFooter) {
-            SettingsToggleRow(
-                icon: .autoStart,
-                title: "Démarrage automatique",
-                text: settings.autoStart ? "Zenith se lance seul quand tu roules ou par Raccourcis" : "Zenith ne se lance que si tu touches « Démarrer »",
-                on: settings.autoStart
-            ) { on in
+        SettingsGroup(
+            nil,
+            footer: "Tu es passager ? Touche « Arrêter » : Zenith ne se relance plus seul avant la fin du trajet. " +
+                "L'arrêt automatique ne coupe jamais sur autoroute ni dans un bouchon."
+        ) {
+            SettingsToggleRow(icon: .autoStart, title: "Démarrage automatique", text: autoStartText, on: settings.autoStart) { on in
                 settings.autoStart = on
                 MotionStarter.shared.sync()
             }
-            if settings.autoStart {
+            if let missing = motionMissing {
                 SettingsSeparator()
-                autoStartRows
+                SettingsActionRow(label: missing, sound: .open, action: askMotionPermission)
             }
+            SettingsSeparator()
+            SettingsToggleRow(icon: .autoStop, title: "Arrêt automatique", text: "Une fois garé 10 min, ou si tu repars à pied", on: settings.autoStop) { settings.autoStop = $0 }
+        }
+        SettingsGroup(
+            nil,
+            footer: "Facultatif : Zenith démarre alors dès que CarPlay ou le Bluetooth de ta voiture se connecte, avant même de rouler."
+        ) {
+            MenuRow(page: .carShortcut, value: nil, icon: .shortcuts, selected: nil, open: open)
+        }
+    }
+
+    /** The automation of the Shortcuts app that starts Zenith with the car, step by step: iOS tells no app that a car connects. */
+    @ViewBuilder
+    private var carShortcut: some View {
+        let inside = LiveContainer.inside
+        SettingsGroup(
+            "À faire une seule fois",
+            footer: "Zenith démarre ensuite à chaque fois, même si le démarrage automatique est désactivé, et s'arrête tout seul une fois garé." +
+                (inside ? " Dans LiveContainer, l'iPhone doit être déverrouillé." : "")
+        ) {
+            let steps = [
+                "Dans l'app Raccourcis, ouvre « Automatisation » et touche « + »",
+                "Choisis « CarPlay », ou « Bluetooth » puis ta voiture, et « Est connecté »",
+                "Choisis « Exécuter immédiatement »",
+                inside ? "Ajoute l'action « Ouvrir les URL » et colle le lien de démarrage" : "Ajoute l'action de Zenith « Démarrer la conduite »",
+            ]
+            ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
+                if i > 0 { SettingsSeparator() }
+                SettingsStepRow(number: i + 1, text: step)
+            }
+        }
+        SettingsGroup(nil) {
+            if inside {
+                SettingsActionRow(label: carLinkCopied ? "Lien copié" : "Copier le lien de démarrage", sound: .success, inset: SettingsEdge) {
+                    UIPasteboard.general.string = LiveContainer.carLink
+                    carLinkCopied = true
+                }
+                SettingsSeparator(inset: SettingsEdge)
+            }
+            SettingsActionRow(label: "Ouvrir Raccourcis", sound: .open, inset: SettingsEdge) {
+                if let url = URL(string: "shortcuts://") { UiSound.open(url) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var music: some View {
+        SettingsGroup("Tes lecteurs", footer: musicFooter) {
+            if !spotify.configured {
+                SettingsInfoRow(icon: .spotify, title: "Compte Spotify", text: spotifyText)
+            } else if spotify.connected {
+                SettingsPillRow(icon: .spotify, title: "Compte Spotify", text: spotifyText, pill: "Déconnecter", sound: .close) { spotify.disconnect() }
+            } else {
+                SettingsPillRow(icon: .spotify, title: "Compte Spotify", text: spotifyText, pill: "Connecter") { spotify.connect() }
+            }
+            SettingsSeparator()
+            if permissions.appleMusic {
+                SettingsInfoRow(icon: .appleMusic, title: "Apple Music", text: "Titre, pochette et commandes pendant la conduite", done: true)
+            } else {
+                SettingsPillRow(icon: .appleMusic, title: "Apple Music", text: "Pour voir et piloter Apple Music en conduite", pill: "Autoriser") { permissions.requestAppleMusic() }
+            }
+        }
+        SettingsGroup(
+            "Pendant la conduite",
+            footer: "Dès qu'un radar, un tronçon ou un danger arrive, la carte reprend tout l'écran, puis la musique revient. " +
+                "Un Canvas pèse environ 3 Mo, gardés sur l'iPhone ; les titres qui n'en ont pas montrent leur pochette."
+        ) {
+            SettingsToggleRow(
+                icon: .musicFirst,
+                title: "Musique en avant",
+                text: settings.canvasFirst
+                    ? "La vidéo de ta musique garde le plus de place, la carte reste en haut"
+                    : "Désactivé : la carte prend l'écran dès que tu roules",
+                on: settings.canvasFirst
+            ) { settings.canvasFirst = $0 }
             SettingsSeparator()
             SettingsToggleRow(
-                icon: .autoStop,
-                title: "Arrêt automatique",
-                text: "Zenith s'arrête seul une fois garé 10 min, ou si tu repars à pied",
-                on: settings.autoStop
-            ) { settings.autoStop = $0 }
-        }
-    }
-
-    /** Rows of the automatic start, shown while its master switch is on. */
-    @ViewBuilder private var autoStartRows: some View {
-        if let missing = motionMissing {
-            SettingsActionRow(label: missing, sound: .open, action: askMotionPermission)
-            SettingsSeparator()
-        }
-        SettingsInfoRow(icon: .shortcuts, title: "Voiture connectée", text: "Zenith démarre quand ta voiture se connecte, grâce à Raccourcis")
-        SettingsSeparator()
-        if LiveContainer.inside {
-            SettingsActionRow(label: carLinkCopied ? "Lien copié" : "Copier le lien de démarrage", sound: .success) {
-                UIPasteboard.general.string = LiveContainer.carLink
-                carLinkCopied = true
-            }
-            SettingsSeparator()
-        }
-        SettingsActionRow(label: "Ouvrir Raccourcis", sound: .open) {
-            if let url = URL(string: "shortcuts://") { UiSound.open(url) }
-        }
-    }
-
-    private var music: some View {
-        SettingsGroup(nil, footer: musicFooter) {
-            SettingsInfoRow(icon: .spotify, title: "Compte Spotify", text: spotifyText, done: spotify.connected)
-            if spotify.configured {
-                SettingsSeparator()
-                if spotify.connected {
-                    SettingsActionRow(label: "Se déconnecter", color: SettingsPalette.destructive, sound: .close) { spotify.disconnect() }
-                } else {
-                    SettingsActionRow(label: "Se connecter à Spotify", sound: .open) { spotify.connect() }
-                }
-            }
-            SettingsSeparator()
-            SettingsInfoRow(
-                icon: .appleMusic,
-                title: "Apple Music",
-                text: permissions.appleMusic ? "Titre, pochette et commandes pendant la conduite" : "Pour voir et piloter Apple Music en conduite",
-                done: permissions.appleMusic
-            )
-            if !permissions.appleMusic {
-                SettingsSeparator()
-                SettingsActionRow(label: "Autoriser l'accès", sound: .open) { permissions.requestAppleMusic() }
-            }
+                icon: .canvas,
+                title: "Canvas",
+                text: Fluid.shared.level.movingVideo ? "La petite vidéo en boucle des titres, derrière la carte" : Bridge.shared.fluidityVideoStill(),
+                on: settings.spotifyCanvas
+            ) { settings.spotifyCanvas = $0 }
         }
     }
 
@@ -656,29 +666,21 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var application: some View {
-        SettingsGroup(nil, footer: applicationFooter) {
-            SettingsInfoRow(icon: .updates, title: "Mises à jour", text: updateText, done: updater.state == .upToDate)
-            SettingsSeparator()
-            SettingsActionRow(label: "Rechercher maintenant") { updater.check() }
-            SettingsSeparator()
-            SettingsActionRow(label: "Nouveautés de la version \(updater.currentVersion)", sound: .open) { WhatsNew.shared.open() }
+        SettingsGroup("Mises à jour", footer: applicationFooter) {
+            SettingsPillRow(icon: .updates, title: "Zenith \(updater.currentVersion)", text: updateText, pill: "Rechercher", sound: .tap) { updater.check() }
             if updateAvailable {
                 SettingsSeparator()
                 SettingsActionRow(label: LiveContainer.inside ? "Ouvrir LiveContainer" : "Installer avec BariStore", sound: .open) { updater.install() }
             }
+            SettingsSeparator()
+            SettingsActionRow(label: "Voir les nouveautés", sound: .open) { WhatsNew.shared.open() }
             if !LiveContainer.inside {
                 SettingsSeparator()
                 SettingsActionRow(label: "Ajouter la source à BariStore", sound: .open) { updater.addSource() }
             }
-            if let trip {
-                SettingsSeparator()
-                SettingsInfoRow(icon: .trip, title: "Dernier trajet", text: "Envoie-le si une alerte a manqué ou était fausse")
-                SettingsSeparator()
-                SettingsShareRow(label: "Partager le trajet", file: trip)
-            }
         }
         if LiveContainer.inside {
-            SettingsGroup(nil, footer: containerFooter) {
+            SettingsGroup("Ton iPhone", footer: containerFooter) {
                 SettingsInfoRow(icon: .container, title: "Zenith dans LiveContainer", text: "Les alertes fonctionnent, quelques fonctions manquent")
                 SettingsSeparator()
                 SettingsActionRow(label: "Ce qui marche et ce qui manque", sound: .open) { UiSound.open(LiveContainer.guide) }
@@ -686,7 +688,14 @@ struct SettingsView: View {
                 SettingsActionRow(label: "Tout avoir : installer avec BariStore", sound: .open) { UiSound.open(LiveContainer.nativeGuide) }
             }
         }
-        SettingsGroup(nil, footer: "Pour les leçons de conduite : la carte seule, aucun son, et le téléphone vibre doucement dans ta poche avant chaque carrefour.") {
+        SettingsGroup("Aider à corriger", footer: "Le trajet et le relevé restent sur ton iPhone tant que tu ne les envoies pas.") {
+            if let trip {
+                SettingsPillRow(icon: .trip, title: "Dernier trajet", text: "Si une alerte a manqué ou était fausse", pill: "Partager") { ShareSheet.show(trip) }
+                SettingsSeparator()
+            }
+            MenuRow(page: .report, value: nil, icon: .gauge, selected: nil, open: open)
+        }
+        SettingsGroup(nil, footer: "Pour les leçons : la carte seule, aucun son, et le téléphone vibre dans ta poche avant chaque carrefour.") {
             MenuRow(page: .practice, value: nil, icon: .learner, selected: nil, open: open)
         }
     }
@@ -722,7 +731,7 @@ struct SettingsView: View {
             // its haptic tick) would hide whether the vibration can be heard, which is what is checked here.
             SettingsGroup("Force des vibrations", footer: "Touche une force pour la sentir, puis essaie chaque vibration, le téléphone dans ta poche.") {
                 ForEach(Array(Bridge.shared.buzzStrengths().enumerated()), id: \.offset) { i, label in
-                    if i > 0 { SettingsSeparator() }
+                    if i > 0 { SettingsSeparator(inset: SettingsEdge) }
                     ChoiceRow(
                         label: label,
                         text: Self.strengthTexts[min(i, Self.strengthTexts.count - 1)],
@@ -736,15 +745,23 @@ struct SettingsView: View {
             SettingsGroup("Essayer les vibrations", footer: lockedFooter) {
                 ForEach(Array(zip(Bridge.shared.buzzTitles(), Bridge.shared.buzzMeanings()).enumerated()), id: \.offset) { i, words in
                     if i > 0 { SettingsSeparator() }
-                    SettingsTryRow(icon: SettingsIcon(symbol: "iphone.radiowaves.left.and.right", rgb: Self.buzzRgb[min(i, 2)]), title: words.0, text: words.1) {
+                    SettingsPillRow(
+                        icon: SettingsIcon(symbol: "iphone.radiowaves.left.and.right", rgb: Self.buzzRgb[min(i, 2)]),
+                        title: words.0,
+                        text: words.1,
+                        pill: "Essayer",
+                        sound: nil
+                    ) {
                         buzzer.play(pulses: i + 1, strength: settings.buzzStrength)
                     }
                 }
                 SettingsSeparator()
-                SettingsTryRow(
+                SettingsPillRow(
                     icon: SettingsIcon(symbol: "lock.fill", rgb: 0x8E8E93),
                     title: "Écran verrouillé",
-                    text: "La vibration de l'iPhone quand Zenith n'est plus devant (une seule force, plus marquée)."
+                    text: "La vibration de l'iPhone quand Zenith n'est plus devant (une seule force, plus marquée).",
+                    pill: "Essayer",
+                    sound: nil
                 ) {
                     buzzer.play(pulses: 1, strength: settings.buzzStrength, system: true)
                 }
@@ -816,60 +833,9 @@ struct SettingsView: View {
 
     // MARK: - Footers: what the rows no longer say
 
-    private var alertsFooter: String {
-        "Le son suit la voiture : plus discret en ville, plus fort quand tu roules vite. Musique en pause désactivée : " +
-            "pendant une annonce, elle baisse seulement, puis remonte toute seule."
-    }
-
-    private var announcedFooter: String {
-        "Les radars sont toujours annoncés. Pour n'entendre qu'eux, désactive tout ce qui est ici. « Trop vite » veut dire : " +
-            "à la vitesse où un radar flasherait (56 dans un 50, 96 dans un 90, 138 dans un 130).\n\n" +
-            "Voitures radar : personne ne sait où elles roulent aujourd'hui. Zenith connaît les routes et les heures où " +
-            "elles ont roulé le plus souvent (mesures publiées par l'État) et te prévient quand tu y es."
-    }
-
-    private var displayFooter: String {
-        "Musique en avant : dès qu'un radar, un tronçon ou un danger arrive, la carte reprend tout l'écran, puis la musique " +
-            "revient. La vitesse reste toujours à sa place.\n\n" +
-            "Canvas : environ 3 Mo par titre, gardés sur l'iPhone ; tous les titres n'en ont pas, sinon la pochette floutée. " +
-            "Les alertes de conduite sonnent toujours, même sans les sons des boutons."
-    }
-
     private var limitsFooter: String {
         "Pour la pluie, Zenith demande la météo pendant le trajet (Open-Meteo, gratuit) en n'envoyant qu'une position " +
             "approximative, à 10 km près."
-    }
-
-    private var carFooter: String {
-        guard settings.autoStart else {
-            return "Zenith ne se lance jamais seul, seulement quand tu touches « Démarrer ». Les automatisations Raccourcis " +
-                "restent, mais ne lancent plus rien. L'arrêt automatique ne coupe jamais sur autoroute ni dans un bouchon."
-        }
-        var parts = ["Tu n'es pas au volant ? Touche « Arrêter » : Zenith ne se relance plus seul avant la fin du trajet. " +
-            "Mieux vaut laisser le démarrage automatique activé."]
-        if motionMissing != nil {
-            parts.append("Démarrage en roulant : sans la position « Toujours » et « Mouvements et forme », iOS ne réveille pas Zenith.")
-        } else if LiveContainer.inside {
-            parts.append("En roulant, Zenith se lance seul tant qu'il reste ouvert en arrière-plan. Une fois fermé, LiveContainer ne peut pas le rouvrir : " +
-                "utilise « Voiture connectée ».")
-        } else {
-            parts.append("En roulant, Zenith se lance seul même fermé, presque sans batterie ; une notification le dit, touche-la " +
-                "pour ouvrir la petite fenêtre.")
-        }
-        if LiveContainer.inside {
-            parts.append("Voiture connectée : copie le lien, puis dans l'app Raccourcis : Automatisation → + → « CarPlay » (ou « Bluetooth » → " +
-                "ta voiture) → « Est connecté » → action « Ouvrir les URL », colle le lien → « Exécuter immédiatement ». L'iPhone doit être " +
-                "déverrouillé : LiveContainer s'ouvre, puis Zenith démarre.")
-            parts.append("L'arrêt automatique ne coupe jamais sur autoroute ni dans un bouchon. Il vaut aussi pour une conduite lancée par ta voiture.")
-            return parts.joined(separator: "\n\n")
-        }
-        parts.append("Voiture connectée : iOS ne prévient pas les applis, il faut une automatisation dans l'app Raccourcis. " +
-            "Automatisation → + → « CarPlay » (ou « Bluetooth » → ta voiture) → « Est connecté » → action Zenith " +
-            "« Voiture connectée » → « Exécuter immédiatement ». Pareil avec « Est déconnecté » → « Voiture déconnectée » : " +
-            "seule une conduite lancée par la voiture s'arrête.")
-        parts.append("L'arrêt automatique ne coupe jamais sur autoroute ni dans un bouchon. Une conduite lancée par ta voiture " +
-            "s'arrête quand elle se déconnecte.")
-        return parts.joined(separator: "\n\n")
     }
 
     private var musicFooter: String {
@@ -920,19 +886,25 @@ struct SettingsView: View {
     /** What can make rows come or go: the groups animate their size when it changes. */
     private var layout: [Bool] {
         [
-            settings.autoStart, permissions.location == .always, permissions.motion,
+            settings.autoStart, settings.voice, permissions.location == .always, permissions.motion,
             spotify.connected, permissions.appleMusic, updateAvailable, trip != nil,
         ]
     }
 
     private var motionAvailable: Bool { CMMotionActivityManager.isActivityAvailable() }
 
-    /** The permission the motion start still lacks, as the words of its row; nil when nothing is missing. */
+    /** The permission the automatic start still lacks, as the words of its row; nil when nothing is missing. */
     private var motionMissing: String? {
-        guard motionAvailable, settings.autoStart else { return nil }
+        guard settings.autoStart else { return nil }
         if permissions.location != .always { return "Autoriser la position « Toujours »" }
-        if !permissions.motion { return "Autoriser « Mouvements et forme »" }
+        if motionAvailable && !permissions.motion { return "Autoriser « Mouvements et forme »" }
         return nil
+    }
+
+    private var autoStartText: String {
+        if !settings.autoStart { return "Désactivé : Zenith ne se lance que si tu touches « Démarrer », ou avec ta voiture" }
+        if LiveContainer.inside { return "Zenith se lance seul dès que tu roules, s'il reste ouvert en arrière-plan" }
+        return "Zenith se lance seul dès que tu roules, même fermé, presque sans batterie"
     }
 
     private func askMotionPermission() {
@@ -1185,6 +1157,9 @@ private struct SettingsIconView: View {
 /** Where a row's words start, after its icon: actions and hairlines line up with the titles. */
 private let SettingsTextInset: CGFloat = 14 + 30 + 12
 
+/** Where they start in a group without icons. */
+private let SettingsEdge: CGFloat = 18
+
 /** A gray heading in capitals over its group, then the group in one block of glass. */
 private struct SettingsGroup<Rows: View>: View {
     /** Nil inside a page: the page's title already says it. */
@@ -1229,13 +1204,41 @@ private struct SettingsGroup<Rows: View>: View {
     }
 }
 
-/** The hairline between two rows of a group, inset like iOS. */
+/** The hairline between two rows of a group, inset like iOS: from the words ([SettingsEdge] in a group without icons). */
 private struct SettingsSeparator: View {
+    var inset = SettingsTextInset
+
     var body: some View {
         Rectangle()
             .fill(SettingsPalette.hairline)
             .frame(height: 0.5)
-            .padding(.leading, SettingsTextInset)
+            .padding(.leading, inset)
+    }
+}
+
+/** One step of a guide: its number in a tile, then what to do. */
+private struct SettingsStepRow: View {
+    let number: Int
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(verbatim: "\(number)")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(SettingsPalette.accent)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(SettingsPalette.accent.opacity(0.14)))
+            Text(text)
+                .font(.system(size: 16))
+                .foregroundStyle(Zen.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 16)
+        .padding(.vertical, 10)
+        .frame(minHeight: 52)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1245,21 +1248,19 @@ private struct SettingsToggleRow: View {
     let title: String
     let text: String
     let on: Bool
-    var enabled = true
     let onToggle: (Bool) -> Void
 
     var body: some View {
         HStack(spacing: 12) {
             SettingsIconView(icon: icon)
-                .opacity(enabled ? 1 : 0.5)
             RowWords(title: title, text: text)
-            PressedSwitch(on: on && enabled)
+            PressedSwitch(on: on)
         }
         .padding(.leading, 14)
         .padding(.trailing, 16)
         .padding(.vertical, 10)
         .frame(minHeight: 56)
-        .tap(enabled: enabled, sound: on ? .off : .on, lift: 1) {
+        .tap(sound: on ? .off : .on, lift: 1) {
             withAnimation(Moves.touch) { onToggle(!on) }
         }
         .accessibilityValue(on ? "Activé" : "Désactivé")
@@ -1325,8 +1326,7 @@ private struct ChoiceRow: View {
                     .transition(Moves.mark)
             }
         }
-        .padding(.leading, SettingsTextInset)
-        .padding(.trailing, 18)
+        .padding(.horizontal, SettingsEdge)
         .padding(.vertical, 10)
         .frame(minHeight: 56)
         .tap(sound: sound, lift: 1, action: action)
@@ -1334,12 +1334,13 @@ private struct ChoiceRow: View {
     }
 }
 
-/** Something to try: its icon, its name, what it is, and what a touch does ([pill]). Without a button's sound: it plays its own. */
-private struct SettingsTryRow: View {
+/** One thing to do: its icon, its name, what it is, and what a touch does ([pill]). [sound] nil: what it opens plays its own. */
+private struct SettingsPillRow: View {
     let icon: SettingsIcon
     let title: String
     let text: String
-    var pill = "Essayer"
+    let pill: String
+    var sound: UiSound.Kind? = .open
     let action: () -> Void
 
     var body: some View {
@@ -1359,7 +1360,7 @@ private struct SettingsTryRow: View {
         .padding(.trailing, 16)
         .padding(.vertical, 10)
         .frame(minHeight: 56)
-        .tap(sound: nil, lift: 1, action: action)
+        .tap(sound: sound, lift: 1, action: action)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
     }
@@ -1368,42 +1369,18 @@ private struct SettingsTryRow: View {
 /** An action, the iOS way: colored words across the row, lined up with the titles above. */
 private struct SettingsActionRow: View {
     let label: String
-    var color: Color = SettingsPalette.accent
     var sound: UiSound.Kind = .tap
+    var inset = SettingsTextInset
     let action: () -> Void
 
     var body: some View {
         Text(label)
             .font(.system(size: 17))
-            .foregroundStyle(color)
+            .foregroundStyle(SettingsPalette.accent)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, SettingsTextInset)
+            .padding(.leading, inset)
             .padding(.trailing, 16)
             .padding(.vertical, 13)
             .tap(sound: sound, lift: 1, action: action)
-    }
-}
-
-/** An action row handing a file to iOS's share sheet (the last trip's GPX). */
-private struct SettingsShareRow: View {
-    let label: String
-    let file: URL
-    @Environment(\.pageHeld) private var pageHeld
-
-    var body: some View {
-        ShareLink(item: file) {
-            Text(label)
-                .font(.system(size: 16))
-                .foregroundStyle(SettingsPalette.accent)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, SettingsTextInset)
-                .padding(.trailing, 16)
-                .padding(.vertical, 13)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .simultaneousGesture(TapGesture().onEnded { UiSound.play(.open) })
-        // A swipe back that began on it is not a touch.
-        .disabled(pageHeld)
     }
 }
