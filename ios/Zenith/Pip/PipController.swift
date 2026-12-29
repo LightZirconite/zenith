@@ -6,6 +6,7 @@ import QuartzCore
 import SwiftUI
 import UIKit
 import VideoToolbox
+import ZenithCore
 
 /**
  * The small window over Waze / Maps (Android's picture-in-picture). iOS has no free floating
@@ -15,7 +16,8 @@ import VideoToolbox
  * now. Frames: about 1 a second while Zenith is in front (the window then opens on a fresh one), 4
  * a second in the window, 10 while the red frame pulses; none in the
  * background with the window closed. The drive over, the window closes rather than staying on the
- * last speed. While the Canvas plays in the window it moves at 24 frames a second: the rest of the
+ * last speed. While the Canvas plays in the window it moves at 24 frames a second, 12 on a hot
+ * iPhone or in low power mode (core Fluidity.smallWindowVideoFps): the rest of the
  * window (map, speed, pills) is still drawn by SwiftUI at its own pace, onto a transparent picture,
  * and only laid over each new video frame with Core Graphics, which costs little ([renderLayered]).
  * Nothing at all on a device without picture-in-picture. Main thread.
@@ -55,9 +57,6 @@ final class PipController: NSObject {
     /** Light or dark, as the app; what the phone would have it be instead, and since when ([followLook]). */
     private var look = PipLook.dark
     private var nextLook: (look: PipLook, since: Date)?
-
-    /** Frames a second of the Canvas in the window. */
-    private static let canvasFps: Double = 24
 
     /** Points × scale of a frame: wide, 16:9 as on Android; iOS alone decides how large it shows. */
     private static let scale: CGFloat = 2
@@ -220,7 +219,7 @@ final class PipController: NSObject {
         }
         let media = MusicCenter.shared.media
         canvasPlayer.follow(
-            file: isActive && settings.canvasShown ? MusicCenter.shared.canvasFile : nil,
+            file: isActive && settings.canvasWanted ? MusicCenter.shared.canvasFile : nil,
             playing: media?.playing == true
         )
         if isActive || UIApplication.shared.applicationState != .background {
@@ -238,8 +237,8 @@ final class PipController: NSObject {
         let interval: TimeInterval
         if isActive {
             // Snow falling: frames often enough for it to fall, not to jump (the rain here is drops on the glass).
-            let falling = SettingsStore.shared.skyDrawn && SkyWatch.shared.look.kind == .snow
-            interval = canvasPlayer.showing ? 1 / Self.canvasFps : danger ? 0.1 : falling ? 0.125 : 0.25
+            let falling = SettingsStore.shared.weatherFx && SkyWatch.shared.look.kind == .snow
+            interval = canvasPlayer.showing ? 1 / Double(Bridge.shared.smallWindowVideoFps(strained: Fluid.shared.strain != 0)) : danger ? 0.1 : falling ? 0.125 : 0.25
         } else {
             interval = wantStart != nil ? 0.2 : 1
         }
@@ -290,14 +289,14 @@ final class PipController: NSObject {
             zones: model.nearbyZones,
             patrols: model.nearbyPatrols,
             media: music.media,
-            canvas: settings.canvasShown,
+            canvas: settings.canvasWanted,
             canvasFirst: settings.canvasFirst,
             speedKmh: model.shownSpeed,
             roads: model.nearbyRoads,
             canvasFrame: canvasFrame,
             canvasBehind: canvasBehind,
             now: now,
-            weather: settings.skyDrawn ? SkyWatch.shared.look : .clear,
+            weather: settings.weatherFx ? SkyWatch.shared.look : .clear,
             outage: model.gpsOutage?.label,
             note: model.note
         )
@@ -350,7 +349,7 @@ final class PipController: NSObject {
         let alert = DriveModel.shared.snapshot?.alerts.first
         let now = Date()
         followLook(now: now)
-        let falling = settings.skyDrawn && SkyWatch.shared.look.kind == .snow
+        let falling = settings.weatherFx && SkyWatch.shared.look.kind == .snow
         let every: TimeInterval = alert?.overLimit == true ? 0.1 : falling ? 0.125 : 0.25
         if overlay == nil || overlay?.width != width || overlay?.height != height || now.timeIntervalSince(overlayAt) >= every {
             overlay = drawOverlay(size: size, width: width, height: height, now: now)

@@ -74,7 +74,7 @@ final class SkyWatch {
 
     /** At home: the sky where the phone last was, at most every 10 minutes. */
     func refreshAtHome() {
-        guard SettingsStore.shared.skyDrawn, !DriveModel.shared.running, !reading else { return }
+        guard SettingsStore.shared.weatherFx, !DriveModel.shared.running, !reading else { return }
         if let readAt, Date().timeIntervalSince(readAt) < Self.every { return }
         guard let p = location.location?.coordinate,
               let url = URL(string: Bridge.shared.weatherUrl(lat: p.latitude, lon: p.longitude)) else {

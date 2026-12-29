@@ -116,13 +116,13 @@ fun PipScreen(
             ),
             // Split: the car rides in the part of the map that stays.
             carAt = 0.5,
-            compass = false,
+            small = true,
             overlay = if (zen.dark) MapShadeDark else MapShadeLight,
         )
         Box(Modifier.fillMaxSize().background(if (zen.dark) BottomShadeDark else BottomShadeLight))
         // The weather on the map, faded out before the speed at the bottom.
         val weatherLook by SkyWatch.look.collectAsState()
-        if (UserSettings.state.collectAsState().value.skyDrawn) {
+        if (UserSettings.state.collectAsState().value.weatherFx) {
             WeatherLayer(
                 weatherLook,
                 Sky.strength(weatherLook, alert != null, focusTo),
