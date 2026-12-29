@@ -123,6 +123,7 @@ fun SettingsScreen(
     onSpotifyDisconnect: () -> Unit = {},
     permissions: Permissions? = null,
     onMotionPermission: () -> Unit = {},
+    onOverlay: () -> Unit = {},
     update: UpdateState = UpdateState.Idle,
     onCheckUpdate: () -> Unit = {},
     /** Opens the "what's new" window of this version. */
@@ -371,14 +372,7 @@ fun SettingsScreen(
                         tint = Color(0xFF32D74B),
                     ) { on -> onChange { it.copy(autoStart = on) } }
                     if (settings.autoStart) {
-                        if (headUnit) {
-                            Divider()
-                            ToggleRow("Démarrage à l'allumage", "Zenith se lance dès que l'autoradio s'allume avec le contact", settings.bootStart, icon = Glyphs.car, tint = Color(0xFF34C759)) { on ->
-                                onChange { it.copy(bootStart = on) }
-                            }
-                        }
-                        Divider()
-                        MotionRows(settings, permissions, onChange, onMotionPermission)
+                        MotionRows(settings, permissions, onMotionPermission)
                         Divider()
                         CarRows(settings.cars, onPairCar, onUnpairCar)
                     }
@@ -1104,34 +1098,20 @@ private fun SpotifyRows(account: SpotifyAccount, mediaAllowed: Boolean, onConnec
     }
 }
 
-/** Automatic start by activity recognition, with the permission still missing if any. */
+/** The permission the automatic start still lacks, if any. */
 @Composable
 private fun MotionRows(
     settings: SettingsState,
     permissions: Permissions?,
-    onChange: ((SettingsState) -> SettingsState) -> Unit,
     onPermission: () -> Unit,
 ) {
     val available = permissions?.motionAvailable == true
     val missing = when {
-        !available || !settings.motionStart -> null
+        !available || !settings.motionWanted -> null
         permissions?.activity != true -> "Autoriser l'activité physique"
         permissions?.backgroundLocation != true -> "Autoriser la position « Toujours »"
         else -> null
     }
-    ToggleRow(
-        "Démarrage en roulant",
-        when {
-            !available -> "Nécessite les services Google Play"
-            missing != null -> "Il manque une autorisation"
-            settings.motionStart -> "Zenith sent que tu es en voiture, même fermé, presque sans batterie"
-            else -> "Désactivé : seulement avec le Bluetooth de ta voiture"
-        },
-        settings.motionStart,
-        enabled = available,
-        icon = Glyphs.car,
-        tint = Color(0xFF34C759),
-    ) { on -> onChange { it.copy(motionStart = on) } }
     if (missing != null) {
         Divider()
         ActionRow(missing, sound = UiSound.Kind.OPEN, onClick = onPermission)

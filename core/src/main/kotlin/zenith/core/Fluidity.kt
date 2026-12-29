@@ -79,14 +79,17 @@ enum class Fluidity(
 
         companion object {
             const val TITLE = "Fluidité"
+
+            /** Under the row that opens the choices. */
+            const val SUMMARY = "Zenith affiche moins de décors sur un appareil lent, ou qui chauffe. Les alertes restent les mêmes partout."
             const val FOOTER = "Automatique : Zenith regarde quel appareil tu as, puis si l'écran suit vraiment. S'il traîne, " +
                 "il affiche moins de décors à la prochaine ouverture, et réessaie quelques jours plus tard. Si l'appareil chauffe ou économise sa " +
                 "batterie, les décors s'allègent tout de suite. Les alertes, la voix, la vitesse et la limite restent les mêmes partout."
 
-            private const val BACK = "Pour retrouver le mouvement : « Fluidité », plus bas"
+            private const val BACK = "Pour retrouver le mouvement : Écran, « Fluidité »"
 
             /** Under a setting whose effect the level leaves out. */
-            const val LEFT_OUT = "Retiré sur cet appareil pour que Zenith reste fluide. Pour le retrouver : « Fluidité », plus bas"
+            const val LEFT_OUT = "Retiré sur cet appareil pour que Zenith reste fluide. Pour le retrouver : Écran, « Fluidité »"
 
             /** Under the setting of the music's video, where a still picture takes its place. */
             const val VIDEO_STILL = "Une image fixe la remplace pour que Zenith reste fluide. $BACK"

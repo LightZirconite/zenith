@@ -58,6 +58,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
      */
     private var hidden = false
     private var confirm: DriveConfirm?
+    private var seenFromAfar = false
     /** When the receiver last gave a fix; nil before the first one. */
     private var lastSignal: Date?
     /** When Wi-Fi or the cell towers last gave a position: the phone is not lost, but no radar is announced on it. */
@@ -129,8 +130,9 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     /**
      * [simulated]: the practice on the simulated drive (Réglages, « Essayer sur un trajet simulé »).
      * [resuming]: [asked] is the drive iOS cut a moment ago ([resumeCut]).
+     * [seenFromAfar]: riding known by the way done only (core RideWatch), so asked for a car's speed.
      */
-    func start(origin asked: DriveOrigin = .hand, simulated practiceDemo: Bool = false, resuming: Bool = false) {
+    func start(origin asked: DriveOrigin = .hand, simulated practiceDemo: Bool = false, resuming: Bool = false, seenFromAfar: Bool = false) {
         guard !running else {
             // "Démarrer", or the car connecting, while a drive started by itself waits for the road: it shows now.
             if hidden && (asked == .hand || asked == .car) { reveal(by: asked) }
@@ -154,6 +156,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         demo = resumed == nil && simulated
         hidden = self.origin == .motion && resumed == nil
         confirm = nil
+        self.seenFromAfar = seenFromAfar
         ending = false
         lastSignal = nil
         lastRough = nil
@@ -218,15 +221,35 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     }
 
     /**
-     * The car connected, said by the Shortcuts automation that opens LiveContainer's link: the drive
-     * starts, Zenith on screen. A new connection is a new trip: what "Arrêter" had paused is over.
+     * A shortcut starts the drive: the car's automation (CarPlay, Bluetooth), Siri. It was asked for,
+     * so it always starts, whatever the setting of the automatic start or an "Arrêter" before; what
+     * iOS then refuses is said, or the driver would believe the alerts on.
      */
-    func startFromCarLink() {
-        guard settings.autoStart else { return }
+    func startFromShortcut() {
         settings.autoPauseSince = 0
-        linked = true
         start(origin: .car)
+        guard !running else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Zenith n'a pas pu démarrer"
+        content.body = "Autorise la position « Toujours » : Réglages de l'iPhone, Zenith, Position."
+        content.interruptionLevel = .timeSensitive
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.startedNotice, content: content, trigger: nil))
+    }
+
+    /** The same from the link LiveContainer opens, Zenith on screen. */
+    func startFromCarLink() {
+        linked = true
+        startFromShortcut()
         linked = false
+    }
+
+    /**
+     * A shortcut stops the drive: the car's automation, Siri. Often the end of the trip, so no long
+     * pause as after "Arrêter" on the screen; still in the vehicle, riding on starts nothing again.
+     */
+    func stopFromShortcut() {
+        guard running else { return }
+        stop(stillRiding: true)
     }
 
     /** Volume, music and Live Activity of a drive that shows; none of them in the practice. */
@@ -292,14 +315,16 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
 
     /**
      * Does the position allow this drive? A [simulated] one needs none; a drive started by itself
-     * runs in the background, where only "Toujours" keeps the GPS on; by hand (the practice too),
-     * "Lorsque l'app est active" is enough. Inside LiveContainer the car starts it with Zenith on screen.
+     * runs in the background, where only "Toujours" keeps the GPS on; by hand (the practice too), or
+     * by a shortcut with Zenith on screen (always so inside LiveContainer), "Lorsque l'app est active" is enough.
      */
     private static func mayLocate(_ origin: DriveOrigin, simulated: Bool) -> Bool {
         if simulated { return true }
         switch CLLocationManager().authorizationStatus {
         case .authorizedAlways: return true
-        case .authorizedWhenInUse: return origin == .hand || origin == .practice || (origin == .car && LiveContainer.inside)
+        case .authorizedWhenInUse:
+            let onScreen = LiveContainer.inside || UIApplication.shared.applicationState == .active
+            return origin == .hand || origin == .practice || (origin == .car && onScreen)
         default: return false
         }
     }
@@ -478,17 +503,17 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     /** The trip is over (out of the vehicle, car disconnected): automatic starts again. */
     func tripEnded() { settings.autoPauseSince = 0 }
 
-    /** The car disconnected: ends the drive only if [origin] started it (a drive started by hand goes on). */
+    /** An automation of earlier versions says the car is gone: ends the drive only if [origin] started it. */
     func stopIfStartedBy(_ origin: DriveOrigin) {
         if running && self.origin == origin { stop() }
     }
 
     /**
-     * The phone left the vehicle: a drive it started ends once the car is slow, now or within 3 min,
-     * never on a motorway (core VehicleExit, on the drive queue with the last snapshot).
+     * The phone left the vehicle: a drive that started by itself ends once the car is slow, now or
+     * within 3 min, never on a motorway (core VehicleExit, on the drive queue with the last snapshot).
      */
     func motionExit() {
-        guard running, origin == .motion else { return }
+        guard running, origin == .motion || origin == .car else { return }
         let gen = generation
         queue.async { [self] in
             guard let v = vehicleExit else { return }
@@ -507,10 +532,10 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
      * ends whatever the setting.
      */
     private func endByItself(falseStart: Bool = false) {
-        // A drive started by the car ends when the car disconnects instead; LiveContainer never hears of it.
-        guard running, origin != .car || LiveContainer.inside, !ending, falseStart || settings.autoStop else { return }
+        guard running, !ending, falseStart || settings.autoStop else { return }
         ending = true
         NSLog("Zenith: drive over, stopping by itself")
+        if falseStart { MotionStarter.shared.falseStart(at: manager?.location) }
         stop(stillRiding: falseStart)
     }
 
@@ -523,7 +548,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         let sess = Bridge.shared.liveSession { [weak live] in live?.network }
         Bridge.shared.setPractice(session: sess, on: practice)
         let park = Bridge.shared.parkDetector(startMs: Self.nowMs())
-        if hidden { confirm = Bridge.shared.driveConfirm(startMs: Self.nowMs()) }
+        if hidden { confirm = Bridge.shared.driveConfirm(startMs: Self.nowMs(), seenFromAfar: seenFromAfar) }
         let rec = TripRecorder()
         let exit = Bridge.shared.vehicleExit()
         queue.async { [self] in

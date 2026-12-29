@@ -13,6 +13,9 @@ object AutoStartPause {
     /** A stop by hand pauses the automatic start when the drive started by itself, or was the [practice]. */
     fun pausesOnStop(startedByItself: Boolean, practice: Boolean = false): Boolean = startedByItself || practice
 
+    /** The phone left the vehicle at [leftMs], heard of late perhaps: does it end the trip of this pause? */
+    fun endedBy(sinceMs: Long, leftMs: Long): Boolean = leftMs >= sinceMs
+
     /** May a drive start by itself now? A clock set back counts as no pause. */
     fun allows(sinceMs: Long, nowMs: Long): Boolean = sinceMs <= 0 || nowMs < sinceMs || nowMs - sinceMs >= MAX_MS
 }

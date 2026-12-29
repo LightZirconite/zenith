@@ -25,4 +25,11 @@ class AutoStartPauseTest {
         assertFalse(AutoStartPause.pausesOnStop(startedByItself = false))
         assertTrue(AutoStartPause.pausesOnStop(startedByItself = false, practice = true))
     }
+
+    @Test
+    fun `out of the vehicle ends the pause however late it is heard of`() {
+        assertTrue(AutoStartPause.endedBy(sinceMs = 1_000_000, leftMs = 1_600_000))
+        // Out of the vehicle before the trip that was stopped: another trip.
+        assertFalse(AutoStartPause.endedBy(sinceMs = 1_000_000, leftMs = 900_000))
+    }
 }

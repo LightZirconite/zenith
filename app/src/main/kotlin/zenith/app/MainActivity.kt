@@ -163,7 +163,7 @@ class MainActivity : ComponentActivity() {
                 if (!showWelcome && result[Manifest.permission.ACCESS_FINE_LOCATION] == true) DriveService.start(context)
                 if (result[Manifest.permission.ACTIVITY_RECOGNITION] == true) chainBackground = true
             }
-            // "Démarrage en roulant": activity recognition first, then the location "all the time".
+            // "Démarrage automatique": activity recognition first, then the location "all the time".
             val onMotion = {
                 val details = { Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")) }
                 val activity = Motion.activityPermission()
@@ -382,6 +382,7 @@ class MainActivity : ComponentActivity() {
                     onSpotifyDisconnect = SpotifyAuth::disconnect,
                     permissions = permissions,
                     onMotionPermission = onMotion,
+                    onOverlay = { openSettings(Permissions.overlayIntent(context)) },
                     update = update,
                     onCheckUpdate = { scope.launch { Updater.checkAndDownload(context, force = true) } },
                     onWhatsNew = { scope.launch { WhatsNew.open(context) } },

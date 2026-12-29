@@ -585,15 +585,10 @@ struct SettingsView: View {
 
     /** Rows of the automatic start, shown while its master switch is on. */
     @ViewBuilder private var autoStartRows: some View {
-        SettingsToggleRow(icon: .moving, title: "Démarrage en roulant", text: motionText, on: settings.motionStart, enabled: motionAvailable) { on in
-            settings.motionStart = on
-            MotionStarter.shared.sync()
-        }
         if let missing = motionMissing {
-            SettingsSeparator()
             SettingsActionRow(label: missing, sound: .open, action: askMotionPermission)
+            SettingsSeparator()
         }
-        SettingsSeparator()
         SettingsInfoRow(icon: .shortcuts, title: "Voiture connectée", text: "Zenith démarre quand ta voiture se connecte, grâce à Raccourcis")
         SettingsSeparator()
         if LiveContainer.inside {
@@ -854,10 +849,10 @@ struct SettingsView: View {
             "Mieux vaut laisser le démarrage automatique activé."]
         if motionMissing != nil {
             parts.append("Démarrage en roulant : sans la position « Toujours » et « Mouvements et forme », iOS ne réveille pas Zenith.")
-        } else if settings.motionStart && LiveContainer.inside {
+        } else if LiveContainer.inside {
             parts.append("En roulant, Zenith se lance seul tant qu'il reste ouvert en arrière-plan. Une fois fermé, LiveContainer ne peut pas le rouvrir : " +
                 "utilise « Voiture connectée ».")
-        } else if settings.motionStart {
+        } else {
             parts.append("En roulant, Zenith se lance seul même fermé, presque sans batterie ; une notification le dit, touche-la " +
                 "pour ouvrir la petite fenêtre.")
         }
@@ -925,7 +920,7 @@ struct SettingsView: View {
     /** What can make rows come or go: the groups animate their size when it changes. */
     private var layout: [Bool] {
         [
-            settings.autoStart, settings.motionStart, permissions.location == .always, permissions.motion,
+            settings.autoStart, permissions.location == .always, permissions.motion,
             spotify.connected, permissions.appleMusic, updateAvailable, trip != nil,
         ]
     }
@@ -934,19 +929,10 @@ struct SettingsView: View {
 
     /** The permission the motion start still lacks, as the words of its row; nil when nothing is missing. */
     private var motionMissing: String? {
-        guard motionAvailable, settings.motionWanted else { return nil }
+        guard motionAvailable, settings.autoStart else { return nil }
         if permissions.location != .always { return "Autoriser la position « Toujours »" }
         if !permissions.motion { return "Autoriser « Mouvements et forme »" }
         return nil
-    }
-
-    private var motionText: String {
-        if !motionAvailable { return "Pas de coprocesseur de mouvement" }
-        if motionMissing != nil { return "Position « Toujours » requise" }
-        if settings.motionStart {
-            return LiveContainer.inside ? "Zenith sent que tu es en voiture, s'il reste ouvert en fond" : "Zenith sent que tu es en voiture, même fermé"
-        }
-        return "Désactivé : seulement par Raccourcis"
     }
 
     private func askMotionPermission() {

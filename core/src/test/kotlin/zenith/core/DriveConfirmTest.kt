@@ -54,4 +54,29 @@ class DriveConfirmTest {
         run(60, c) { t -> Triple(t * 15.0, 54.0, 5.0) }
         assertTrue(c.confirmed && !c.expired(60 * min))
     }
+
+    @Test
+    fun `a long jam keeps waiting as long as it moves, a walk does not`() {
+        // 11 km/h for 12 minutes, then the road opens.
+        val jam = DriveConfirm(0)
+        for (t in 0 until 12 * 60) {
+            assertFalse(jam.onFix(t * 1_000L, Sim.ll(0.0, t * 3.0), 11.0, 8.0))
+            assertFalse(jam.expired(t * 1_000L), "gave up at $t s")
+        }
+        val road = (0 until 10).any { t -> jam.onFix((720 + t) * 1_000L, Sim.ll(0.0, 2_160 + t * 12.0), 43.0, 8.0) }
+        assertTrue(road)
+        // Then stopped for good: five minutes after the last way done.
+        val stuck = DriveConfirm(0)
+        for (t in 0 until 6 * 60) stuck.onFix(t * 1_000L, Sim.ll(0.0, t * 3.0), 11.0, 8.0)
+        assertFalse(stuck.expired(9 * min))
+        assertTrue(stuck.expired(11 * min))
+        // A walk (5 km/h): five minutes, no more.
+        val walk = DriveConfirm(0)
+        for (t in 0 until 5 * 60) walk.onFix(t * 1_000L, Sim.ll(0.0, t * 1.4), 5.0, 8.0)
+        assertTrue(walk.expired(5 * min))
+        // Never fast enough: half an hour at most.
+        val crawl = DriveConfirm(0)
+        for (t in 0 until 30 * 60) crawl.onFix(t * 1_000L, Sim.ll(0.0, t * 3.0), 11.0, 8.0)
+        assertTrue(crawl.expired(30 * min))
+    }
 }

@@ -57,6 +57,7 @@ import zenith.core.LatLon
 import zenith.core.ParkDetector
 import zenith.core.RadarIndex
 import zenith.core.RainDetector
+import zenith.core.RideWatch
 import zenith.core.SoundNote
 import zenith.core.SpeedStabilizer
 import zenith.core.UpdateReminder
@@ -115,6 +116,8 @@ class DriveService : Service(), LocationListener {
     @Volatile
     private var hidden = false
     private var confirm: DriveConfirm? = null
+    /** Started on the way done only, no word of a vehicle from the phone ([RideWatch]): asked for a car's speed. */
+    private var seenFromAfar = false
     // Durations use the time since boot (SystemClock.elapsedRealtime): a head unit without a clock
     // battery sets its wall clock hours forward once the network comes, mid-drive.
     private var lastFixTimeMs = 0L
@@ -289,6 +292,7 @@ class DriveService : Service(), LocationListener {
         demo = origin == DriveOrigin.DEMO || intent?.action == ACTION_PRACTICE_DEMO
         // Picked up again by Android, a drive that did drive shows at once: it may stand in a jam now.
         hidden = origin == DriveOrigin.MOTION && (intent != null || UserSettings.rememberedHidden(this))
+        seenFromAfar = intent?.getBooleanExtra(EXTRA_AFAR, false) == true
         createChannel()
         val foreground = runCatching {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(null), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
@@ -421,7 +425,10 @@ class DriveService : Service(), LocationListener {
         session = DrivingSession({ live.network }, emptyList())
         recorder = TripRecorder(this)
         parking = ParkDetector(SystemClock.elapsedRealtime())
-        if (hidden) confirm = DriveConfirm(SystemClock.elapsedRealtime())
+        if (hidden) {
+            val from = SystemClock.elapsedRealtime()
+            confirm = if (seenFromAfar) DriveConfirm(from, kmh = RideWatch.RIDE_KMH) else DriveConfirm(from)
+        }
         watchWeather()
         scope.launch { live.status.collect(DriveState::data) }
         live.loadRadars { pack ->
@@ -454,6 +461,8 @@ class DriveService : Service(), LocationListener {
         }.getOrNull() ?: LocationManager.GPS_PROVIDER
         provider = used
         locationOff = runCatching { !manager.isProviderEnabled(used) }.getOrDefault(false)
+        // Nothing can prove the car moves: the waiting notification says what to turn on.
+        if (hidden && locationOff) repostNotification()
         locate(screenOn = runCatching { getSystemService(PowerManager::class.java).isInteractive }.getOrDefault(true))
         runCatching {
             val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }
@@ -614,7 +623,9 @@ class DriveService : Service(), LocationListener {
 
     /** Back on: "GPS perdu" until the first fix, which puts everything back. */
     override fun onProviderEnabled(provider: String) {
-        if (provider == this.provider) locationOff = false
+        if (provider != this.provider) return
+        locationOff = false
+        if (hidden) repostNotification()
     }
 
     /** The location turned off on the phone: said at once, not after the silence of a lost GPS. */
@@ -787,6 +798,8 @@ class DriveService : Service(), LocationListener {
         if (started) UserSettings.rememberOrigin(this, null)
         if (demo) SkyWatch.demo(false)
         DriveState.stopped()
+        // The phone rests here now: the next ride is seen from this place.
+        if (started) Motion.rest(this)
         super.onDestroy()
     }
 
@@ -829,8 +842,8 @@ class DriveService : Service(), LocationListener {
             // Waiting for the road: a quiet line, gone by itself if the car never moves.
             return NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("Zenith attend que la voiture roule")
-                .setContentText("Rien ne s'affiche tant que tu ne roules pas")
+                .setContentTitle(if (locationOff) "Active la position du téléphone" else "Zenith attend que la voiture roule")
+                .setContentText(if (locationOff) "Sans elle, Zenith ne peut pas démarrer seul" else "Rien ne s'affiche tant que tu ne roules pas")
                 .setContentIntent(open)
                 .addAction(0, "Arrêter", stop)
                 .setOngoing(true)
@@ -946,6 +959,7 @@ class DriveService : Service(), LocationListener {
         private const val ACTION_IGNORE = "zenith.app.IGNORE"
         private const val ACTION_RESTORE = "zenith.app.RESTORE"
         private const val EXTRA_RADAR = "radar"
+        private const val EXTRA_AFAR = "afar"
         private const val WEATHER_EVERY_MS = 10 * 60_000L
 
         /** How far around the car the radar cars' roads are drawn on the map. */
@@ -985,10 +999,10 @@ class DriveService : Service(), LocationListener {
             context.startForegroundService(Intent(context, DriveService::class.java).setAction(ACTION_AUTO))
         }
 
-        /** Phone riding in a vehicle (activity recognition): throws when Android forbids the start. */
-        fun startMotion(context: Context) {
+        /** Phone riding in a vehicle ([Motion]): throws when Android forbids the start. */
+        fun startMotion(context: Context, seenFromAfar: Boolean) {
             if (DriveState.running.value || DriveState.waiting.value || !canLocate(context)) return
-            context.startForegroundService(Intent(context, DriveService::class.java).setAction(ACTION_MOTION))
+            context.startForegroundService(Intent(context, DriveService::class.java).setAction(ACTION_MOTION).putExtra(EXTRA_AFAR, seenFromAfar))
         }
 
         /** Phone out of the vehicle: ends a drive the activity recognition started, once slow. */

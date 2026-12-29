@@ -51,6 +51,7 @@ import zenith.core.RadarNotice
 import zenith.core.RadarPack
 import zenith.core.RainDetector
 import zenith.core.ReleaseNotes
+import zenith.core.RideWatch
 import zenith.core.RoadNetwork
 import zenith.core.RoadSegment
 import zenith.core.RoadSketch
@@ -282,7 +283,21 @@ object Bridge {
     fun parkDetector(startMs: Long): ParkDetector = ParkDetector(startMs)
 
     /** A drive started by itself, hidden until the GPS proves the car moves: see DriveConfirm. */
-    fun driveConfirm(startMs: Long): DriveConfirm = DriveConfirm(startMs)
+    fun driveConfirm(startMs: Long, seenFromAfar: Boolean): DriveConfirm =
+        if (seenFromAfar) DriveConfirm(startMs, kmh = RideWatch.RIDE_KMH) else DriveConfirm(startMs)
+
+    /** A place where iOS saw the phone, the app closed, kept as a text between two wakes. [accuracyM] / [speedKmh] -1 unknown. */
+    fun ridePlace(lat: Double, lon: Double, ms: Long, accuracyM: Double, speedKmh: Double): RideWatch.Place =
+        RideWatch.Place(LatLon(lat, lon), ms, accuracyM.takeIf { it >= 0 }, speedKmh.takeIf { it >= 0 })
+
+    /** Does the phone ride at [place], seen from [before] (null: the first)? */
+    fun riding(place: RideWatch.Place, before: RideWatch.Place?): Boolean = RideWatch.riding(place, before)
+
+    /** Still around [before] until [place]: the trip before is over, whatever iOS said of it. */
+    fun rideRested(before: RideWatch.Place, place: RideWatch.Place): Boolean = RideWatch.rested(before.ms, place.ms)
+
+    /** The phone went away from [from], where a drive ended without ever driving. */
+    fun rideAway(from: RideWatch.Place, place: RideWatch.Place): Boolean = RideWatch.away(from, place)
 
     /** True: this fix confirms the drive. [speedKmh] / [accuracyM] -1 unknown. */
     fun confirmOnFix(c: DriveConfirm, timeMs: Long, lat: Double, lon: Double, speedKmh: Double, accuracyM: Double): Boolean =
@@ -728,6 +743,8 @@ object Bridge {
     fun fluidityTitle(): String = Fluidity.Choice.TITLE
 
     fun fluidityFooter(): String = Fluidity.Choice.FOOTER
+
+    fun fluiditySummary(): String = Fluidity.Choice.SUMMARY
 
     /** Under a setting whose effect the level leaves out... */
     fun fluidityLeftOut(): String = Fluidity.Choice.LEFT_OUT
