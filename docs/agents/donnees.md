@@ -1,6 +1,6 @@
 # Données : sources, pipeline, fusion, publication
 
-Fiche pour les agents : la fabrication des données (dossier `pipeline/`, workflows `data.yml` et `radars.yml`). Les règles valables pour toute tâche sont dans `AGENTS.md`. Les formats des fichiers publiés (table de la release `data`, segment de tuile, clés `hazards` et `patrols`, zone, champs `dir` / `toward` / `axis`) sont dans `docs/agents/architecture.md` ; ce que l'app fait des données est dans `docs/agents/alertes.md`.
+Fiche pour les agents : la fabrication des données (dossier `pipeline/`, workflows `data.yml`, `radars.yml` et `wake.yml`). Les règles valables pour toute tâche sont dans `AGENTS.md`. Les formats des fichiers publiés (table de la release `data`, segment de tuile, clés `hazards` et `patrols`, zone, champs `dir` / `toward` / `axis`) sont dans `docs/agents/architecture.md` ; ce que l'app fait des données est dans `docs/agents/alertes.md`.
 
 ## À ne pas casser
 
@@ -42,18 +42,21 @@ Licences à citer : OpenStreetMap (ODbL), data.gouv.fr (Licence Ouverte).
 - Tâche `abroad`, groupe `data-abroad`, une fois par mois (fichier de 28 jours ou plus, champ `generated`) : extraits Geofabrik de Belgique, Luxembourg, Pays-Bas, Allemagne, Suisse, Autriche, Italie, Monaco, Espagne, Andorre et Portugal, filtrés un par un, fusionnés, puis la même étape `osm` → `osm_abroad.json`. Tous les pays ou rien. Contrôlé par `check_data.py osm --abroad`.
 - Tâche de fusion, groupe `data-release` : `merge` puis `check_data.py radars`, publie `radars.json`, `official.json`, `radars_abroad.json` et les copies `.gz` des deux listes de radars, que les applis téléchargent.
 - Dernière tâche : relance la chaîne `radars` si aucun passage ne tourne.
-- Geofabrik refuse parfois la connexion quelques minutes : `curl --retry 8 --retry-delay 90 --retry-all-errors`.
+- Geofabrik refuse parfois la connexion quelques minutes : `curl --retry 8 --retry-delay 90 --retry-all-errors`. Il lui arrive aussi de ne plus rien envoyer sans raccrocher (trois heures perdues le 14/12/2026, jusqu'à la limite du job) : sous 100 ko/s pendant deux minutes, le téléchargement est coupé et repris (`--speed-limit`, `--speed-time`).
 
 ### `radars.yml` (récolte Lufop et fusion)
 
-- Tâche `delay` : attente aléatoire (jusqu'à 45 min), hors du groupe.
-- Tâche `radars`, groupe `data-release` : récolte Lufop, sauvegarde de la base, `merge`, `check_data.py radars`, publication de `radars.json`, `official.json`, `radars_abroad.json`, des copies `.gz` des deux listes, de `lufop.json.enc` et sa copie.
+- Tâche `guard` : refuse une autre branche que `main`, hors du groupe (un lancement sur une branche y prendrait la place d'un vrai passage en attente).
+- Tâche `radars`, groupe `data-release` : récolte Lufop, sauvegarde de la base, `merge`, `check_data.py radars`, publication de `radars.json`, `official.json`, `radars_abroad.json`, des copies `.gz` des deux listes, de `lufop.json.enc` et sa copie. Dernière étape, une fois tout publié : « France relue à temps ? » (voir « La récolte »).
 - Tâche `next`, hors du groupe : dort 3 h à 4 h 50 (pour tenir dans les 6 h d'une tâche), puis relance `radars.yml` (`workflow_dispatch`, `chained=true` : une part aléatoire du quota, pas tout). Elle reste « en cours » pendant sa pause : c'est normal, son nom d'étape le dit.
 - Lancement manuel sans `chained` : `all`, tout le quota restant d'un coup.
 
 ### Pourquoi la chaîne se relance seule
 
-- **Les crons GitHub ne partent pas de façon fiable** (aucune exécution `schedule` pendant 27 h au 28/10/2026). On ne compte pas dessus : les crons gardés dans les deux fichiers ne servent que s'ils se mettent un jour à partir.
+- **Les crons GitHub ne partent pas de façon fiable** (aucune exécution `schedule` pendant 27 h au 28/10/2026 ; plusieurs par jour, en retard, en décembre). On ne compte pas dessus : la chaîne est le moteur, les crons une seconde chance.
+- **Les crons sont tous dans `wake.yml`**, qui ne fait que lancer `radars.yml` (six fois par jour, après une attente au hasard de 45 min au plus) et `data.yml` (le lundi). GitHub désactive les workflows programmés d'un dépôt public resté 60 jours sans activité, et un workflow désactivé ne se lance plus du tout, même par la chaîne. Ne pas remettre de `schedule` dans `radars.yml` ni `data.yml`. D'après la doc de GitHub, seul `wake.yml` s'éteindrait alors ; un clic sur « Enable workflow » (onglet Actions) ou un changement de ses crons le rallume.
+- Ne pas simuler d'activité (commit vide, réactivation automatique) pour échapper à cette règle : GitHub a bloqué une action qui le faisait, et tout le projet est sur ce dépôt.
+- **Prévenir l'auteur** : GitHub écrit à l'auteur quand un passage programmé échoue, pas quand le passage a été lancé par un autre workflow. Une fois par jour (cron de 13 h 36), `wake.yml` échoue donc exprès si le dernier passage de `radars.yml` ou de `data.yml` a échoué.
 - `next` s'arrête s'il existe un passage plus récent : plusieurs `next` peuvent dormir en même temps, il ne reste qu'une chaîne.
 - `next` lance aussi `data.yml` quand le `manifest.json` de la release a plus de 7 jours (ou manque, ou ne se relit pas) et qu'aucun `data.yml` ne tourne. La relance de la chaîne passe avant ce contrôle.
 - Les deux workflows se raniment l'un l'autre. Un push de `radars.yml` sur `main` ou un lancement manuel relance la chaîne si elle casse.
@@ -155,7 +158,9 @@ Un refus arrête le job et laisse en ligne les fichiers d'avant ; le journal don
 ### La récolte (`harvest_lufop.py`)
 
 - La base garde l'heure de chaque appel des dernières 24 h (`calls`) : jamais plus de 150 sur 24 h glissantes. Un appel compte dès qu'il part.
-- Chaque passage enchaîné prend une part aléatoire (30 à 60 appels, `RUN_SHARE`), avec des pauses aléatoires de 6,5 à 15 s, et s'arrête à la première erreur.
+- Chaque passage enchaîné prend une part aléatoire (30 à 60 appels, `RUN_SHARE`), avec des pauses aléatoires de 6,5 à 15 s.
+- **Lent n'est pas refusé** (`slow`) : une réponse trop lente, coupée ou en erreur 5xx laisse la zone pour le lendemain et passe à la suivante après 45 s de plus ; trois d'affilée (`MAX_SLOW`) arrêtent le passage. Un refus (403, quota, message d'erreur) l'arrête aussitôt. Dans tous les cas, l'appel compte dans la part et dans le quota. Ne pas revenir à l'arrêt à la première erreur : du 27 au 29/12/2026, une réponse lente sur quinze a suffi à faire tomber la récolte à 85 appels par jour, sans rien signaler.
+- **France relue à temps** (`harvest_lufop.py check`) : une zone française est due chaque semaine ; dès qu'une seule dépasse 10 jours (`FRANCE_LATE_S`), le passage devient rouge, après avoir tout publié. Il faut environ 70 appels par jour pour tenir la semaine.
 - La grille couvre l'Europe de l'Ouest (35,9–55,1° N, 9,6° O–19° E ; `GRID_VERSION` 2), pas de 60 km, cercles de 45 km, découpés quand une zone est saturée (200 résultats), jusqu'à 2 km.
 - **La France d'abord** (`--france manifest.json` : une zone est française si elle atteint une tuile de routes françaises). Ordre des appels : françaises jamais lues, françaises lues il y a plus d'une semaine, étrangères jamais lues, étrangères lues il y a plus d'un mois (six mois pour une zone vide : la mer). Le reste du quota relit la France (plus d'un jour), puis l'étranger (plus d'une semaine).
 - **Réponse vide suspecte** : une zone où la base connaît au moins 10 radars (`DROP_MIN_COUNT`) et qui en rend moins de la moitié compte comme un appel raté (rien n'est marqué disparu, le passage s'arrête). La baisse est acceptée si elle se confirme 3 jours plus tard (`CONFIRM_S`).

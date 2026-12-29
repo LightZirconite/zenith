@@ -81,7 +81,7 @@ ios/        iPhone, Swift + SwiftUI : le portage de app/, fichier par fichier (m
 sounds/     Les sons et la voix enregistrée, les mêmes pour les deux applis (fabriqués par scripts/sounds.py et voice.py).
 pipeline/   Python : fabrique les fichiers de radars et de routes.
 scripts/    Outils de la CI (notes de version, source de l'iPhone, fichiers d'une release).
-.github/workflows/  release.yml (push sur main → APK publié), ios.yml (IPA), build-apk.yml (compiler une branche), data.yml et radars.yml (données).
+.github/workflows/  release.yml (push sur main → APK publié), ios.yml (IPA), build-apk.yml (compiler une branche), data.yml, radars.yml et wake.yml (données).
 ```
 
 ## Les fiches : lis celle du sujet avant d'y toucher
