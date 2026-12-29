@@ -1,5 +1,7 @@
 package zenith.core
 
+import kotlin.math.abs
+
 /**
  * The alert island: radars are not drawn as cards on the drive screen any more, the island grows out
  * of the camera (the Dynamic Island on iPhone, the punch hole on Android) and says what matters now.
@@ -54,6 +56,37 @@ object Island {
         if (speedKmh == null || limitKmh == null || speedKmh <= limitKmh) return null
         return "${speedKmh - limitKmh} km/h au-dessus"
     }
+
+    /** Android's camera in the middle of the top of the screen (dp): the width no word goes under, centred, and how low its middle is. */
+    data class Camera(val width: Float, val centerY: Float)
+
+    /**
+     * The camera cut out of a screen [screen] wide, from the bounds the system gives; null when it is
+     * off to a side, or too wide to write beside. Before Android 12 those bounds start at the screen's
+     * edge however low the hole is: a hole is round, so its middle is half its width above their bottom.
+     */
+    fun camera(left: Float, top: Float, right: Float, bottom: Float, screen: Float): Camera? {
+        val wide = right - left
+        val room = wide + 2 * abs((left + right) / 2 - screen / 2) + 2 * CAMERA_CLEAR
+        if (wide <= 0 || room > screen / 3) return null
+        return Camera(room, if (top <= 0 && bottom - top > wide) bottom - wide / 2 else (top + bottom) / 2)
+    }
+
+    /** The island at rest is as high as the iPhone's, or less around a camera near the edge: the hole stays in its middle. */
+    fun restHeight(cameraY: Float): Float = (2 * (cameraY - EDGE)).coerceIn(REST_MIN, REST_MAX)
+
+    /** The top of the island, whatever its size: it grows down from there. */
+    fun top(cameraY: Float): Float = maxOf(EDGE, cameraY - restHeight(cameraY) / 2)
+
+    /** Between the camera and the words beside it. */
+    private const val CAMERA_CLEAR = 4f
+
+    /** Least room between the screen's edge and the island. */
+    private const val EDGE = 4f
+
+    /** The height of the iPhone's Dynamic Island. */
+    private const val REST_MAX = 37f
+    private const val REST_MIN = 30f
 }
 
 /** The speed ring around the digits: it fills with the speed, a tick marks the limit. */

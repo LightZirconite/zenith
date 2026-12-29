@@ -1,9 +1,11 @@
 package zenith.app
 
+import android.graphics.Path
+import android.graphics.RectF
 import android.os.Build
 import android.view.RoundedCorner
+import android.view.View
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -15,7 +17,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,11 +47,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -57,9 +61,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import zenith.core.ActiveAlert
@@ -69,6 +76,7 @@ import zenith.core.HazardAhead
 import zenith.core.Island
 import zenith.core.SectionStatus
 import zenith.core.SoundNote
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import zenith.core.Moves
@@ -103,8 +111,19 @@ private sealed interface IslandContent {
 /** The room of the time and the battery, on both sides of the island at rest. */
 private val CORNERS_ROOM = 182.dp
 
-/** Least room on each side of the camera for the speed, or a radar's distance. */
+/** The island at rest beside the camera, as on the iPhone. */
+private val REST_BESIDE = 154.dp
+
+/** Least room on each side of the camera for the speed, or a radar's distance; under [REST_WIDE], in smaller words. */
 private val REST_SIDE = 54.dp
+private val REST_WIDE = 62.dp
+
+/** Under the camera's row, the room of « Annuler » and of a note. */
+private val IGNORED_ROW = 48.dp
+private val NOTE_ROW = 44.dp
+
+/** Where the island sits without a camera in the middle. */
+private val PLAIN_TOP = 7.dp
 
 /** Up to this many letters, a note fits a shorter island. */
 private const val NOTE_SHORT = 26
@@ -122,7 +141,8 @@ private val IGNORE_GAP = 8.dp
  * over the map, beside the speed ([Cockpit.mapRoomAcross]). [passedAtMs] changes at each radar or section passed.
  * Under a radar's island, « Ignorer » ([onIgnore], with the radar's id); the island then says so for a
  * moment, with « Annuler » ([onRestore]). Upright with a camera in the middle, it stays there at rest,
- * the speed on its left, the next radar or the limit on its right, as on the iPhone.
+ * the speed on its left, the next radar or the limit on its right, as on the iPhone: same sizes, same
+ * pure black, in which the camera's hole disappears. No word ever goes under the hole.
  */
 @Composable
 fun AlertIsland(
@@ -164,16 +184,8 @@ fun AlertIsland(
         Island.State.NONE -> if (rest) IslandContent.Rest(s) else IslandContent.None
     }
 
-    // Where the camera is: the island is born there. A punch hole off to a side (or none, or
-    // before Android 9): the island sits at the top in the middle.
     val view = LocalView.current
     val density = LocalDensity.current
-    val hole = remember(view, landscape) {
-        if (Build.VERSION.SDK_INT < 28) null
-        else view.rootWindowInsets?.displayCutout?.boundingRects
-            ?.firstOrNull { it.top <= 0 && it.width() < view.width / 3 && kotlin.math.abs(it.centerX() - view.width / 2) < view.width / 8 }
-    }
-    val holeCenterY = with(density) { hole?.exactCenterY()?.toDp() } ?: 22.dp
     // The screen's own rounded corner: the grown island keeps its corners inside it. Before
     // Android 12 the radius is unknown: a cautious one (a square screen only gets a little lower).
     val screenCorner = remember(view) {
@@ -183,27 +195,35 @@ fun AlertIsland(
             32.dp
         }
     }
+    // Read here so that new insets (a rotation) look for the camera again.
+    val cutout = WindowInsets.displayCutout.getTop(density)
     BoxWithConstraints(modifier.fillMaxSize()) {
         // Across, there is no height for it above the speed: the map's side of the panel is its room.
         val room = if (landscape) Cockpit.mapRoomAcross(maxWidth.value, maxHeight.value).dp else maxWidth
         val bigWidth = minOf(room - 24.dp, if (landscape) 420.dp else 370.dp)
-        // At rest, between the time and the battery, which stay beside it. Not around a camera off the
-        // middle or too wide for the words: nothing is written under it.
-        val camera = with(density) { hole?.width()?.toDp() } ?: 0.dp
-        val centered = hole != null && with(density) { kotlin.math.abs(hole.centerX() - view.width / 2).toDp() } < 12.dp
-        val restWidth = minOf(maxWidth - CORNERS_ROOM, camera + 160.dp)
-        val side = (restWidth - camera) / 2 - 14.dp
-        val rest = !landscape && centered && side >= REST_SIDE
+        // The island is born on the camera. A punch hole off to a side (or none, or before Android 9): at
+        // the top in the middle, and hidden at rest.
+        val screen = maxWidth
+        val camera = remember(view, landscape, cutout, screen) { if (landscape) null else islandCamera(view, density, screen) }
+        val clear = (camera?.width ?: 0f).dp
+        val row = camera?.let { Island.restHeight(it.centerY).dp } ?: 37.dp
+        // At rest, between the time and the battery, which stay beside it.
+        val restWidth = minOf(screen - CORNERS_ROOM, clear + REST_BESIDE)
+        val side = (restWidth - clear) / 2 - 14.dp
+        val rest = camera != null && side >= REST_SIDE
         val content = content(rest)
+        val noteWidth = if ((note?.text?.length ?: 0) > NOTE_SHORT) 340.dp else 270.dp
         val (w, h, r) = when (state) {
-            Island.State.NONE -> Triple(if (rest) restWidth else 30.dp, 30.dp, 15.dp)
-            Island.State.APPROACH -> Triple(bigWidth, 88.dp, 30.dp)
-            Island.State.SLOW_DOWN -> Triple(bigWidth, 136.dp, 32.dp)
-            Island.State.SECTION -> Triple(bigWidth, 110.dp, 32.dp)
-            Island.State.PASSED -> Triple(230.dp, 37.dp, 19.dp)
-            Island.State.HAZARD -> Triple(minOf(bigWidth, 290.dp), 40.dp, 20.dp)
-            Island.State.IGNORED -> Triple(minOf(bigWidth, 290.dp), 48.dp, 24.dp)
-            Island.State.NOTE -> Triple(minOf(bigWidth, if (note!!.text.length > NOTE_SHORT) 340.dp else 270.dp), 48.dp, 24.dp)
+            Island.State.NONE -> if (rest) Triple(restWidth, row, row / 2) else Triple(30.dp, 30.dp, 15.dp)
+            Island.State.APPROACH -> Triple(bigWidth, 88.dp, 36.dp)
+            Island.State.SLOW_DOWN -> Triple(bigWidth, 136.dp, 40.dp)
+            Island.State.SECTION -> Triple(bigWidth, 110.dp, 38.dp)
+            // Around the camera the words need room on both sides of it.
+            Island.State.PASSED -> Triple(if (camera != null) minOf(bigWidth, clear + 220.dp) else 230.dp, row, row / 2)
+            Island.State.HAZARD -> if (camera != null) Triple(minOf(bigWidth, clear + 310.dp), row, row / 2) else Triple(minOf(bigWidth, 290.dp), 40.dp, 20.dp)
+            // Under the camera: « Annuler » needs its whole height, a note stays in one piece.
+            Island.State.IGNORED -> if (camera != null) Triple(minOf(bigWidth, 290.dp), row + IGNORED_ROW, 36.dp) else Triple(minOf(bigWidth, 290.dp), 48.dp, 24.dp)
+            Island.State.NOTE -> if (camera != null) Triple(minOf(bigWidth, noteWidth), row + NOTE_ROW, 34.dp) else Triple(minOf(bigWidth, noteWidth), 48.dp, 24.dp)
         }
         val grow = Moves.ARRIVE.spec<Dp>()
         val width by animateDpAsState(w, grow, label = "islandW")
@@ -211,43 +231,14 @@ fun AlertIsland(
         val radius by animateDpAsState(r, grow, label = "islandR")
         val seen = up || rest
         val shown by animateFloatAsState(if (seen) 1f else 0f, tween(if (!seen) Moves.FADE_IN_MS else Moves.FADE_OUT_MS), label = "islandAlpha")
-        val halo by animateColorAsState(
-            when (state) {
-                Island.State.APPROACH -> IslandOrange
-                Island.State.SLOW_DOWN -> IslandRed
-                Island.State.SECTION -> IslandBlue
-                Island.State.PASSED -> if (passedFlash) IslandRed else IslandGreen
-                Island.State.HAZARD -> IslandYellow
-                Island.State.IGNORED -> IslandDim
-                Island.State.NOTE -> if (note!!.warn) IslandRed else IslandOrange
-                Island.State.NONE -> Color.Transparent
-            },
-            tween(Moves.FADE_IN_MS),
-            label = "islandHalo",
-        )
-        val top = if (landscape) ACROSS_TOP else maxOf((holeCenterY - 15.dp).coerceAtLeast(4.dp), cornerSafeTop(maxWidth, width, radius, screenCorner))
+        val top = if (landscape) ACROSS_TOP else maxOf(camera?.let { Island.top(it.centerY).dp } ?: PLAIN_TOP, cornerSafeTop(maxWidth, width, radius, screenCorner))
         val shape = RoundedCornerShape(radius)
-        val glow = if (state == Island.State.SLOW_DOWN) 0.5f else 0.32f
         Box(
             Modifier
                 .offset { IntOffset(((room - width) / 2).roundToPx(), top.roundToPx()) }
                 .size(width, height)
                 .alpha(shown)
-                // Its colour as a soft light under it, no outline: the island stays a clean black shape.
-                .drawBehind {
-                    drawRect(
-                        Brush.radialGradient(
-                            0f to halo.copy(alpha = halo.alpha * glow),
-                            1f to Color.Transparent,
-                            center = Offset(size.width / 2, size.height * 0.75f),
-                            radius = size.width * 0.62f,
-                        ),
-                        topLeft = Offset(-size.width * 0.15f, 0f),
-                        size = Size(size.width * 1.3f, size.height + size.width * 0.62f),
-                    )
-                }
-                .background(Brush.verticalGradient(listOf(Color(0xFF111115), Color.Black)), shape)
-                .border(0.5.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.1f), Color.Transparent)), shape)
+                .background(Color.Black, shape)
                 .clip(shape)
                 .semantics {
                     liveRegion = LiveRegionMode.Polite
@@ -262,11 +253,11 @@ fun AlertIsland(
             ) { shownContent ->
                 Box(mist(ISLAND_WORDS_MS)) {
                 when (shownContent) {
-                    is IslandContent.Approach -> Approach(shownContent)
-                    is IslandContent.SlowDown -> SlowDown(shownContent)
-                    is IslandContent.Section -> SectionUnderWay(shownContent.section)
-                    is IslandContent.Passed -> Passed(shownContent.flash)
-                    is IslandContent.Hazard -> HazardRow(shownContent.hazard)
+                    is IslandContent.Approach -> Approach(shownContent, clear)
+                    is IslandContent.SlowDown -> SlowDown(shownContent, clear)
+                    is IslandContent.Section -> SectionUnderWay(shownContent.section, clear)
+                    is IslandContent.Passed -> Passed(shownContent.flash, clear)
+                    is IslandContent.Hazard -> HazardRow(shownContent.hazard, clear)
                     is IslandContent.Ignored -> IgnoredRow(shownContent.text, onRestore)
                     is IslandContent.Note -> NoteRow(shownContent.note)
                     is IslandContent.Rest -> RestRow(shownContent.s, side)
@@ -302,6 +293,24 @@ private fun IgnoreButton(onClick: () -> Unit) {
         Spacer(Modifier.width(8.dp))
         Text("Ignorer", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
+}
+
+/** The camera's hole in the middle of the top of the screen; its real outline from Android 12, else the area the system keeps for it. */
+private fun islandCamera(view: View, density: Density, screen: Dp): Island.Camera? {
+    if (Build.VERSION.SDK_INT < 28) return null
+    val cutout = view.rootWindowInsets?.displayCutout ?: return null
+    val area = cutout.boundingRects.filter { it.top <= 0 }.minByOrNull { abs(it.exactCenterX() - view.width / 2f) } ?: return null
+    val bounds = RectF(area)
+    if (Build.VERSION.SDK_INT >= 31) {
+        // The outline holds the cut-outs of every side: only this one's.
+        val outline = cutout.cutoutPath?.let { Path(it) }
+        val here = Path().apply { addRect(RectF(area), Path.Direction.CW) }
+        if (outline != null && outline.op(here, Path.Op.INTERSECT) && !outline.isEmpty) {
+            @Suppress("DEPRECATION")
+            outline.computeBounds(bounds, true)
+        }
+    }
+    return with(density) { Island.camera(bounds.left.toDp().value, bounds.top.toDp().value, bounds.right.toDp().value, bounds.bottom.toDp().value, screen.value) }
 }
 
 /**
@@ -346,39 +355,70 @@ private fun RadarTile(color: Color, size: Dp = 26.dp) {
 }
 
 @Composable
-private fun Distance(m: Double) {
+private fun Distance(m: Double, size: TextUnit = 20.sp) {
     val text = distanceText(m)
     val number = text.substringBeforeLast(' ')
     val unit = text.substringAfterLast(' ')
     Row(verticalAlignment = Alignment.Bottom) {
-        Text(number, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = Digits, maxLines = 1, softWrap = false)
+        Text(number, color = Color.White, fontSize = size, fontWeight = FontWeight.Bold, fontFamily = Digits, maxLines = 1, softWrap = false)
         Text(" $unit", color = IslandDim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.padding(bottom = 2.dp))
     }
 }
 
 @Composable
-private fun Bar(progress: Float, color: Color, modifier: Modifier) {
+private fun Bar(progress: Float, color: Color, modifier: Modifier, height: Dp = 5.dp) {
     val p by animateFloatAsState(progress, Moves.GLIDE.spec(), label = "islandBar")
-    Box(modifier.height(5.dp).background(Color.White.copy(alpha = 0.14f), CircleShape)) {
+    Box(modifier.height(height).background(Color.White.copy(alpha = 0.14f), CircleShape)) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(p).background(color, CircleShape))
     }
 }
 
-/** The top row of a radar: its camera and kind at the left, the distance at the right. */
+/**
+ * The words on both sides of the camera, which keeps [clear] free in the middle, each at its end;
+ * without a camera, the left side takes what the right one leaves.
+ */
 @Composable
-private fun RadarRow(a: ActiveAlert) {
-    Row(Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        RadarTile(Color(radarColorArgb(a.radar.type)))
-        Spacer(Modifier.width(9.dp))
-        Text(a.radar.type.label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Distance(a.distanceM)
+private fun AroundCamera(clear: Dp, modifier: Modifier, left: @Composable RowScope.() -> Unit, right: @Composable RowScope.() -> Unit) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, content = left)
+        Spacer(Modifier.width(clear.coerceAtLeast(8.dp)))
+        Row(if (clear > 0.dp) Modifier.weight(1f) else Modifier, Arrangement.End, Alignment.CenterVertically, content = right)
     }
 }
 
+/** A name in the island, on two lines or smaller rather than cut. */
 @Composable
-private fun Approach(c: IslandContent.Approach) {
+private fun IslandName(text: String, size: Int, lines: Int = 1, color: Color = Color.White) {
+    Text(
+        text,
+        color = color,
+        fontWeight = FontWeight.SemiBold,
+        lineHeight = 1.1.em,
+        maxLines = lines,
+        overflow = TextOverflow.Ellipsis,
+        autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = size.sp, stepSize = 0.5.sp),
+    )
+}
+
+/** The top row of a radar: its camera and kind at the left, the distance at the right. */
+@Composable
+private fun RadarRow(a: ActiveAlert, clear: Dp, inset: Dp) {
+    AroundCamera(
+        clear,
+        Modifier.fillMaxWidth().height(46.dp).padding(horizontal = inset),
+        left = {
+            RadarTile(Color(radarColorArgb(a.radar.type)))
+            Spacer(Modifier.width(9.dp))
+            IslandName(a.radar.type.label, 15, lines = 2)
+        },
+        right = { Distance(a.distanceM) },
+    )
+}
+
+@Composable
+private fun Approach(c: IslandContent.Approach, clear: Dp) {
     Column(Modifier.fillMaxSize()) {
-        RadarRow(c.alert)
+        RadarRow(c.alert, clear, 18.dp)
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 6.dp).height(28.dp), verticalAlignment = Alignment.CenterVertically) {
             c.detail?.let {
                 Text(it, color = IslandDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -394,40 +434,57 @@ private fun Approach(c: IslandContent.Approach) {
 }
 
 @Composable
-private fun SlowDown(c: IslandContent.SlowDown) {
+private fun SlowDown(c: IslandContent.SlowDown, clear: Dp) {
     Column(Modifier.fillMaxSize()) {
-        RadarRow(c.alert)
+        RadarRow(c.alert, clear, 20.dp)
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Ralentis", color = IslandRed, fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp, maxLines = 1)
                 c.over?.let { Text(it, color = IslandPale, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
             }
             c.alert.limitKmh?.let {
-                Box(Modifier.size(64.dp).background(IslandRed.copy(alpha = 0.22f), CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(62.dp).background(IslandRed.copy(alpha = 0.25f), CircleShape), contentAlignment = Alignment.Center) {
                     LimitSign(it, uncertain = false, size = 52.dp)
                 }
             }
         }
-        Bar(c.progress, IslandRed, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp))
+        Bar(c.progress, IslandRed, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp))
     }
 }
 
 @Composable
-private fun SectionUnderWay(s: SectionStatus) {
+private fun SectionUnderWay(s: SectionStatus, clear: Dp) {
     val slowDown = s.lost || s.targetKmh < s.limitKmh
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(26.dp).background(Color(0xFFBF5AF2), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                Icon(Glyphs.section, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-            }
-            Spacer(Modifier.width(9.dp))
-            Text("Tronçon", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text("encore ", color = IslandDim, fontSize = 13.sp)
-            Distance(s.remainingM)
-        }
+        AroundCamera(
+            clear,
+            Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 18.dp),
+            left = {
+                Box(Modifier.size(26.dp).background(Color(0xFFBF5AF2), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Glyphs.section, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                }
+                Spacer(Modifier.width(9.dp))
+                IslandName("Tronçon", 15)
+            },
+            right = {
+                Text("encore ", color = IslandDim, fontSize = 13.sp, maxLines = 1, softWrap = false)
+                Distance(s.remainingM, 18.sp)
+            },
+        )
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("${s.averageKmh.roundToInt()} km/h", color = if (slowDown) IslandRed else Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = Digits, maxLines = 1)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        s.averageKmh.roundToInt().toString(),
+                        color = if (slowDown) IslandRed else Color.White,
+                        fontSize = 30.sp,
+                        lineHeight = 32.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = Digits,
+                        maxLines = 1,
+                    )
+                    Text(" km/h", color = IslandDim, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(bottom = 3.dp))
+                }
                 Text(
                     when {
                         s.lost -> "Moyenne trop haute : elle finira au-dessus de ${s.limitKmh}"
@@ -435,41 +492,62 @@ private fun SectionUnderWay(s: SectionStatus) {
                         else -> "Moyenne bonne : roule jusqu'à ${s.limitKmh}"
                     },
                     color = IslandDim,
-                    fontSize = 13.sp,
+                    lineHeight = 1.1.em,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 0.5.sp),
                 )
             }
-            Spacer(Modifier.width(10.dp))
-            LimitSign(s.limitKmh, uncertain = false, size = 40.dp)
+            Spacer(Modifier.width(12.dp))
+            LimitSign(s.limitKmh, uncertain = false, size = 44.dp)
         }
+        Spacer(Modifier.weight(1f))
         val progress = (1 - s.remainingM / s.lengthM).toFloat().coerceIn(0f, 1f)
-        Bar(progress, Color.White, Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 4.dp))
+        Bar(progress, Color.White, Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 9.dp), height = 3.dp)
     }
 }
 
+/** The small round sign at the start of a short island. */
 @Composable
-private fun Passed(flash: Boolean) {
-    val color = if (flash) IslandRed else IslandGreen
-    Row(Modifier.fillMaxSize().padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Box(Modifier.size(22.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Glyphs.check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(13.dp))
-        }
-        Text(if (flash) "Trop vite au radar" else "Radar passé", color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+private fun Badge(icon: ImageVector, color: Color, tint: Color = Color.Black, size: Dp = 22.dp) {
+    Box(Modifier.size(size).background(color, CircleShape), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.6f))
     }
+}
+
+/** The small "Radar passé" (red "Trop vite au radar" if it would have flashed), its words around the camera. */
+@Composable
+private fun Passed(flash: Boolean, clear: Dp) {
+    val color = if (flash) IslandRed else IslandGreen
+    val around = clear > 0.dp
+    AroundCamera(
+        clear,
+        Modifier.fillMaxSize().padding(start = if (around) 12.dp else 8.dp, end = if (around) 12.dp else 16.dp),
+        left = {
+            Badge(Glyphs.check, color)
+            if (around) {
+                Spacer(Modifier.width(8.dp))
+                IslandName(if (flash) "Trop vite" else "Radar", 14, color = color)
+            }
+        },
+        right = { IslandName(if (!around) (if (flash) "Trop vite au radar" else "Radar passé") else if (flash) "au radar" else "passé", 14, color = color) },
+    )
 }
 
 /** A danger of the road ahead: a yellow warning sign, what it is, how far. */
 @Composable
-private fun HazardRow(h: HazardAhead) {
-    Row(Modifier.fillMaxSize().padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(24.dp).background(IslandYellow, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Glyphs.warning, contentDescription = null, tint = Color.Black, modifier = Modifier.size(15.dp))
-        }
-        Spacer(Modifier.width(9.dp))
-        Text(h.kind.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text(distanceText(h.distanceM), color = IslandYellow, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-    }
+private fun HazardRow(h: HazardAhead, clear: Dp) {
+    val around = clear > 0.dp
+    AroundCamera(
+        clear,
+        Modifier.fillMaxSize().padding(start = if (around) 12.dp else 8.dp, end = if (around) 12.dp else 16.dp),
+        left = {
+            Badge(Glyphs.warning, IslandYellow)
+            Spacer(Modifier.width(8.dp))
+            IslandName(h.kind.label, 14)
+        },
+        right = { Text(distanceText(h.distanceM), color = IslandYellow, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) },
+    )
 }
 
 /** Nothing to announce: the speed on the left of the camera; the next radar on the road, else the limit, on the right. */
@@ -478,52 +556,56 @@ private fun RestRow(s: DriveSnapshot?, side: Dp) {
     val live by DriveState.liveSpeed.collectAsState()
     val outage by DriveState.gpsOutage.collectAsState()
     val speed = if (outage != null) null else live ?: s?.speedKmh
+    // On a narrow screen the words get smaller, before touching the camera.
+    val wide = side >= REST_WIDE
     Row(Modifier.fillMaxSize().padding(horizontal = 10.dp).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.width(side), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 speed?.toString() ?: "--",
                 color = speedColor(speed, s?.limitKmh),
-                fontSize = 15.sp,
+                fontSize = if (wide) 16.sp else 15.sp,
                 fontWeight = FontWeight.ExtraBold,
                 fontFamily = Digits,
                 maxLines = 1,
                 softWrap = false,
             )
-            Text(" km/h", color = IslandDim, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+            Text(" km/h", color = IslandDim, fontSize = if (wide) 10.sp else 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
         }
         Spacer(Modifier.weight(1f))
         Row(Modifier.width(side), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
             val next = s?.upcoming
             if (next != null) {
-                RadarTile(Color(radarColorArgb(next.radar.type)), 15.dp)
+                RadarTile(Color(radarColorArgb(next.radar.type)), if (wide) 16.dp else 15.dp)
                 Spacer(Modifier.width(4.dp))
-                Text(distanceText(next.distanceM), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = Digits, maxLines = 1, softWrap = false)
+                Text(distanceText(next.distanceM), color = Color.White, fontSize = if (wide) 13.sp else 12.sp, fontWeight = FontWeight.Bold, fontFamily = Digits, maxLines = 1, softWrap = false)
             } else {
-                s?.limitKmh?.let { LimitSign(it, uncertain = s.limitSource.isGuess(), size = 22.dp) }
+                s?.limitKmh?.let { LimitSign(it, uncertain = s.limitSource.isGuess(), size = if (wide) 24.dp else 22.dp) }
             }
         }
     }
 }
 
-/** Why a sound was just heard, the voice being off: a bell, a few words; on two lines rather than cut. */
+/** Why a sound was just heard, the voice being off: a bell, a few words, under the camera; on two lines rather than cut. */
 @Composable
-private fun NoteRow(note: SoundNote) {
+private fun NoteRow(note: SoundNote) = UnderCamera(NOTE_ROW) {
     Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(24.dp).background(if (note.warn) IslandRed else IslandOrange, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Glyphs.bell, contentDescription = null, tint = Color.Black, modifier = Modifier.size(15.dp))
-        }
+        Badge(Glyphs.bell, if (note.warn) IslandRed else IslandOrange, size = 24.dp)
         Spacer(Modifier.width(9.dp))
         Text(note.text, color = Color.White, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** A radar just ignored, and the way back: the whole right end of the island takes the touch. */
+/** One row at the foot of the island, below the camera when there is one. */
 @Composable
-private fun IgnoredRow(text: String, onRestore: () -> Unit) {
+private fun UnderCamera(height: Dp, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { Box(Modifier.fillMaxWidth().height(height)) { content() } }
+}
+
+/** A radar just ignored, and the way back: the whole right end of the row takes the touch. */
+@Composable
+private fun IgnoredRow(text: String, onRestore: () -> Unit) = UnderCamera(IGNORED_ROW) {
     Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(24.dp).background(Color.White.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Glyphs.bellOff, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-        }
+        Badge(Glyphs.bellOff, Color.White.copy(alpha = 0.16f), tint = Color.White, size = 24.dp)
         Spacer(Modifier.width(9.dp))
         Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Box(
