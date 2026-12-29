@@ -329,7 +329,7 @@ private final class PipCamera {
     static let shared = PipCamera()
 
     private var fixTimeMs: Int64?
-    private var fixAt = Date.distantPast
+    private var glide = CarGlide()
     private var heading: Double?
     private var range: Double?
     private var music: Double?
@@ -340,14 +340,19 @@ private final class PipCamera {
         // First frame, or frames resumed after a pause: no easing from an old view.
         let snap = dt < 0 || dt > 3
         last = now
+        if snap {
+            glide = CarGlide()
+            fixTimeMs = nil
+        }
+        let clock = Int64(now.timeIntervalSinceReferenceDate * 1000)
         if s.timeMs != fixTimeMs {
             fixTimeMs = s.timeMs
-            fixAt = now
+            glide.fix(s, nowMs: clock)
         }
-        let fixHeading = s.headingDeg ?? heading ?? 0
-        let carried = Double(s.speedKmh ?? 0) / 3.6 * min(max(now.timeIntervalSince(fixAt), 0), 1.2)
-        let (center, bearing) = Self.along([s.position] + s.ahead, carried, heading: fixHeading)
-        let wantedHeading = carried > 1 ? bearing : fixHeading
+        // The same car as on the main map: on its road, never beside it (core Glide).
+        let car = glide.at(nowMs: clock)
+        let center = car?.position ?? s.position
+        let wantedHeading = car?.headingDeg ?? s.headingDeg ?? heading ?? 0
         let h = (snap ? nil : heading).map { Self.ease(angle: $0, to: wantedHeading, dt: dt, tau: 0.35) } ?? wantedHeading
         heading = h
 
@@ -364,42 +369,6 @@ private final class PipCamera {
         music = m
 
         return PipPose(center: center, headingDeg: h, rangeM: r, music: m)
-    }
-
-    /** The point [dist] meters along [line] and the line's bearing there; past its end, straight on. */
-    private static func along(_ line: [GeoPoint], _ dist: Double, heading: Double) -> (GeoPoint, Double) {
-        guard dist > 0, let first = line.first else { return (line.first ?? GeoPoint(lat: 0, lon: 0), heading) }
-        var left = dist
-        var bearing = heading
-        var end = first
-        for (a, b) in zip(line, line.dropFirst()) {
-            let d = meters(a, b)
-            end = b
-            if d < 0.5 { continue }
-            bearing = bearingDeg(a, b)
-            if left <= d {
-                let k = left / d
-                return (GeoPoint(lat: a.lat + (b.lat - a.lat) * k, lon: a.lon + (b.lon - a.lon) * k), bearing)
-            }
-            left -= d
-        }
-        let rad = bearing * .pi / 180
-        let lat = end.lat + left * cos(rad) / 110_540
-        let lon = end.lon + left * sin(rad) / (111_320 * cos(end.lat * .pi / 180))
-        return (GeoPoint(lat: lat, lon: lon), bearing)
-    }
-
-    private static func meters(_ a: GeoPoint, _ b: GeoPoint) -> Double {
-        let e = (b.lon - a.lon) * 111_320 * cos(a.lat * .pi / 180)
-        let n = (b.lat - a.lat) * 110_540
-        return (e * e + n * n).squareRoot()
-    }
-
-    private static func bearingDeg(_ a: GeoPoint, _ b: GeoPoint) -> Double {
-        let e = (b.lon - a.lon) * 111_320 * cos(a.lat * .pi / 180)
-        let n = (b.lat - a.lat) * 110_540
-        let deg = atan2(e, n) * 180 / .pi
-        return deg < 0 ? deg + 360 : deg
     }
 
     /** Exponential easing over [dt] seconds, time constant [tau]. */
@@ -648,7 +617,7 @@ private struct PipMap: View {
 
     /** The road the driver most likely follows: a soft glow, then the line, thinner far away. */
     private func drawAhead(_ ctx: inout GraphicsContext, _ p: PipProjection) {
-        let runs = p.clip(([snapshot.position] + snapshot.ahead).map(p.local))
+        let runs = p.clip(snapshot.ahead.map(p.local))
         guard !runs.isEmpty else { return }
         ctx.stroke(
             p.path(runs),

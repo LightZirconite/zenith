@@ -382,12 +382,13 @@ private class MapHolder {
      * with speed, and further when needed to frame the next radar on the road (up to 4 km).
      */
     fun follow(s: DriveSnapshot) {
+        // The same fix again (an alert ignored): the car has moved on since, it does not go back there.
+        if (s.timeMs != last?.timeMs) glide.fix(s, SystemClock.elapsedRealtime())
         last = s
         provisional = false
         val was = look
         look = Puck.look(s.speedKmh, s.headingDeg != null, look)
         if (look != was) onLook?.invoke(look)
-        glide.fix(s, SystemClock.elapsedRealtime())
         aheadJson = line(s.ahead)
         runCatching { style?.getSourceAs<GeoJsonSource>(SRC_AHEAD)?.setGeoJson(aheadJson!!) }
         val m = map ?: return

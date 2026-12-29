@@ -355,12 +355,13 @@ private final class DriveMapHolder: NSObject, MLNMapViewDelegate, UIGestureRecog
      * with speed, and further when needed to frame the next radar on the road (up to 4 km).
      */
     private func follow(_ s: Snapshot) {
+        // The same fix again (an alert ignored): the car has moved on since, it does not go back there.
+        if s.timeMs != last?.timeMs { glide.fix(s, nowMs: Int64(now * 1000)) }
         last = s
         provisional = false
         let was = arrow
         arrow = Cockpit.puckArrow(speedKmh: s.speedKmh, headingKnown: s.headingDeg != nil, wasArrow: arrow)
         if arrow != was { updateCompass() }
-        glide.fix(s, nowMs: Int64(now * 1000))
         (style?.source(withIdentifier: Self.srcAhead) as? MLNShapeSource)?.shape = (Self.line(s.ahead) as MLNShape?) ?? Self.empty()
         if let map, map.bounds.height > 0 {
             let kmh = Double(s.speedKmh ?? 0)
