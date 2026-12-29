@@ -125,7 +125,7 @@ L'appli Android et le Swift ne se compilent pas dans une session (ni SDK Android
 
 Toute règle, préférence ou décision exprimée par l'auteur est notée dans le même push, sans attendre qu'il le demande. Mais pas n'importe comment : c'est l'empilement de notes datées qui avait rendu ce fichier illisible.
 
-- **Où** : ce qui vaut pour toute tâche, ici, en une ligne, dans la bonne section. Tout le reste, dans la fiche du sujet. Ce qu'un conducteur doit savoir, dans les guides de `docs/` (`installer-android.md`, `installer-iphone.md`, `fonctionnalites.md`, `autorisations.md`, `android-iphone.md`) ; le README reste court et y renvoie.
+- **Où** : ce qui vaut pour toute tâche, ici, en une ligne, dans la bonne section. Tout le reste, dans la fiche du sujet. Ce qu'un conducteur doit savoir, dans les guides de `docs/` (`installer-android.md`, `baristore.md`, `livecontainer.md`, `fonctionnalites.md`, `autorisations.md`, `android-iphone.md` ; sommaire : `docs/README.md`). Le README reste minimal : installer, ce que fait l'appli, captures, lien vers le sommaire.
 - **Comment** : écris l'état actuel. Remplace la ligne périmée, n'ajoute pas une note à côté. Pas de section datée, pas de récit : l'historique est dans git. Seule trace du passé qu'on garde : « Ne pas revenir à X : raison », pour ne pas refaire une erreur ou une version refusée par l'auteur.
 - **Taille** : ce fichier, moins de 200 lignes ; une fiche, 40 000 caractères au plus (au-delà, Claude Code lui-même prévient qu'un fichier est trop long). Au-delà, on resserre ou on coupe en deux fiches, et on met la table à jour.
 - **Rappels par dossier** : `.claude/rules/` dit quelle fiche lire quand on ouvre un fichier d'un dossier. Un nouveau dossier ou une nouvelle fiche y a sa ligne.

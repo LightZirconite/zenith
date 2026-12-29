@@ -1,6 +1,8 @@
 # Ce qui change entre Android et iPhone
 
-[← Retour au README](../README.md)
+[← Documentation](README.md)
+
+La colonne iPhone décrit Zenith installé avec BariStore. Dans LiveContainer, [certaines fonctions manquent](livecontainer.md).
 
 | | Android | iPhone |
 |---|---|---|
@@ -12,7 +14,7 @@
 | Musique en pause pendant une alerte | tous les lecteurs ; relancés s'ils ne repartent pas seuls (accès aux notifications) | tous, sauf si iOS refuse avec Waze ou Maps devant : alors Spotify (compte connecté) et Apple Music, les autres baissent seulement |
 | Sortie des alertes en Bluetooth | la voiture si le téléphone y joue la musique, sinon le haut-parleur du téléphone ; tu peux forcer l'un ou l'autre | là où l'iPhone joue le son : iOS ne laisse pas une appli choisir |
 | Contrôle de Spotify | toujours avec l'accès aux notifications ; par compte connecté, avec Premium | précédent / pause / suivant avec Spotify Premium (règle de Spotify) |
-| Démarrage auto (désactivable d'un interrupteur) | en roulant ou à la connexion de la voiture | en roulant, et à la connexion de la voiture par une automatisation Raccourcis ([voir le guide](installer-iphone.md#démarrer-à-la-connexion-de-la-voiture)) ; désactivé, l'automatisation reste mais ne démarre plus rien |
+| Démarrage auto (désactivable d'un interrupteur) | en roulant ou à la connexion de la voiture | en roulant, et à la connexion de la voiture par une automatisation Raccourcis ([voir le guide](baristore.md#démarrer-à-la-connexion-de-la-voiture)) ; désactivé, l'automatisation reste mais ne démarre plus rien |
 | Mises à jour | une fenêtre les propose et les installe seule au bout de 10 secondes ; Android demande une confirmation avant Android 12 | la même fenêtre, sans compte à rebours : un appui, puis une confirmation dans BariStore |
 | Volume monté pendant la conduite | oui | oui (glissière de volume du système) |
 | Démarrage à l'allumage (autoradio Android) | oui, sur un appareil sans téléphone | sans objet (iOS ne lance aucune app au démarrage) |

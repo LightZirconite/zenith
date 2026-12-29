@@ -1,6 +1,6 @@
 # Les autorisations, et à quoi elles servent
 
-[← Retour au README](../README.md)
+[← Documentation](README.md)
 
 ## Android
 
@@ -13,9 +13,15 @@ Au premier lancement, une page par autorisation : à quoi elle sert, quoi touche
 - **Activité physique et position « Toujours »** : pour démarrer seul quand tu roules. Autorise l'activité, puis choisis « Toujours autoriser » pour la position.
 - **Musique : accès aux notifications, ou compte Spotify** (l'un des deux) : pour afficher et contrôler ta musique. L'accès aux notifications marche avec tous les lecteurs. Zenith n'y lit que le lecteur. Touche « Continuer » ; si Android bloque, va dans Infos de l'appli → ⋮ → « Autoriser les paramètres restreints », puis « Continuer » à nouveau. Avec Spotify, tu peux à la place connecter ton compte (Réglages → **Se connecter à Spotify**, mêmes limites que sur iPhone : 5 comptes ajoutés par l'auteur, commandes avec Premium). Le compte connecté baisse aussi Spotify pendant les alertes quand il joue sur l'autoradio ou une enceinte (Spotify Connect).
 
-## iPhone
+## iPhone avec BariStore
 
-- **Position, puis « Toujours »** : vitesse, route suivie, radars ; « Toujours » garde les alertes écran éteint et permet le démarrage en roulant. Tes trajets restent dans le téléphone.
+Toutes obligatoires, sauf la musique.
+
+- **Position exacte, puis « Toujours »** : vitesse, route suivie, radars ; « Toujours » garde les alertes écran éteint et permet le démarrage en roulant. Tes trajets restent dans le téléphone.
 - **Notifications** : « Zenith est en route » quand la conduite démarre seule, « Zenith s'est arrêté » si iOS la coupe.
 - **Mouvements et forme** : reconnaître que tu montes en voiture.
-- **Apple Music** : afficher et piloter le titre en cours de l'app Musique.
+- **Apple Music** : afficher et piloter le titre en cours de l'app Musique. Conseillé, jamais obligatoire ; le compte Spotify non plus.
+
+## iPhone dans LiveContainer
+
+Seule la position exacte est obligatoire : [le détail](livecontainer.md#les-autorisations).

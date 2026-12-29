@@ -1,6 +1,6 @@
 # Installer Zenith sur Android
 
-[← Retour au README](../README.md)
+[← Documentation](README.md)
 
 Zenith ne vient pas du Play Store : Play Protect peut bloquer l'installation, parce que l'app demande des autorisations sensibles (accès aux notifications pour la musique, position en arrière-plan, installation des mises à jour).
 
