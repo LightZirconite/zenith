@@ -16,6 +16,11 @@ them (an outage shorter than that costs nothing); any normal answer in between c
 on the known radars rather than on the last count, so the never-read children of a split circle
 are protected too.
 
+A slow or cut answer is not a refusal: from 27/12/2026 on, Lufop left one call in fifteen without an
+answer, and stopping at the first one left almost half the quota unspent. The circle waits RETRY_S
+and the run goes on with the next one, after a longer pause; it stops after MAX_SLOW in a row (Lufop
+is down). A refusal (403, quota, error message) still stops the run at once.
+
 Quota: the database keeps the time of every call of the last 24 hours, and the calls of any
 24-hour window never exceed <budget> (so neither does any calendar day, whatever the number of
 runs). The workflow runs several times a day at irregular times; each run spends a random share
@@ -31,7 +36,9 @@ then abroad (over a week ago), so the daily quota always works. The grid covers 
 grid v2, around the original French rectangle).
 
 Usage: LUFOP_API_KEY=... harvest_lufop.py <lufop.json> [budget per 24 h] [all] [--france manifest.json]
+       harvest_lufop.py check <lufop.json>   fails when France is no longer read in time (FRANCE_LATE_S)
 """
+import http.client
 import json
 import math
 import os
@@ -39,6 +46,7 @@ import random
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -62,6 +70,9 @@ EMPTY_REFRESH_S = 180 * DAY_S
 RETRY_S = DAY_S  # a circle whose call failed waits this long: an error never pins the next runs to it
 DROP_MIN_COUNT = 10  # known radars in a circle from which losing half of them must be confirmed (module doc)
 CONFIRM_S = 3 * DAY_S  # …by a read this long after the first low answer
+MAX_SLOW = 3  # slow or cut answers in a row after which Lufop is taken for down
+SLOW_PAUSE_S = 45.0  # after one of them, on top of the usual pause
+FRANCE_LATE_S = 10 * DAY_S  # a French circle is due every week: past this, the harvest no longer keeps up
 RADIUS_KM = 45.0
 MIN_RADIUS_KM = 2.0
 USER_AGENT = "Zenith/0.1 (https://github.com/LightZirconite/zenith)"
@@ -86,14 +97,14 @@ def initial_cells():
     return cells
 
 
-def split(cell):
-    """Four children whose circles together cover the whole parent circle."""
+def split(cell, now):
+    """Four children whose circles together cover the whole parent circle, never read ([now]: since when)."""
     r = cell["r"] * 0.72  # centres at ±R/2: each child must reach R/2·√2 ≈ 0.707 R
     d = cell["r"] / 2
     dlat = d / 111.32
     dlon = d / (111.32 * math.cos(math.radians(cell["lat"])))
     return [
-        {"lat": round(cell["lat"] + sy * dlat, 5), "lon": round(cell["lon"] + sx * dlon, 5), "r": max(r, MIN_RADIUS_KM), "last": 0}
+        {"lat": round(cell["lat"] + sy * dlat, 5), "lon": round(cell["lon"] + sx * dlon, 5), "r": max(r, MIN_RADIUS_KM), "last": 0, "since": now}
         for sy in (-1, 1) for sx in (-1, 1)
     ]
 
@@ -177,6 +188,36 @@ def query(key, cell):
     return data
 
 
+def slow(error):
+    """The server took too long, broke the line or stumbled (5xx): worth asking about another circle.
+    Anything else (403, quota, an error message, an answer that is not JSON) is a refusal."""
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code >= 500
+    return isinstance(error, (OSError, http.client.HTTPException))
+
+
+def french_age(db, now):
+    """Seconds since the French circle waiting the longest was read (since it exists, when it never
+    was), and how many are past FRANCE_LATE_S. A circle whose low answer is being confirmed (up to
+    CONFIRM_S) is read, not late."""
+    ages = [now - (c["last"] or c.get("since", now)) for c in db["cells"] if c.get("fr", True) and "low" not in c]
+    return max(ages, default=0), sum(a > FRANCE_LATE_S for a in ages)
+
+
+def check(path):
+    """Fails the run when France falls behind. Everything is published before: only the colour of the
+    run changes, so that a slow drift (Lufop answering less and less) no longer stays green."""
+    if not os.path.exists(path):
+        print("pas de base Lufop : rien à contrôler")
+        return
+    with open(path, encoding="utf-8") as f:
+        oldest, late = french_age(json.load(f), int(time.time()))
+    if late:
+        sys.exit(f"::error::Lufop : {late} zones de France pas relues depuis plus de {FRANCE_LATE_S // DAY_S} jours "
+                 f"(la plus ancienne : {oldest // DAY_S} jours). Les radars déjà connus restent publiés, les nouveaux tardent.")
+    print(f"France relue à temps : la zone la plus ancienne a {oldest // DAY_S} jours")
+
+
 def save(db, path):
     """Written whole to a temporary file, then renamed: a run stopped at any point leaves a readable base."""
     db["updated"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -193,6 +234,9 @@ def radar_id(r):
 
 def main():
     args = sys.argv[1:]
+    if args[0] == "check":
+        check(args[1])
+        return
     france = None
     if "--france" in args:
         k = args.index("--france")
@@ -220,27 +264,35 @@ def main():
     spend_all = len(args) > 2 and args[2] == "all"  # manual run: no random share
     share = left if spend_all else min(left, random.randint(*RUN_SHARE))
     print(f"{len(db['calls'])} requêtes ces dernières 24 h, {max(left, 0)} restantes, {max(share, 0)} pour ce passage")
-    used = added = dropped = 0
+    sent = used = added = dropped = slow_in_a_row = 0
     last_call = 0.0
-    while used < share:
+    while sent < share:
         due = [(p, c) for c in db["cells"] if (p := priority(c, now)) is not None]
         if not due:
             break  # France read this week, abroad this month: nothing to ask
         cell = min(due, key=lambda pc: pc[0])[1]
         wait = random.uniform(MIN_INTERVAL_S, MAX_INTERVAL_S) - (time.monotonic() - last_call)
+        if slow_in_a_row:
+            wait = max(wait, 0.0) + SLOW_PAUSE_S
         if wait > 0:
             time.sleep(wait)
         # Counted and saved before it is sent: a call that fails, or a run stopped during it, still
         # uses the quota.
         db["calls"].append(int(time.time()))
+        sent += 1
         save(db, path)
         last_call = time.monotonic()
         try:
             results = query(key, cell)
-        except Exception as e:  # noqa: BLE001 - quota or network: stop for today, keep what we have
+        except Exception as e:  # noqa: BLE001 - keep what we have, and see whether to go on
             cell["failed"] = now
-            print(f"arrêt après {used} requêtes : {e}")
+            slow_in_a_row = slow_in_a_row + 1 if slow(e) else 0
+            if 0 < slow_in_a_row < MAX_SLOW:
+                print(f"zone {cell['lat']},{cell['lon']} sans réponse ({e}) : reprise demain, zone suivante")
+                continue
+            print(f"::warning::récolte Lufop arrêtée après {sent} requêtes sur {share} : {e}")
             break
+        slow_in_a_row = 0
         saturated = len(results) >= MAX_RESULTS and cell["r"] > MIN_RADIUS_KM
         # Radars we know inside the circle but not returned: probably gone, if the circle was fully read.
         # Only those believed there (not missed already) say whether the answer is plausible.
@@ -265,7 +317,7 @@ def main():
                 # Stopped like any failed call: if the source is down, the rest of the share is kept.
                 cell["failed"] = now
                 print(f"{where} : {lost} des {inside} radars connus absents de la réponse, réponse ignorée (panne de Lufop ? "
-                      f"acceptée si elle se confirme dans {CONFIRM_S // DAY_S} jours) ; arrêt après {used} requêtes")
+                      f"acceptée si elle se confirme dans {CONFIRM_S // DAY_S} jours) ; arrêt après {sent} requêtes")
                 break
             print(f"{where} : {lost} des {inside} radars connus absents, baisse confirmée, acceptée")
         used += 1
@@ -289,7 +341,7 @@ def main():
             db["radars"][rid] = entry
         if saturated:
             db["cells"].remove(cell)
-            children = split(cell)
+            children = split(cell, now)
             for c in children:
                 c["fr"] = touches_france(c, france) if france else cell.get("fr", True)
             db["cells"].extend(children)
@@ -303,8 +355,9 @@ def main():
     save(db, path)
     fr = [c for c in db["cells"] if c.get("fr", True)]
     abroad = [c for c in db["cells"] if not c.get("fr", True)]
-    print(f"{used} requêtes, {added} nouveaux, {dropped} retirés, {len(db['radars'])} radars Lufop ; "
-          f"France {sum(1 for c in fr if c['last'])}/{len(fr)} zones lues, "
+    oldest, _ = french_age(db, now)
+    print(f"{sent} requêtes dont {used} avec réponse, {added} nouveaux, {dropped} retirés, {len(db['radars'])} radars Lufop ; "
+          f"France {sum(1 for c in fr if c['last'])}/{len(fr)} zones lues, la plus ancienne il y a {oldest // DAY_S} jours ; "
           f"étranger {sum(1 for c in abroad if c['last'])}/{len(abroad)}")
 
 

@@ -1,0 +1,59 @@
+name: wake
+
+# The only clock of the data: starts radars.yml several times a day and data.yml on Mondays. A second
+# chance, not the engine: radars.yml starts itself again every 3 to 5 h and starts data.yml when its
+# files are a week old. GitHub fires these schedules late, sometimes not at all.
+# Kept apart because GitHub switches off the scheduled workflows of a public repository without any
+# activity for 60 days: with the clock inside radars.yml and data.yml, both would stop, and a workflow
+# that is off cannot be started by the chain either. Only this file is concerned now. It is left to
+# that rule: no commit or call made just to look active (GitHub blocked an action that did it).
+on:
+  schedule:
+    - cron: "17 1 * * *"
+    - cron: "43 5 * * *"
+    - cron: "8 9 * * *"
+    - cron: "36 13 * * *"
+    - cron: "52 17 * * *"
+    - cron: "24 21 * * *"
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  wake:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # The calls to Lufop never come at fixed times.
+      - name: Attente au hasard (45 min au plus, normal)
+        if: github.event_name == 'schedule'
+        run: sleep $((RANDOM % 2700))
+      - name: Start
+        run: |
+          retry() { for attempt in 1 2 3 4 5; do timeout 60 "$@" && return 0; [ "$attempt" = 5 ] || sleep $((60 * attempt)); done; return 1; }
+          if [ "${{ github.event.schedule }}" = "0 3 * * 1" ]; then
+            retry gh workflow run data.yml --ref main
+          else
+            retry gh workflow run radars.yml --ref main -f chained=true
+          fi
+      # GitHub writes to the author when a scheduled run fails, not when a run started by another
+      # workflow does (all of radars.yml and data.yml): once a day, this one fails when their last run did.
+      - name: Radars et routes en bonne santé ?
+        if: github.event.schedule == '36 13 * * *' || github.event_name == 'workflow_dispatch'
+        run: |
+          failed=0
+          for workflow in radars.yml data.yml; do
+            last=$(timeout 60 gh run list --workflow "$workflow" --status completed --limit 1 --json conclusion,url -q '.[] | "\(.conclusion) \(.url)"') || continue
+            echo "$workflow : $last"
+            if [ "${last%% *}" = failure ]; then
+              echo "::error::dernier passage de $workflow en échec : ${last#* }"
+              failed=1
+            fi
+          done
+          exit $failed
