@@ -18,7 +18,7 @@
 4. Dans **Options › Sources**, ajoute :
 
    ```
-   https://github.com/LightZirconite/zenith/releases/download/ios/sidestore.json
+   https://github.com/LightZirconite/zenith/releases/download/ios/baristore.json
    ```
 
 5. Ouvre **Zenith** et installe-le. **Garde ses extensions** : elles donnent l'activité en direct (écran verrouillé et Dynamic Island).

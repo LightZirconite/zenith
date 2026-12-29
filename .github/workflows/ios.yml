@@ -2,8 +2,8 @@ name: ios
 
 # iOS app on a macOS runner: core compiled by Kotlin/Native, Xcode project generated (XcodeGen),
 # unsigned IPA (BariStore signs it on the phone with a free Apple ID). On main: published on the
-# "ios" release (prerelease, never latest) with the source sidestore.json (AltStore format; its
-# address never changes, installed versions read it), which BariStore and the app
+# "ios" release (prerelease, never latest) with the source baristore.json (AltStore format; its
+# address must not change, installed versions read it), which BariStore and the app
 # check for updates. On another branch: the IPA as an artifact (check before merging).
 on:
   push:
@@ -17,7 +17,7 @@ on:
       - "sounds/**"
       - "scripts/voice_caf.py"
       - "scripts/check_voice.swift"
-      - "scripts/sidestore_source.py"
+      - "scripts/baristore_source.py"
       - ".github/workflows/ios.yml"
   # A contribution builds its IPA too (an artifact, never published).
   pull_request:
@@ -31,7 +31,7 @@ on:
       - "sounds/**"
       - "scripts/voice_caf.py"
       - "scripts/check_voice.swift"
-      - "scripts/sidestore_source.py"
+      - "scripts/baristore_source.py"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
 
@@ -124,7 +124,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           repo="$GITHUB_REPOSITORY"
-          about="Application iPhone : ajoute cette source à BariStore : https://github.com/$repo/releases/download/ios/sidestore.json"
+          about="Application iPhone : ajoute cette source à BariStore : https://github.com/$repo/releases/download/ios/baristore.json"
           if gh release view ios >/dev/null 2>&1; then
             gh release edit ios --notes "$about"
           else
@@ -135,10 +135,10 @@ jobs:
           # The previous source lists the builds to keep: a download that fails stops the job (retried
           # first), or the older IPAs would be deleted below. Only a release without one starts empty.
           assets=$(scripts/release_assets.sh ios)
-          if grep -qx sidestore.json <<< "$assets"; then
+          if grep -qx baristore.json <<< "$assets"; then
             for attempt in 1 2 3; do
-              gh release download ios -p sidestore.json -O previous.json --clobber && break
-              [ "$attempt" != 3 ] || { echo "::error::sidestore.json illisible : publication arrêtée"; exit 1; }
+              gh release download ios -p baristore.json -O previous.json --clobber && break
+              [ "$attempt" != 3 ] || { echo "::error::baristore.json illisible : publication arrêtée"; exit 1; }
               sleep $((20 * attempt))
             done
           else
@@ -151,16 +151,16 @@ jobs:
           since=$(python3 -c "import json,sys;v=json.load(open('previous.json')).get('apps',[{}])[0].get('versions',[]);print(v[0].get('commit','') if v else '')" 2>/dev/null || true)
           python3 scripts/release_notes.py "$since" > notes.md
           cat notes.md
-          python3 scripts/sidestore_source.py previous.json sidestore.json \
+          python3 scripts/baristore_source.py previous.json baristore.json \
             --version "$VERSION" --build "$BUILD" \
             --url "https://github.com/$repo/releases/download/ios/$ipa" \
             --size "$(stat -f%z zenith.ipa)" \
             --notes "$(cat notes.md)" \
             --commit "$GITHUB_SHA" \
             --repo "$repo"
-          gh release upload ios sidestore.json --clobber
+          gh release upload ios baristore.json --clobber
           # Only the IPAs the source still lists stay on the release.
-          keep=$(python3 -c "import json;print(' '.join(v['downloadURL'].rsplit('/',1)[1] for v in json.load(open('sidestore.json'))['apps'][0]['versions']))")
+          keep=$(python3 -c "import json;print(' '.join(v['downloadURL'].rsplit('/',1)[1] for v in json.load(open('baristore.json'))['apps'][0]['versions']))")
           for asset in $(gh release view ios --json assets -q '.assets[].name' | grep -E '^zenith-[0-9]+\.ipa$'); do
             case " $keep " in *" $asset "*) ;; *) gh release delete-asset ios "$asset" -y ;; esac
           done
