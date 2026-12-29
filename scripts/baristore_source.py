@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes the source of the iOS app (AltStore format, read by BariStore), the new build first.
 
-    sidestore_source.py previous.json out.json --version 0.1.N --build N --url IPA_URL --size BYTES \
+    baristore_source.py previous.json out.json --version 0.1.N --build N --url IPA_URL --size BYTES \
         --notes "what is new" --commit SHA --repo Owner/zenith
 
 BariStore compares "version" (x.y.z) to the installed one and offers the update; the app compares

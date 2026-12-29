@@ -16,7 +16,7 @@ baristore
 puis ajoute cette source dans **Options › Sources** et installe Zenith :
 
 ```
-https://github.com/LightZirconite/zenith/releases/download/ios/sidestore.json
+https://github.com/LightZirconite/zenith/releases/download/ios/baristore.json
 ```
 
 Première fois ? [Guide BariStore](docs/baristore.md). Tu utilises LiveContainer ? [Guide LiveContainer](docs/livecontainer.md).

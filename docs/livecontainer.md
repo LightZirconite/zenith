@@ -11,7 +11,7 @@ Cette page s'appuie sur la documentation et le code de LiveContainer. **Tout n'a
 1. Dans LiveContainer, ouvre **Sources** et ajoute :
 
    ```
-   https://github.com/LightZirconite/zenith/releases/download/ios/sidestore.json
+   https://github.com/LightZirconite/zenith/releases/download/ios/baristore.json
    ```
 
 2. Installe **Zenith** depuis cette source.

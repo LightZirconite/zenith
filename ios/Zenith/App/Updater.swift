@@ -16,7 +16,7 @@ enum UpdateState: Equatable {
 
 /**
  * Updates through BariStore: the CI publishes each build on the "ios" release with a source in the
- * AltStore format (sidestore.json, a name the installed versions read: never renamed). BariStore
+ * AltStore format (baristore.json, an address the installed versions read). BariStore
  * reads it when it is opened; Zenith checks it at each return to the front and every 2 minutes while
  * in front, and its "Installer" button opens Zenith's page in BariStore, which signs and installs the
  * new build. BariStore runs inside a-Shell: its links are a-Shell commands (ashell://). iOS never lets
@@ -29,7 +29,7 @@ enum UpdateState: Equatable {
 final class Updater {
     static let shared = Updater()
 
-    static let sourceURL = URL(string: "https://github.com/LightZirconite/zenith/releases/download/ios/sidestore.json")!
+    static let sourceURL = URL(string: "https://github.com/LightZirconite/zenith/releases/download/ios/baristore.json")!
     /** Zenith as the source names it: once signed with an Apple ID, the installed identifier ends with its team. */
     private static let bundleID = "io.github.lightzirconite.zenith"
 
