@@ -3,17 +3,19 @@ package zenith.core
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
 
 /** Where the car arrow is drawn at one instant. */
 data class GlidePose(val position: LatLon, val headingDeg: Double?)
 
 /**
- * Smooth car arrow between two GPS fixes (they come about once a second): from the last fix the
- * car moves on at its speed along the road it follows ([DriveSnapshot.ahead]), else straight
- * along its heading; at the next fix, the gap between what was drawn and the new prediction fades
- * out over [BLEND_MS] instead of jumping. Never predicts more than [MAX_AHEAD_MS] past a fix (fix
- * lost, tunnel: the session's own coasting takes over), nor while stopped.
+ * Smooth car arrow between two GPS fixes (they come every second or two). On a known road the arrow
+ * runs on that road ([DriveSnapshot.ahead] starts where the car is on it), never beside it where the
+ * GPS puts the car, a few meters off to one side then the other; elsewhere it goes straight along its
+ * heading. At the next fix, the gap between what was drawn and the new prediction melts away, slowly
+ * enough for the arrow to keep moving forward. Never predicts more than [MAX_AHEAD_MS] past a fix (fix
+ * lost, tunnel: the session's own coasting takes over); stopped, it stays put.
  */
 class Glide {
     private var base: GlidePose? = null
@@ -25,6 +27,7 @@ class Glide {
     private var offLon = 0.0
     private var offHeading = 0.0
     private var offAtMs = 0L
+    private var meltMs = MELT_MS
 
     /** A new fix (its snapshot), received at [nowMs] on the screen's clock. */
     fun fix(s: DriveSnapshot, nowMs: Long) = fix(s.position, s.speedKmh, s.headingDeg, s.ahead, nowMs)
@@ -32,47 +35,55 @@ class Glide {
     /** Same as the snapshot's: [ahead] the road followed from the car onwards. */
     fun fix(position: LatLon, speedKmh: Int?, headingDeg: Double?, ahead: List<LatLon>, nowMs: Long) {
         val drawn = base?.let { at(nowMs) }
-        base = GlidePose(position, headingDeg)
+        val mps = (speedKmh ?: 0) / 3.6
+        val onRoad = ahead.size >= 2 && Geo.distanceM(position, ahead.first()) <= ROAD_M
+        path = if (onRoad) ahead else emptyList()
+        val at = if (onRoad) ahead.first() else position
         baseAtMs = nowMs
-        speedMps = (speedKmh ?: 0) / 3.6
-        path = ahead
+        speedMps = mps
         offLat = 0.0
         offLon = 0.0
         offHeading = 0.0
-        if (drawn == null) return
-        val gap = Geo.distanceM(drawn.position, position)
+        val gap = drawn?.let { Geo.distanceM(it.position, at) }
+        // Stopped: the GPS wanders, the car does not.
+        if (drawn != null && gap!! <= HOLD_M && mps < MIN_SPEED_MPS) {
+            base = GlidePose(drawn.position, drawn.headingDeg ?: headingDeg)
+            return
+        }
+        base = GlidePose(at, headingDeg)
         // A real jump (new road, first fix after a tunnel): straight there.
-        if (gap > SNAP_M) return
-        offLat = drawn.position.lat - position.lat
-        offLon = drawn.position.lon - position.lon
+        if (drawn == null || gap!! > SNAP_M) return
+        val next = at(nowMs) ?: return
+        offLat = drawn.position.lat - next.position.lat
+        offLon = drawn.position.lon - next.position.lon
         val h0 = drawn.headingDeg
-        val h1 = headingDeg
+        val h1 = next.headingDeg
         if (h0 != null && h1 != null) offHeading = signedDiff(h0, h1)
         offAtMs = nowMs
+        // Melting at half the car's speed at most: a prediction too far ahead slows the arrow down, no more.
+        meltMs = (gap / (mps.coerceAtLeast(MIN_SPEED_MPS) / 2) * 1000).coerceIn(MELT_MS, MAX_MELT_MS)
     }
 
     /** The arrow at [nowMs]; null before the first fix. */
     fun at(nowMs: Long): GlidePose? {
         val b = base ?: return null
         val dt = (nowMs - baseAtMs).coerceIn(0L, MAX_AHEAD_MS) / 1000.0
-        val moving = speedMps >= MIN_SPEED_MPS
-        val ahead = if (moving) advance(b, speedMps * dt) else b
+        val ahead = if (speedMps >= MIN_SPEED_MPS) advance(b, speedMps * dt) else b
         val k = blend(nowMs)
         if (k <= 0.0) return ahead
         val heading = ahead.headingDeg?.let { Geo.normalizeDeg(it + offHeading * k) }
         return GlidePose(LatLon(ahead.position.lat + offLat * k, ahead.position.lon + offLon * k), heading)
     }
 
-    /** Share of the last correction still shown: 1 at the fix, 0 after [BLEND_MS] (eased). */
+    /** Share of the last correction still shown: 1 at the fix, then melting away, 0 once too small to see. */
     private fun blend(nowMs: Long): Double {
         if (offLat == 0.0 && offLon == 0.0 && offHeading == 0.0) return 0.0
-        val t = ((nowMs - offAtMs).toDouble() / BLEND_MS).coerceIn(0.0, 1.0)
-        return 1 - t * t * (3 - 2 * t)
+        val k = exp(-(nowMs - offAtMs).coerceAtLeast(0L) / meltMs)
+        return if (k < 0.005) 0.0 else k
     }
 
-    /** [b] moved [d] meters along the followed road, or straight along its heading without one. */
+    /** [b] moved [d] meters along the followed road, straight on past what is known of it, or along its heading without one. */
     private fun advance(b: GlidePose, d: Double): GlidePose {
-        if (d <= 0) return b
         if (path.size >= 2) {
             var left = d
             for (i in 0 until path.size - 1) {
@@ -87,7 +98,8 @@ class Glide {
                 left -= len
             }
             val a = path[path.size - 2]
-            return GlidePose(path.last(), Geo.bearingDeg(a, path.last()))
+            val way = Geo.bearingDeg(a, path.last())
+            return GlidePose(offset(path.last(), way, left), way)
         }
         val h = b.headingDeg ?: return b
         return GlidePose(offset(b.position, h, d), h)
@@ -110,7 +122,13 @@ class Glide {
 
     companion object {
         const val MAX_AHEAD_MS = 1_800L
-        const val BLEND_MS = 600L
+        /** Time constant of a melting gap: a small one, and the longest. */
+        private const val MELT_MS = 250.0
+        private const val MAX_MELT_MS = 3_000.0
+        /** A car this far from the road it is matched to is not on it (car park, private lane). */
+        private const val ROAD_M = 30.0
+        /** Stopped, a fix this near the arrow does not move it. */
+        private const val HOLD_M = 8.0
         const val SNAP_M = 60.0
         /** Below about 5 km/h the GPS speed is noise: the arrow stays. */
         const val MIN_SPEED_MPS = 1.4

@@ -80,6 +80,8 @@ class MainActivity : ComponentActivity() {
         CrashGuard.install(this)
         val prefs = getSharedPreferences("zenith", MODE_PRIVATE)
         UserSettings.init(this)
+        Fluid.init(this)
+        Fluid.watch(window)
         // A practice that ended badly (crash, phone restarted) left the phone silenced: put back now.
         if (!DriveState.running.value && !DriveState.waiting.value) PracticeSilence.restore(this)
         UiSound.init(this)
@@ -326,7 +328,7 @@ class MainActivity : ComponentActivity() {
             val silenceAccess = remember(resumeCount) { PracticeSilence.policyAccess(context) }
             if (pip || smallSoon) {
                 ZenithTheme(settings.appearance) {
-                    PipScreen(snapshot, radars, zones, media = media, canvas = settings.spotifyCanvas, canvasFirst = settings.canvasFirst)
+                    PipScreen(snapshot, radars, zones, media = media, canvas = settings.canvasShown, canvasFirst = settings.canvasFirst)
                 }
             } else ZenithTheme(settings.appearance) { Box(Modifier.fillMaxSize()) {
                 PushedScreens(
@@ -475,7 +477,7 @@ class MainActivity : ComponentActivity() {
                     onDemo = { if (permissions.location) DriveService.startDemo(context) },
                     onOpenSettings = { showSettings = true },
                     media = media,
-                    mediaCanvas = settings.spotifyCanvas,
+                    mediaCanvas = settings.canvasShown,
                     onMediaOpen = { NowPlaying.open(context) },
                     musicPrompt = permissions.media || spotify.connected,
                     onMusicLaunch = { NowPlaying.openMusicApp(context) },

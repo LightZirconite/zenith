@@ -23,7 +23,7 @@ struct WeatherLayer: View {
     var body: some View {
         Group {
             if drawn > 0.01 {
-                TimelineView(.animation) { context in
+                TimelineView(.animation(minimumInterval: Fluid.shared.level.skyFrameS)) { context in
                     WeatherCanvas(
                         kind: kind,
                         strength: drawn,
@@ -107,9 +107,9 @@ struct WeatherCanvas: View {
         Color(red: r / 255, green: g / 255, blue: b / 255).opacity(min(max(a, 0), 1))
     }
 
-    /** Fewer particles in a small window (the picture-in-picture) than on a whole phone screen. */
+    /** Fewer particles in a small window (the picture-in-picture) than on a whole phone screen, and on an iPhone to spare. */
     private static func areaShare(_ size: CGSize) -> Double {
-        min(max(Double(size.width * size.height) / (390 * 690), 0.3), 1)
+        min(max(Double(size.width * size.height) / (390 * 690), 0.3), 1) * Fluid.shared.level.particles
     }
 
     private static func dot(_ ctx: inout GraphicsContext, _ c: CGPoint, _ r: Double, _ color: Color) {

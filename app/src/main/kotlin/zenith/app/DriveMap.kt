@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import zenith.core.SpeedRules
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -13,7 +14,9 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
 import android.util.Log
+import android.view.ContextThemeWrapper
 import android.view.View
+import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +27,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -49,6 +51,7 @@ import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import zenith.core.ControlZone
+import zenith.core.Fluidity
 import zenith.core.Geo
 import zenith.core.Compass
 import zenith.core.Glide
@@ -56,9 +59,12 @@ import zenith.core.Puck
 import zenith.core.DriveSnapshot
 import zenith.core.LatLon
 import zenith.core.Radar
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.roundToInt
 
 /**
  * Tilted map at the top of the drive screen: arrow for the car on the move, a dot with a beam
@@ -99,7 +105,7 @@ fun DriveMap(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
     DisposableEffect(lifecycle, view) {
-        val map = view as? MapView
+        val map = holder.view
         // Follows start/stop only: in picture-in-picture the activity is paused but still
         // visible, and a paused MapView would freeze.
         val observer = LifecycleEventObserver { _, event ->
@@ -154,18 +160,8 @@ fun DriveMap(
             heading.stop()
         }
     }
-    // Between two fixes the car moves on smoothly (Glide), at about 30 frames a second.
-    LaunchedEffect(holder) {
-        var lastMs = 0L
-        while (true) {
-            withFrameMillis { }
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastMs >= 32) {
-                lastMs = now
-                holder.tick(now)
-            }
-        }
-    }
+    // Between two fixes the car moves on smoothly (Glide), at about 30 frames a second (20 on an old device).
+    LaunchedEffect(holder) { everyFrame({ Fluid.level.mapFrameMs }) { holder.tick(SystemClock.elapsedRealtime()) } }
     // The signs on the map show the driver's limit: 110 for a 130 radar in the rain, as the alerts
     // say; a learner's during the driving-test practice (core DrivingSession.practice).
     val settings by UserSettings.state.collectAsState()
@@ -196,8 +192,41 @@ private fun driveFade(bg: Color) = Brush.verticalGradient(
     1f to bg,
 )
 
+/**
+ * Holds the map [k] times smaller than its place and enlarges it to fill it: on an old device, half the
+ * pixels to paint for a map that hardly looks softer. Android turns the touches to the map's own size.
+ */
+private class Enlarged(context: Context, private val map: View, private val k: Float) : FrameLayout(context) {
+    init {
+        addView(map)
+        map.pivotX = 0f
+        map.pivotY = 0f
+        map.scaleX = 1 / k
+        map.scaleY = 1 / k
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        setMeasuredDimension(w, h)
+        map.measure(small(w), small(h))
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) =
+        map.layout(0, 0, map.measuredWidth, map.measuredHeight)
+
+    private fun small(px: Int) = MeasureSpec.makeMeasureSpec(ceil(px * k).toInt(), MeasureSpec.EXACTLY)
+}
+
+/** [from] moved by [k] of the way to [to]; there once [near], so that what is still stops being redrawn. */
+private fun ease(from: Double, to: Double, k: Double, near: Double): Double =
+    if (abs(to - from) < near) to else from + (to - from) * k
+
 /** Owns the MapView and its style objects; every call is a no-op until the style is loaded. */
 private class MapHolder {
+    /** The map itself, null when this device cannot draw one. */
+    var view: MapView? = null
+        private set
     private var map: MapLibreMap? = null
     private var carAt = 0.45
     private var carX = 0.5
@@ -220,7 +249,11 @@ private class MapHolder {
     private var style: Style? = null
     private var lastCamera: CameraPosition? = null
     private var zoom: Double? = null
+    /** Pixels of the map per dp: the screen's, fewer on a device to spare ([Fluidity.mapPxPerDp]). */
     private var density = 1f
+
+    /** The car as last given to the map: given again only when it changes. */
+    private var meJson: String? = null
 
     /** The driver is looking around: the camera stops following until then. */
     private var freeUntilMs = 0L
@@ -249,12 +282,21 @@ private class MapHolder {
     /** [onReady]: once, on the main thread, when the first picture with its style is drawn. */
     fun create(context: Context, dark: Boolean, onReady: () -> Unit): View = runCatching {
         this.dark = dark
-        density = context.resources.displayMetrics.density
+        val screen = context.resources.displayMetrics.density
+        density = screen
         // Twice dead while opening (native crash, GPU driver): no map on this device.
         if (!MapGuard.tryOpen(context)) return View(context)
         MapLibre.getInstance(context)
+        // A device to spare: the map believes the screen has fewer pixels, and is enlarged to its place.
+        var own = context
+        if (Fluid.level.mapPxPerDp < screen) {
+            own = ContextThemeWrapper(context, 0).apply {
+                applyOverrideConfiguration(Configuration().apply { densityDpi = (Fluid.level.mapPxPerDp * DPI).roundToInt() })
+            }
+            density = own.resources.displayMetrics.density
+        }
         // TextureView: blends with the Compose fade drawn on top of it.
-        MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true)).apply {
+        val view = MapView(own, MapLibreMapOptions.createFromAttributes(own).textureMode(true)).apply {
             onCreate(null)
             // Drawn once: this device's GPU gets along with the map.
             var drawn = false
@@ -276,6 +318,8 @@ private class MapHolder {
                 m.uiSettings.setAttributionEnabled(false)
                 m.uiSettings.setRotateGesturesEnabled(false)
                 m.uiSettings.setTiltGesturesEnabled(false)
+                // Far away, larger and simpler tiles: fewer of them to load and to draw.
+                if (Fluid.level != Fluidity.FULL) m.setTileLodPitchThreshold(Math.toRadians(FAR_TILES_FROM_DEG))
                 // A drag or a pinch frees the camera; it comes back on its own LOOK_AROUND_MS after the
                 // gesture ends (fling included), never in the middle of it. A tap brings it back at once.
                 m.addOnCameraMoveStartedListener { reason ->
@@ -302,6 +346,8 @@ private class MapHolder {
                 loadStyle(m)
             }
         }
+        this.view = view
+        if (density < screen) Enlarged(context, view, density / screen) else view
     }.getOrElse {
         Log.w("Zenith", "map", it)
         View(context)
@@ -309,6 +355,7 @@ private class MapHolder {
 
     private fun loadStyle(m: MapLibreMap) {
         style = null
+        meJson = null
         pins.clear()
         m.setStyle(Style.Builder().fromUri(if (dark) STYLE_DARK else STYLE_LIGHT)) { s ->
             runCatching { setUp(s) }.onFailure { Log.w("Zenith", "map style", it) }
@@ -335,12 +382,13 @@ private class MapHolder {
      * with speed, and further when needed to frame the next radar on the road (up to 4 km).
      */
     fun follow(s: DriveSnapshot) {
+        // The same fix again (an alert ignored): the car has moved on since, it does not go back there.
+        if (s.timeMs != last?.timeMs) glide.fix(s, SystemClock.elapsedRealtime())
         last = s
         provisional = false
         val was = look
         look = Puck.look(s.speedKmh, s.headingDeg != null, look)
         if (look != was) onLook?.invoke(look)
-        glide.fix(s, SystemClock.elapsedRealtime())
         aheadJson = line(s.ahead)
         runCatching { style?.getSourceAs<GeoJsonSource>(SRC_AHEAD)?.setGeoJson(aheadJson!!) }
         val m = map ?: return
@@ -394,26 +442,33 @@ private class MapHolder {
                 var d = heading - bearingNow!!
                 if (d > 180) d -= 360
                 if (d < -180) d += 360
-                Geo.normalizeDeg(bearingNow!! + d * (1 - exp(-dtMs / turnMs)))
+                if (abs(d) < 0.05) heading else Geo.normalizeDeg(bearingNow!! + d * (1 - exp(-dtMs / turnMs)))
             }
         }
         // Pace, 0 in town to 1 on the motorway, eased over two seconds.
-        paceNow += (((kmh - 40) / 80).coerceIn(0.0, 1.0) - paceNow) * (1 - exp(-dtMs / 2_000.0))
+        paceNow = ease(paceNow, ((kmh - 40) / 80).coerceIn(0.0, 1.0), 1 - exp(-dtMs / 2_000.0), near = 0.002)
         // Arrow and dot melt into each other (a quarter of a second); the beam shows only with a
         // fresh compass reading.
-        val ease = 1 - exp(-dtMs / 250.0)
-        dotness += ((if (look == Puck.Look.DOT) 1.0 else 0.0) - dotness) * ease
+        val melt = 1 - exp(-dtMs / 250.0)
+        dotness = ease(dotness, if (look == Puck.Look.DOT) 1.0 else 0.0, melt, near = 0.01)
         beamTarget?.let { beamNow = Compass.ease(beamNow, it, dtMs) }
         val beamFresh = beamTarget != null && nowMs - beamAtMs < BEAM_STALE_MS
-        beamShown += ((if (beamFresh) dotness else 0.0) - beamShown) * ease
+        beamShown = ease(beamShown, if (beamFresh) dotness else 0.0, melt, near = 0.01)
         val dotAlpha = dotness * (if (provisional) 0.55 else 1.0)
-        runCatching {
-            style?.getSourceAs<GeoJsonSource>(SRC_ME)?.setGeoJson(
-                point(
-                    pose.position,
-                    """{"h":${bearingNow ?: 0.0},"a":${1 - dotness},"d":$dotAlpha,"b":${beamNow ?: 0.0},"bo":${beamShown * (if (provisional) 0.6 else 1.0)}}""",
-                ),
-            )
+        // Any change makes the map draw itself whole again: nothing is given to it while nothing moves
+        // (stopped at a light, parked), nor for less than the eye sees (half a degree of the compass).
+        val beam = ((beamNow ?: 0.0) * 2).roundToInt() / 2.0
+        val me = point(
+            pose.position,
+            """{"h":${bearingNow ?: 0.0},"a":${1 - dotness},"d":$dotAlpha,"b":$beam,"bo":${beamShown * (if (provisional) 0.6 else 1.0)}}""",
+        )
+        if (me != meJson) {
+            runCatching {
+                style?.getSourceAs<GeoJsonSource>(SRC_ME)?.let {
+                    it.setGeoJson(me)
+                    meJson = me
+                }
+            }
         }
         val m = map ?: return
         if (SystemClock.elapsedRealtime() < freeUntilMs) {
@@ -422,7 +477,7 @@ private class MapHolder {
         }
         val target = zoomTarget ?: return
         // Zoom eased over about a second, as the old per-fix ease did.
-        val z = zoom?.let { it + (target - it) * (1 - exp(-dtMs / 900.0)) } ?: target
+        val z = zoom?.let { ease(it, target, 1 - exp(-dtMs / 900.0), near = 0.002) } ?: target
         zoom = z
         val heightPx = m.height.toDouble().takeIf { it > 0 } ?: (300.0 * density)
         val widthPx = m.width.toDouble().takeIf { it > 0 } ?: (360.0 * density)
@@ -469,7 +524,7 @@ private class MapHolder {
                 val on = r.id in active
                 val name = "pin-${radarColorHex(r.type).drop(1)}-${limit ?: "x"}-${if (on) 1 else 0}"
                 if (s != null && name !in pins) {
-                    runCatching { s.addImage(name, radarPin(radarColorArgb(r.type).toInt(), limit, on, density)) }
+                    runCatching { s.addImage(name, radarPin(radarColorArgb(r.type).toInt(), limit, on, density).forMap()) }
                     pins += name
                 }
                 point(r.position, """{"c":"${radarColorHex(r.type)}","i":"$name","r":${if (on) 14 else 9}}""")
@@ -495,9 +550,9 @@ private class MapHolder {
 
     private fun setUp(s: Style) {
         restyle(s)
-        s.addImage(PUCK, puck(density))
-        s.addImage(DOT, dot(density))
-        s.addImage(BEAM, beam(density))
+        s.addImage(PUCK, puck(density).forMap())
+        s.addImage(DOT, dot(density).forMap())
+        s.addImage(BEAM, beam(density).forMap())
         s.addSource(GeoJsonSource(SRC_PATROLS, patrolsJson ?: collection(emptyList())))
         s.addLayer(
             LineLayer("patrols", SRC_PATROLS).withProperties(
@@ -618,8 +673,15 @@ private class MapHolder {
             ) {
                 runCatching { layer.setProperties(PropertyFactory.visibility(Property.NONE)) }
             }
+            // Thousands of little shapes in a town, hardly seen: the roads are what matters.
+            if (!Fluid.level.buildings && layer.id.startsWith("building")) {
+                runCatching { layer.setProperties(PropertyFactory.visibility(Property.NONE)) }
+            }
         }
     }
+
+    /** Drawn for the map's own pixels: says so, or the map would take it for one of the screen's. */
+    private fun Bitmap.forMap(): Bitmap = apply { density = (this@MapHolder.density * DPI).roundToInt() }
 
     /** Arrow pointing up: blue body, white outline, soft blue glow. */
     private fun puck(density: Float): Bitmap {
@@ -752,6 +814,10 @@ private class MapHolder {
 
         /** Back from a look around: the flight to the car. */
         const val RETURN_MS = 900L
+        const val DPI = 160
+
+        /** The view tilts from 26 to 48 degrees: above this, a device to spare gets simpler tiles far away. */
+        const val FAR_TILES_FROM_DEG = 25.0
         const val ACCENT = "#0A84FF"
         const val ZONE_COLOR = "#FF9F0A"
         const val PUCK = "puck"

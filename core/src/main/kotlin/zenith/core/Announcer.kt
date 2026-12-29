@@ -19,15 +19,15 @@ data class AnnouncePrefs(
     val patrols: Boolean = true,
 )
 
-/** [cue]: the sound before the voice. [urgent]: changes the driver's speed now, so it goes first and older announcements still queued are dropped. */
-data class Announcement(val cue: AlertTone, val text: String?, val urgent: Boolean)
+/** [cue]: the sound before the voice. [urgent]: changes the driver's speed now, so it goes first and older announcements still queued are dropped. [note]: on screen instead of the voice, when it is off. */
+data class Announcement(val cue: AlertTone, val text: String?, val urgent: Boolean, val note: SoundNote? = null)
 
 /** French spoken texts for alert events. Null for events that stay silent. All of them are recorded ([Speech]). */
 object Announcer {
     const val PATROL = "Voiture radar possible sur cette route"
 
-    /** Sound and text for [event] as the driver chose ([prefs]); null when nothing is heard. */
-    fun plan(event: AlertEvent, prefs: AnnouncePrefs = AnnouncePrefs()): Announcement? {
+    /** Sound and text for [event] as the driver chose ([prefs]); null when nothing is heard. [inSection]: see [SoundNote.of]. */
+    fun plan(event: AlertEvent, prefs: AnnouncePrefs = AnnouncePrefs(), inSection: Boolean = false): Announcement? {
         val cue = when (event) {
             is AlertEvent.Approach -> if (event.radar.type.measuresSpeed) AlertTone.APPROACH else AlertTone.CHIME
             is AlertEvent.SectionStarted -> AlertTone.APPROACH
@@ -41,7 +41,7 @@ object Announcer {
             is AlertEvent.LimitChanged, is AlertEvent.ZoneLeft -> null
         } ?: return null
         val urgent = event is AlertEvent.Brake || event is AlertEvent.Overspeed || (event is AlertEvent.Passed && event.wouldFlash)
-        return Announcement(cue, text(event), urgent)
+        return Announcement(cue, text(event), urgent, SoundNote.of(event, inSection))
     }
 
     fun text(event: AlertEvent): String? = when (event) {

@@ -8,6 +8,7 @@ import zenith.core.LatLon
 import zenith.core.DriveSnapshot
 import zenith.core.AlertEvent
 import zenith.core.Radar
+import zenith.core.SoundNote
 import zenith.core.TripStats
 import zenith.core.TripSummary
 
@@ -58,6 +59,7 @@ object DriveState {
     private val _origin = MutableStateFlow(DriveOrigin.HAND)
     private val _liveSpeed = MutableStateFlow<Int?>(null)
     private val _gpsOutage = MutableStateFlow<GpsOutage?>(null)
+    private val _note = MutableStateFlow<SoundNote?>(null)
     private val _lastTrip = MutableStateFlow<TripSummary?>(null)
     private val _lastKnown = MutableStateFlow<LatLon?>(null)
     @Volatile
@@ -92,6 +94,9 @@ object DriveState {
     /** The position is missing during the drive (null while fixes come): no speed is shown then. */
     val gpsOutage: StateFlow<GpsOutage?> = _gpsOutage
 
+    /** Why a sound was just heard, the voice being off; null again after [SoundNote.SHOWN_MS]. */
+    val note: StateFlow<SoundNote?> = _note
+
     /**
      * Where the phone last was, shown on the map from "Démarrer" while the GPS searches (never
      * given to the alerts); null once the first fix has come.
@@ -119,6 +124,7 @@ object DriveState {
         _origin.value = origin
         _liveSpeed.value = null
         _gpsOutage.value = null
+        _note.value = null
         _lastKnown.value = null
         trip = TripStats()
         _lastTrip.value = null
@@ -152,6 +158,10 @@ object DriveState {
         _gpsOutage.value = outage
     }
 
+    internal fun note(note: SoundNote?) {
+        _note.value = note
+    }
+
     internal fun satellites(used: Int, visible: Int) = _gps.update { it.copy(used = used, visible = visible) }
 
     internal fun nearby(radars: List<Radar>, zones: List<ControlZone>, patrols: List<List<LatLon>>) {
@@ -173,6 +183,7 @@ object DriveState {
         _lastKnown.value = null
         _liveSpeed.value = null
         _gpsOutage.value = null
+        _note.value = null
         _demo.value = false
         _origin.value = DriveOrigin.HAND
         _nearbyRadars.value = emptyList()

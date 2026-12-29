@@ -318,7 +318,7 @@ final class MusicCenter {
 
     /** Looks up the Canvas of the track shown when it changes (setting on); keeps the file of the one found. */
     private func syncCanvas() {
-        guard active, SettingsStore.shared.spotifyCanvas, let m = media,
+        guard active, SettingsStore.shared.canvasShown, let m = media,
               let key = m.source == .spotify ? m.spotifyTrackId : m.id else {
             dropCanvas()
             return

@@ -21,6 +21,8 @@ import zenith.core.DriveConfirm
 import zenith.core.DriveVolume
 import zenith.core.DriverProfile
 import zenith.core.DrivingSession
+import zenith.core.Fluidity
+import zenith.core.FrameWatch
 import zenith.core.Gauge
 import zenith.core.Glide
 import zenith.core.GpsFix
@@ -51,6 +53,7 @@ import zenith.core.SkyKind
 import zenith.core.SkyLook
 import zenith.core.SmartSound
 import zenith.core.Speech
+import zenith.core.SoundNote
 import zenith.core.SpeedRules
 import zenith.core.SpeedStabilizer
 import zenith.core.SpotifyDuck
@@ -295,6 +298,15 @@ object Bridge {
     fun gpsVoice(lost: Boolean, off: Boolean, never: Boolean, nowMs: Long): String =
         runCatching { gpsVoice.step(lost, off, nowMs, never)?.text }.getOrNull() ?: ""
 
+    /** On screen instead of [text] (what [gpsVoice] says) when the voice is off; nil when a chip already says it. */
+    fun gpsNote(text: String): CoreNote? =
+        GpsLossVoice.Say.entries.firstOrNull { it.text == text }?.let(SoundNote::of)?.let(CoreNote::of)
+
+    fun rainNote(raining: Boolean): CoreNote = CoreNote.of(SoundNote.rain(raining))
+
+    /** Seconds a note stays. */
+    fun noteS(): Double = SoundNote.SHOWN_MS / 1000.0
+
     fun dangerBeeps() = DangerBeeps()
 
     /** Seconds between two asks of [dangerNext]. */
@@ -417,9 +429,9 @@ object Bridge {
 
     // ---- Alert island, speed ring, night, trip summary ----
 
-    /** [passedAgoMs]: -1 when no radar was passed. 0 none, 1 approach, 2 slow down, 3 section, 4 passed, 5 hazard, 6 ignored. */
-    fun islandState(alert: Boolean, overLimit: Boolean, section: Boolean, passedAgoMs: Long, hazard: Boolean, ignored: Boolean): Int =
-        Island.state(alert, overLimit, section, passedAgoMs, hazard, ignored).ordinal
+    /** [passedAgoMs]: -1 when no radar was passed. 0 none, 1 approach, 2 slow down, 3 section, 4 passed, 5 hazard, 6 ignored, 7 note. */
+    fun islandState(alert: Boolean, overLimit: Boolean, section: Boolean, passedAgoMs: Long, hazard: Boolean, ignored: Boolean, note: Boolean): Int =
+        Island.state(alert, overLimit, section, passedAgoMs, hazard, ignored, note).ordinal
 
     fun islandPassedMs(): Long = Island.PASSED_MS
 
@@ -653,6 +665,43 @@ object Bridge {
         0 -> false
         else -> null
     }
+
+    // ---- Fluidity ----
+
+    /** What this device ([machine], "iPhone12,1") draws, as a level's number: 0 everything, 1 light, 2 the essentials. */
+    fun fluidityOf(machine: String): Int = Fluidity.ofIphone(machine).ordinal
+
+    /** What is drawn: the driver's [choice] (its place in [fluidityChoices]), else the [device]'s level or the lighter one it was [seen] to need (-1: none). */
+    fun fluidity(choice: Int, device: Int, seen: Int): FluidLevel =
+        FluidLevel(Fluidity.of(choiceOf(choice), Fluidity.entries[device], Fluidity.entries.getOrNull(seen)))
+
+    private fun choiceOf(choice: Int): Fluidity.Choice = Fluidity.Choice.entries.getOrElse(choice) { Fluidity.Choice.AUTO }
+
+    /** The choices of the setting « Fluidité », in their order. */
+    fun fluidityChoices(): List<String> = Fluidity.Choice.entries.map { it.label }
+
+    /** The name [choice] is kept under, the same as on Android. */
+    fun fluidityKey(choice: Int): String = choiceOf(choice).name
+
+    fun fluidityChoice(key: String?): Int = Fluidity.Choice.of(key).ordinal
+
+    /** What each choice does; [now]: the number of the level drawn. */
+    fun fluidityExplained(choice: Int, now: Int): String = choiceOf(choice).explained(Fluidity.entries[now])
+
+    fun fluidityTitle(): String = Fluidity.Choice.TITLE
+
+    fun fluidityFooter(): String = Fluidity.Choice.FOOTER
+
+    /** Under a setting whose effect the level leaves out. */
+    fun fluidityLeftOut(): String = Fluidity.Choice.LEFT_OUT
+
+    fun frameWatch() = FrameWatch()
+
+    /** One picture that took [ms]; true once, when the device has just proved too slow. */
+    fun frameTook(watch: FrameWatch, ms: Double): Boolean = watch.frame(ms)
+
+    /** Openings of the app where it must have struggled before one level less. */
+    fun fluidityStrikes(): Int = FrameWatch.STRIKES
 }
 
 /** A canvas lookup answer (see [Bridge.canvasAnswer]). */

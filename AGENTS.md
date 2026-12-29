@@ -33,7 +33,7 @@ L'auteur dicte ses demandes à la voix : phrases longues, mots approximatifs, pl
 5. **Vérifie, une fois, à la fin.** `./gradlew :core:test`, la compilation du cœur pour iOS, la relecture de tout ton diff ; puis **une seule** compilation de la branche (`build-apk.yml` lancé à la main, `ios.yml` part seul au push). Pas de push ni de compilation après chaque morceau. Corrige jusqu'au vert.
 6. **Mets la doc à jour** dans le même push (voir « Tenir la doc à jour »).
 7. **Commits et push de la branche seulement.** Jamais `main` (règle 2).
-8. **Compte rendu.** Reprends la liste du point 1 : pour chaque point, fait (Android, iOS), pas fait et pourquoi, ou non vérifié sur un téléphone. Explique en mots simples ce qui a changé. Puis demande s'il faut publier.
+8. **Compte rendu.** Reprends la liste du point 1 : pour chaque point, fait (Android, iOS), pas fait et pourquoi, ou non vérifié sur un téléphone. Explique en mots simples ce qui a changé. À la fin d'un travail, dis simplement s'il est publié ou non (l'auteur a déjà cru que c'était sorti alors que seule la CI avait tourné), et propose de publier. Avec bon sens : pas de phrase toute faite, pas à chaque message.
 
 **Questions.** Seulement ce que l'auteur seul peut trancher (un goût, un compromis, une publication), sous forme de choix dont chaque option dit son effet concret. Jamais pour ce qui se trouve dans le code ou la doc. Pendant qu'il répond, continue ce qui n'en dépend pas. À la fin d'un travail, propose de la même façon ce qu'on peut améliorer ou ajouter.
 
@@ -65,7 +65,7 @@ L'auteur dicte ses demandes à la voix : phrases longues, mots approximatifs, pl
 - **Bien réglé par défaut.** Un nouveau réglage arrive avec la valeur que l'auteur choisirait. Changer une valeur par défaut = une nouvelle clé (l'ancienne est oubliée), pour que le changement vaille aussi sur les applis déjà installées.
 - **Jamais d'action involontaire.** Un geste doit être volontaire et réversible.
 - **Rien d'interactif ne reste figé** : chaque bouton bouge et donne une légère vibration. Changer quelque chose fait un son à peine audible, « Démarrer » et « Arrêter » un son net, passer d'une page à l'autre aucun. Sons doux, en fondu, jamais aigus ni agressifs.
-- **Fluide avant tout.** Rien de lourd pendant un mouvement (carte, vidéo, son, lecture de fichier : avant, ou après `Moves.SETTLE_MS`) ; ce qui quitte l'écran part tel qu'il était, sans se vider ni sauter ; une page glisse toujours, elle n'apparaît jamais d'un coup. Détail : `docs/agents/interface.md`, « Fluidité ».
+- **Fluide avant tout.** Rien de lourd pendant un mouvement (carte, vidéo, son, lecture de fichier : avant, ou après `Moves.SETTLE_MS`) ; ce qui quitte l'écran part tel qu'il était, sans se vider ni sauter ; une page glisse toujours, elle n'apparaît jamais d'un coup. Un appareil lent perd du décor, jamais une alerte. Détail : `docs/agents/fluidite.md`.
 - **Mots simples.** Tout texte visible est en français, en phrases entières, sans jargon ; une description n'est jamais coupée.
 - **Responsive, dès Android 10.** Portrait, paysage, tablette, petit écran de voiture ; toute API plus récente qu'Android 8 est gardée par un test de version (la CI le refuse sinon).
 - **Ne casse pas ce qui marche** : démo, sons, transitions, rendu. Toute nouveauté visible a sa place dans la démo (`DemoDriveTest`).
@@ -93,6 +93,7 @@ scripts/    Outils de la CI (notes de version, source de l'iPhone, fichiers d'un
 | `core/` : route suivie, radars, alertes, annonces, limites affichées, bancs d'essai | `docs/agents/alertes.md` |
 | Service de conduite, démarrage et arrêt automatiques, autorisations, mises à jour, plantages, autoradio | `docs/agents/conduite.md` |
 | Tout ce qui se voit : style, écran de conduite, carte, décollage, réglages, thème, petite fenêtre | `docs/agents/interface.md` |
+| Animation, flou, masque, boucle, carte : fluidité et vieux appareils (`Fluid`, réglage « Fluidité ») | `docs/agents/fluidite.md` |
 | Son des alertes, voix, musique, carte Musique, Canvas, Spotify | `docs/agents/son-musique.md` |
 | `ios/`, `core-ios/` : ce qui est propre à l'iPhone | `docs/agents/ios.md` |
 | Entraînement au permis : carrefours des tuiles, vibrations, son du téléphone coupé | `docs/agents/entrainement.md` |
@@ -126,6 +127,7 @@ L'appli Android et le Swift ne se compilent pas dans une session (ni SDK Android
 Toute règle, préférence ou décision exprimée par l'auteur est notée dans le même push, sans attendre qu'il le demande. Mais pas n'importe comment : c'est l'empilement de notes datées qui avait rendu ce fichier illisible.
 
 - **Où** : ce qui vaut pour toute tâche, ici, en une ligne, dans la bonne section. Tout le reste, dans la fiche du sujet. Ce qu'un conducteur doit savoir, dans les guides de `docs/` (`installer-android.md`, `baristore.md`, `livecontainer.md`, `fonctionnalites.md`, `autorisations.md`, `android-iphone.md` ; sommaire : `docs/README.md`). Le README reste minimal : installer, ce que fait l'appli, captures, lien vers le sommaire.
+- **Pas de règle rigide** : note l'intention et la raison, pas une phrase à répéter ni un automatisme ; l'agent juge selon la situation.
 - **Comment** : écris l'état actuel. Remplace la ligne périmée, n'ajoute pas une note à côté. Pas de section datée, pas de récit : l'historique est dans git. Seule trace du passé qu'on garde : « Ne pas revenir à X : raison », pour ne pas refaire une erreur ou une version refusée par l'auteur.
 - **Taille** : ce fichier, moins de 200 lignes ; une fiche, 40 000 caractères au plus (au-delà, Claude Code lui-même prévient qu'un fichier est trop long). Au-delà, on resserre ou on coupe en deux fiches, et on met la table à jour.
 - **Rappels par dossier** : `.claude/rules/` dit quelle fiche lire quand on ouvre un fichier d'un dossier. Un nouveau dossier ou une nouvelle fiche y a sa ligne.

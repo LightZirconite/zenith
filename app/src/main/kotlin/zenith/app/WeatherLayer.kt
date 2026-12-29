@@ -48,7 +48,7 @@ fun WeatherLayer(look: SkyLook, strength: Float, speedKmh: Int?, alerting: Boole
     val start = remember { withFrameStart() }
     LaunchedEffect(Unit) {
         start.value = withFrameMillis { it }
-        while (true) withFrameMillis { now = it }
+        everyFrame({ Fluid.level.skyFrameMs }) { now = it / 1_000_000L }
     }
     // Storm: lightning now and then, the first a few seconds in.
     var flashAt by remember { mutableLongStateOf(Long.MIN_VALUE / 2) }
@@ -126,8 +126,8 @@ private fun DrawScope.rain(t: Float, strength: Float, speedKmh: Float, heavy: Bo
     }
 }
 
-/** Fewer particles in a small window (the picture-in-picture) than on a whole phone screen. */
-private fun DrawScope.areaShare(): Float = (size.width * size.height / (1080f * 1900f)).coerceIn(0.3f, 1f)
+/** Fewer particles in a small window (the picture-in-picture) than on a whole phone screen, and on a device to spare. */
+private fun DrawScope.areaShare(): Float = (size.width * size.height / (1080f * 1900f)).coerceIn(0.3f, 1f) * Fluid.level.particles
 
 /**
  * One drop of water on the glass, read as a lens: lighter where it gathers the light below, a

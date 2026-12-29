@@ -100,7 +100,7 @@ enum Moves {
 
     /** The mist lifting: on a short curve of its own, since a spring trails and swings past sharp. */
     private static func clearing(delay: Double) -> AnyTransition {
-        guard !UIAccessibility.isReduceMotionEnabled else { return .identity }
+        guard !UIAccessibility.isReduceMotionEnabled, Fluid.shared.level.blur else { return .identity }
         return AnyTransition.modifier(active: Mist(radius: mistRadius), identity: Mist(radius: 0)).animation(tween(mistMs).delay(delay))
     }
 

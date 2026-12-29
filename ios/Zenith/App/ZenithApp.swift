@@ -29,7 +29,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         UiSound.prepare()
         AlertSounds.prewarm()
-        WarpSound.shared.prepare()
+        if SettingsStore.shared.flies { WarpSound.shared.prepare() }
         MotionStarter.shared.sync()
         // A Live Activity left by a killed app goes away at once.
         if !DriveModel.shared.running { LiveActivityManager.shared.end() }

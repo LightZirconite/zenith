@@ -90,8 +90,8 @@ enum Cockpit {
     // MARK: Alert island, speed ring, night (core/Island.kt, core/Daylight.kt)
 
     /** What the alert island shows; [passedAgoMs] -1 when no radar was passed. */
-    static func islandMode(alert: Bool, overLimit: Bool, section: Bool, passedAgoMs: Int64, hazard: Bool, ignored: Bool) -> IslandMode {
-        IslandMode(rawValue: Int(Bridge.shared.islandState(alert: alert, overLimit: overLimit, section: section, passedAgoMs: passedAgoMs, hazard: hazard, ignored: ignored))) ?? .idle
+    static func islandMode(alert: Bool, overLimit: Bool, section: Bool, passedAgoMs: Int64, hazard: Bool, ignored: Bool, note: Bool) -> IslandMode {
+        IslandMode(rawValue: Int(Bridge.shared.islandState(alert: alert, overLimit: overLimit, section: section, passedAgoMs: passedAgoMs, hazard: hazard, ignored: ignored, note: note))) ?? .idle
     }
 
     /** How long the small "Radar passé" stays. */
@@ -155,4 +155,5 @@ enum IslandMode: Int {
     case passed = 4
     case hazard = 5
     case ignored = 6
+    case note = 7
 }

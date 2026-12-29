@@ -220,7 +220,7 @@ final class PipController: NSObject {
         }
         let media = MusicCenter.shared.media
         canvasPlayer.follow(
-            file: isActive && settings.spotifyCanvas ? MusicCenter.shared.canvasFile : nil,
+            file: isActive && settings.canvasShown ? MusicCenter.shared.canvasFile : nil,
             playing: media?.playing == true
         )
         if isActive || UIApplication.shared.applicationState != .background {
@@ -238,7 +238,7 @@ final class PipController: NSObject {
         let interval: TimeInterval
         if isActive {
             // Snow falling: frames often enough for it to fall, not to jump (the rain here is drops on the glass).
-            let falling = SettingsStore.shared.weatherFx && SkyWatch.shared.look.kind == .snow
+            let falling = SettingsStore.shared.skyDrawn && SkyWatch.shared.look.kind == .snow
             interval = canvasPlayer.showing ? 1 / Self.canvasFps : danger ? 0.1 : falling ? 0.125 : 0.25
         } else {
             interval = wantStart != nil ? 0.2 : 1
@@ -290,15 +290,16 @@ final class PipController: NSObject {
             zones: model.nearbyZones,
             patrols: model.nearbyPatrols,
             media: music.media,
-            canvas: settings.spotifyCanvas,
+            canvas: settings.canvasShown,
             canvasFirst: settings.canvasFirst,
             speedKmh: model.shownSpeed,
             roads: model.nearbyRoads,
             canvasFrame: canvasFrame,
             canvasBehind: canvasBehind,
             now: now,
-            weather: settings.weatherFx ? SkyWatch.shared.look : .clear,
-            outage: model.gpsOutage?.label
+            weather: settings.skyDrawn ? SkyWatch.shared.look : .clear,
+            outage: model.gpsOutage?.label,
+            note: model.note
         )
         return PipFrame(screen: screen, size: size)
     }
@@ -349,7 +350,7 @@ final class PipController: NSObject {
         let alert = DriveModel.shared.snapshot?.alerts.first
         let now = Date()
         followLook(now: now)
-        let falling = settings.weatherFx && SkyWatch.shared.look.kind == .snow
+        let falling = settings.skyDrawn && SkyWatch.shared.look.kind == .snow
         let every: TimeInterval = alert?.overLimit == true ? 0.1 : falling ? 0.125 : 0.25
         if overlay == nil || overlay?.width != width || overlay?.height != height || now.timeIntervalSince(overlayAt) >= every {
             overlay = drawOverlay(size: size, width: width, height: height, now: now)

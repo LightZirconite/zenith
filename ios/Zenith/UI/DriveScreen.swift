@@ -76,7 +76,7 @@ struct DriveScreen: View {
     init(onOpenSettings: @escaping () -> Void) {
         self.onOpenSettings = onOpenSettings
         let model = DriveModel.shared
-        let landed = model.running && (!SettingsStore.shared.flight || model.snapshot?.speedKmh != nil)
+        let landed = model.running && (!SettingsStore.shared.flies || model.snapshot?.speedKmh != nil)
         _openedMidDrive = State(initialValue: model.running)
         _stored = State(initialValue: Flight(running: model.running, landed: landed, flightOver: landed))
         _portal = State(initialValue: landed ? 1 : 0)
@@ -98,7 +98,7 @@ struct DriveScreen: View {
                 speedKnown: model.snapshot?.speedKmh != nil,
                 // The animations turned off in the settings (the default): a drive lands at once, the map
                 // comes with the first position, and home comes straight back at the stop.
-                skipFlight: !settings.flight
+                skipFlight: !settings.flies
             )
     }
 
@@ -141,7 +141,7 @@ struct DriveScreen: View {
      * hazard always brings the map back.
      */
     private var focusTarget: Double {
-        guard music.media != nil else { return 0 }
+        guard music.media != nil, Fluid.shared.level.backdrop else { return 0 }
         let s = model.snapshot
         return Cockpit.music(speedKmh: s?.speedKmh, canvasFirst: settings.canvasFirst, alerting: Cockpit.alerting(s))
     }
@@ -224,7 +224,7 @@ struct DriveScreen: View {
         return CGRect(x: x, y: Self.panelGap, width: width - x - Self.panelGap, height: height - 2 * Self.panelGap)
     }
 
-    /** The island is saying something (approach, slow down, section, passed). */
+    /** The island is saying something (approach, slow down, section, passed, why a sound was heard). */
     private var islandUp: Bool {
         guard model.running && flight.landed else { return false }
         let alert = model.snapshot?.alerts.first
@@ -234,7 +234,8 @@ struct DriveScreen: View {
             section: model.snapshot?.section != nil,
             passedAgoMs: passedRecent ? 0 : -1,
             hazard: model.snapshot?.hazard != nil,
-            ignored: model.snapshot?.ignored != nil
+            ignored: model.snapshot?.ignored != nil,
+            note: model.note != nil
         ) != .idle
     }
 
@@ -260,9 +261,9 @@ struct DriveScreen: View {
         let snapshot = model.snapshot
         ZStack(alignment: .topLeading) {
             // Without the flight, home's sky stays until the scene has opened over it.
-            if !f.flightOver || (!settings.flight && !sceneOpen) {
+            if !f.flightOver || (!settings.flies && !sceneOpen) {
                 Starfield(
-                    phase: settings.flight ? phase : .idle,
+                    phase: settings.flies ? phase : .idle,
                     gps: sky,
                     onDive: { DispatchQueue.main.async { change { $0.diving = true } } },
                     onLanded: {
@@ -288,7 +289,7 @@ struct DriveScreen: View {
                 let live = sceneContent(landscape: landscape)
                 SceneLayer(
                     focus: live.focus,
-                    withMusic: live.media == nil ? 0 : 1,
+                    withMusic: live.media != nil && Fluid.shared.level.backdrop ? 1 : 0,
                     page: live.page ? 1 : 0,
                     landscape: landscape,
                     size: size,
@@ -297,23 +298,24 @@ struct DriveScreen: View {
                     radars: live.radars,
                     zones: live.zones,
                     media: live.media,
-                    canvas: settings.spotifyCanvas,
+                    canvas: settings.canvasShown,
                     dim: night ? Cockpit.nightDim : 1,
-                    weather: settings.weatherFx ? SkyWatch.shared.look : .clear,
+                    weather: settings.skyDrawn ? SkyWatch.shared.look : .clear,
+                    backdrop: Fluid.shared.level.backdrop,
                     onReady: { mapReady = true }
                 )
                 .animation(Moves.drift, value: live.focus)
                 .animation(Moves.drift, value: live.media == nil)
                 .animation(Moves.glide, value: live.page)
-                .modifier(PortalOpening(portal: portal, running: model.running, flight: settings.flight, size: size))
-                if model.running && settings.flight {
+                .modifier(PortalOpening(portal: portal, running: model.running, flight: settings.flies, size: size))
+                if model.running && settings.flies {
                     PortalRing(progress: portal)
                         .frame(width: size.width, height: size.height)
                         .allowsHitTesting(false)
                 }
             }
             // At home the weather falls over the stars, fading out before the buttons; not in the tunnel.
-            if settings.weatherFx && !model.running && !f.comingHome {
+            if settings.skyDrawn && !model.running && !f.comingHome {
                 let look = SkyWatch.shared.look
                 WeatherLayer(look: look, strength: look.strength(alerting: false, musicFocus: 0), speedKmh: nil, alerting: false)
                     .frame(width: size.width, height: size.height)
@@ -585,6 +587,7 @@ struct DriveScreen: View {
                     progress: progress,
                     passedAgoMs: ago,
                     passFlash: passFlash,
+                    note: model.note,
                     screenWidth: full.size.width,
                     safeTop: safeTop,
                     panel: panel
@@ -609,9 +612,9 @@ struct DriveScreen: View {
                         // Back from a drive, home comes out of the distance as the Earth drifts
                         // away; after a flight cut short, as the stars slow down.
                         // Without the flight, home and the speed simply give way to each other.
-                        insertion: comingHome ? Moves.homecomingIn : settings.flight ? Moves.cutShortIn : Moves.arriving(delay: Moves.turn(1)),
+                        insertion: comingHome ? Moves.homecomingIn : settings.flies ? Moves.cutShortIn : Moves.arriving(delay: Moves.turn(1)),
                         // Start: home rushes past the viewer as the tunnel forms.
-                        removal: settings.flight ? Moves.rushPast : Moves.leaving()
+                        removal: settings.flies ? Moves.rushPast : Moves.leaving()
                     ))
             case .flight:
                 // The flight's words sit under the globe, drawn over the whole screen.
@@ -636,7 +639,7 @@ struct DriveScreen: View {
 
     /** The speed lands out of the flight; without it, it simply takes home's place. */
     private var speedMove: AnyTransition {
-        .asymmetric(insertion: settings.flight ? Moves.landing : Moves.arriving(delay: Moves.turn(1)), removal: Moves.leaving())
+        .asymmetric(insertion: settings.flies ? Moves.landing : Moves.arriving(delay: Moves.turn(1)), removal: Moves.leaving())
     }
 
     /** Home itself: in the middle upright; across, its words at the bottom left and the logo on the right. */
@@ -737,7 +740,7 @@ struct DriveScreen: View {
                 if model.running {
                     if !sceneUp, await Self.pause(Moves.settleMs) { sceneUp = true }
                 } else if sceneUp {
-                    if await Self.pause((settings.flight ? CLOSE_MS : 0) + Moves.settleMs) { sceneUp = false }
+                    if await Self.pause((settings.flies ? CLOSE_MS : 0) + Moves.settleMs) { sceneUp = false }
                 }
             }
             .task(id: sceneUp) {
@@ -862,7 +865,8 @@ struct DriveScreen: View {
                 if scene == .background { WarpSound.shared.musicNow() }
             }
             .onChange(of: NavAppsGone.shared.labels) { navApps = NavApp.installed() }
-            .onAppear { WarpSound.shared.prepare() }
+            // Ten seconds of sound to compute: only for whoever has the flight.
+            .onChange(of: settings.flies, initial: true) { _, flies in if flies { WarpSound.shared.prepare() } }
             .onDisappear { WarpSound.shared.release() }
     }
 
@@ -902,7 +906,7 @@ struct DriveScreen: View {
      */
     private func movePortal(_ cue: PortalCue) {
         if cue.showMap {
-            withAnimation(settings.flight ? Moves.tween(PORTAL_MS) : Moves.drift) {
+            withAnimation(settings.flies ? Moves.tween(PORTAL_MS) : Moves.drift) {
                 portal = 1
             } completion: {
                 if model.running { sceneOpen = true }
@@ -914,7 +918,7 @@ struct DriveScreen: View {
             withTransaction(still) { portal = 0 }
         } else {
             sceneOpen = false
-            withAnimation(settings.flight ? Moves.tween(CLOSE_MS) : Moves.glide) { portal = 0 }
+            withAnimation(settings.flies ? Moves.tween(CLOSE_MS) : Moves.glide) { portal = 0 }
         }
     }
 
@@ -1175,6 +1179,8 @@ extension DriveScreen {
         let dim: Double
         /** The weather over the map (SkyWatch); clear when the setting is off. */
         let weather: SkyLook
+        /** The music behind the map at all (Fluid); without it, the map needs no mask. */
+        let backdrop: Bool
         /** The map is ready to be shown. */
         let onReady: () -> Void
 
@@ -1206,7 +1212,7 @@ extension DriveScreen {
         @ViewBuilder
         private func scene(_ room: CGSize) -> some View {
             ZStack(alignment: .topLeading) {
-                if let media {
+                if let media, backdrop || page > 0 {
                     // Landscape: the panel's right part only (the 9:16 video less cropped), under the
                     // speed, a little wider in music mode; its fade is the map's in reverse, so the
                     // two always add up. On the music's page it takes the whole panel.
@@ -1241,7 +1247,7 @@ extension DriveScreen {
                         LinearGradient(stops: shade, startPoint: .top, endPoint: .bottom)
                             .allowsHitTesting(false)
                     }
-                    .mask { mapMask }
+                    .modifier(MapFade(masked: backdrop, across: landscape) { mapMask })
                     .frame(
                         width: landscape ? room.width * Fades.landMapWidth : room.width,
                         height: landscape ? room.height : room.height * Fades.mapHeight
@@ -1269,7 +1275,7 @@ extension DriveScreen {
 
         private var shade: [Gradient.Stop] {
             if landscape { return Fades.landMapShade }
-            return media != nil ? Fades.mapOverMusic : Fades.mapAlone
+            return media != nil && backdrop ? Fades.mapOverMusic : Fades.mapAlone
         }
 
         /** The map's own fade: along its height upright, across its width in landscape. */
@@ -1293,6 +1299,34 @@ extension DriveScreen {
                 .mask {
                     LinearGradient(stops: Fades.mask(across), startPoint: .leading, endPoint: .trailing)
                 }
+        }
+    }
+
+    /**
+     * The map's fade into what is under it. With the music behind it, a mask; without ([masked] off, the
+     * same for a whole drive), nothing upright, and [across] the plain background laid over its edge: a
+     * mask is drawn aside for every image.
+     */
+    fileprivate struct MapFade<Mask: View>: ViewModifier {
+        let masked: Bool
+        let across: Bool
+        @ViewBuilder let mask: () -> Mask
+
+        func body(content: Content) -> some View {
+            if masked {
+                content.mask { mask() }
+            } else if across {
+                content.overlay {
+                    LinearGradient(
+                        stops: Fades.landMapAlone.map { Fades.shade(1 - $0.opacity, $0.at) },
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .allowsHitTesting(false)
+                }
+            } else {
+                content
+            }
         }
     }
 
@@ -1368,23 +1402,30 @@ extension DriveScreen {
         /** Home wakes up (the app opens, a drive ends): the red glow blooms wide and settles. */
         @State private var bloom = DriveScreen.homeAwake ? 0.0 : 1.0
 
+        /** [breath]: 0 drawn in, 1 out. */
+        private func logo(_ breath: Double) -> some View {
+            // The drawing leaves a margin for the icon's masks: the box is lower than the
+            // picture, which spills over it evenly, so the name sits close under the arc.
+            ZStack {
+                Circle()
+                    .fill(RadialGradient(colors: [Ink.red, Ink.red.opacity(0)], center: .center, startRadius: 0, endRadius: size * 0.4))
+                    .frame(width: size * 0.8, height: size * 0.8)
+                    .opacity(0.10 + 0.18 * breath + 0.35 * bloom)
+                    .scaleEffect((0.96 + 0.08 * breath) * (1 + 0.7 * bloom))
+                ZenithLogo()
+                    .frame(width: size, height: size)
+                    .scaleEffect(0.96 + 0.08 * breath)
+            }
+            .frame(height: size * 0.72)
+        }
+
         var body: some View {
-            PhaseAnimator([false, true]) { up in
-                // The drawing leaves a margin for the icon's masks: the box is lower than the
-                // picture, which spills over it evenly, so the name sits close under the arc.
-                ZStack {
-                    Circle()
-                        .fill(RadialGradient(colors: [Ink.red, Ink.red.opacity(0)], center: .center, startRadius: 0, endRadius: size * 0.4))
-                        .frame(width: size * 0.8, height: size * 0.8)
-                        .opacity((up ? 0.28 : 0.10) + 0.35 * bloom)
-                        .scaleEffect((up ? 1.04 : 0.96) * (1 + 0.7 * bloom))
-                    ZenithLogo()
-                        .frame(width: size, height: size)
-                        .scaleEffect(up ? 1.04 : 0.96)
+            Group {
+                if Fluid.shared.level.idleMoves {
+                    PhaseAnimator([0.0, 1.0]) { logo($0) } animation: { _ in Moves.tween(2_200) }
+                } else {
+                    logo(0.5)
                 }
-                .frame(height: size * 0.72)
-            } animation: { _ in
-                Moves.tween(2_200)
             }
             // The arc alone, not the empty square round it.
             .contentShape(Circle().inset(by: size * 0.06))
@@ -1786,12 +1827,12 @@ extension DriveScreen {
             .contentShape(Capsule())
             .animation(Moves.touch, value: running)
             // Only the touch: the flight and the way back are the sound. Without them, Start and Stop have their own.
-            .tap(shape: Capsule(), sound: SettingsStore.shared.flight ? .silent : running ? .stop : .start, lift: 1.04, glow: running ? PressLight : PressShade) {
+            .tap(shape: Capsule(), sound: SettingsStore.shared.flies ? .silent : running ? .stop : .start, lift: 1.04, glow: running ? PressLight : PressShade) {
                 if running { DriveEngine.shared.stopByHand() } else { DriveEngine.shared.start() }
             }
             // At home, the button sends out a soft ring of light now and then: the one thing to touch.
             .background {
-                if !running { StartRing() }
+                if !running && Fluid.shared.level.idleMoves { StartRing() }
             }
         }
     }
@@ -1929,7 +1970,7 @@ extension DriveScreen {
                     .foregroundStyle(Ink.dim)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .shadow(color: Zen.halo, radius: 10)
+                    .modifier(DigitsHalo())
                     .padding(.bottom, 4)
                 ZStack {
                     RingArc(to: 1)
@@ -1952,13 +1993,9 @@ extension DriveScreen {
                             .foregroundStyle(color)
                             .animation(Moves.fadeIn, value: color)
                             // Waiting for the GPS: the dashes breathe instead of sitting still.
-                            .phaseAnimator([0.35, 1.0]) { content, alpha in
-                                content.opacity(speed == nil ? alpha : 1)
-                            } animation: { _ in
-                                Moves.tween(900)
-                            }
+                            .modifier(Breathing(on: speed == nil))
                             // Dark halo so the digits stay readable over the map.
-                            .shadow(color: Zen.halo, radius: 10)
+                            .modifier(DigitsHalo())
                         Text(verbatim: "km/h")
                             .font(.system(size: 15 * k, weight: .medium))
                             .foregroundStyle(Ink.label)
@@ -1976,7 +2013,7 @@ extension DriveScreen {
                 Text(snapshot?.limitAhead.map { "\($0.limitKmh) dans \(Words.distance($0.distanceM))" } ?? " ")
                     .font(.system(size: 15))
                     .foregroundStyle(Ink.dim)
-                    .shadow(color: Zen.halo, radius: 10)
+                    .modifier(DigitsHalo())
                     .padding(.top, 8)
             }
             .background {
@@ -1995,10 +2032,38 @@ extension DriveScreen {
                     .frame(width: reach * 2, height: reach * 2)
                     .position(x: geo.size.width / 2, y: geo.size.height / 2)
                 }
-                .opacity(shade ? 1 : 0)
+                .opacity(shade ? 1 : Fluid.shared.level.blur ? 0 : 0.7)
                 .animation(Moves.drift, value: shade)
                 .allowsHitTesting(false)
             }
+        }
+    }
+
+    /** Fades down and up again for ever while [on], then rests whole: no picture is asked for while nothing moves. */
+    fileprivate struct Breathing: ViewModifier {
+        let on: Bool
+        @State private var alpha = 1.0
+
+        func body(content: Content) -> some View {
+            content
+                .opacity(alpha)
+                .onChange(of: on, initial: true) { _, on in
+                    if on {
+                        withAnimation(Moves.tween(900).repeatForever(autoreverses: true)) { alpha = 0.35 }
+                    } else {
+                        withAnimation(Moves.fadeIn) { alpha = 1 }
+                    }
+                }
+        }
+    }
+
+    /**
+     * The background's colour round words laid over the map, worked out again at each change: an iPhone
+     * to spare (Fluid) has the soft shade behind the ring instead.
+     */
+    fileprivate struct DigitsHalo: ViewModifier {
+        func body(content: Content) -> some View {
+            if Fluid.shared.level.blur { content.shadow(color: Zen.halo, radius: 10) } else { content }
         }
     }
 

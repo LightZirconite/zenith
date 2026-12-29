@@ -43,7 +43,7 @@ Android : `AudioDucker.kt`. iPhone : `AudioFocus` (détail dans `docs/agents/ios
 
 ## Sons des alertes (`core/AlertTone`, `sounds/tones/`)
 
-- **Famille « Cabine »**, choisie par l'auteur à l'écoute : sons ronds et feutrés, proches de ceux d'une voiture électrique. Tous (alertes, bips, boutons) sont fabriqués par `scripts/sounds.py` et embarqués en WAV stéréo 24 kHz, les mêmes sur les deux applis. Pour les changer : le script, puis faire écouter à l'auteur avant. Ne pas revenir aux sons calculés dans le téléphone.
+- **Famille « Cabine »**, choisie par l'auteur à l'écoute : sons ronds et feutrés, proches de ceux d'une voiture électrique. Tous (alertes, bips, boutons) sont fabriqués par `scripts/sounds.py` et embarqués en WAV stéréo 24 kHz, les mêmes sur les deux applis. Hauteur choisie par l'auteur à l'écoute : un ton sous la première version, trop claire ; pas plus bas, un petit haut-parleur de téléphone rend mal les graves. Pour les changer : le script, puis faire écouter à l'auteur avant. Ne pas revenir aux sons calculés dans le téléphone.
 - Le son et la voix d'une alerte sont **un seul flux** (`AlertSounds`, les deux applis) : la voix entre pendant que la fin du son résonne (`AlertTone.voiceAfterMs`) et sort toujours au même endroit.
 - **Bips de danger** en trois couleurs selon la distance (`DANGER_FAR`, `DANGER_NEAR`, `DANGER`), les premiers plus doux ; rythme dans `docs/agents/alertes.md` (`DangerBeeps`).
 

@@ -239,11 +239,12 @@ fun Appear(
 }
 
 /**
- * The mist words and small drawings sharpen out of as they arrive (Android 12 and later; before, the
- * fade alone): sharp before they are whole, and never blurred again as they leave.
+ * The mist words and small drawings sharpen out of as they arrive (Android 12 and later; before, or on
+ * a device to spare ([Fluid]), the fade alone): sharp before they are whole, and never blurred again as they leave.
  */
 @Composable
 fun AnimatedVisibilityScope.mist(delayMs: Int = 0): Modifier {
+    if (!Fluid.level.blur) return Modifier
     val blur by transition.animateFloat(
         { if (targetState == EnterExitState.Visible) tween(Moves.MIST_MS, delayMs) else snap() },
         label = "mist",

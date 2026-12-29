@@ -587,7 +587,7 @@ struct MusicBackdrop: View {
                             .interpolation(.medium)
                             .scaledToFill()
                     }
-                    .blur(radius: 24, opaque: true)
+                    .blur(radius: Fluid.shared.level.blur ? 24 : 0, opaque: true)
                     .opacity(artAlpha)
                     .animation(Moves.drift, value: calm)
             }
@@ -622,7 +622,10 @@ private extension View {
      */
     @ViewBuilder
     func backdropFade(focus: Double, fromRight: Bool, whole: Double) -> some View {
-        if fromRight {
+        if !Fluid.shared.level.backdrop {
+            // No map to melt into: the page alone, faded in as a whole.
+            opacity(whole)
+        } else if fromRight {
             horizontalFade(blendStops(blendStops(MusicLook.landMask, MusicLook.landMaskFocus, focus), MusicLook.landWhole, whole))
         } else {
             verticalFade(blendStops(MusicLook.mask, MusicLook.maskFocus, focus))

@@ -383,7 +383,7 @@ struct SettingsView: View {
 
     private var alerts: some View {
         SettingsGroup(nil, footer: alertsFooter) {
-            SettingsToggleRow(icon: .voice, title: "Annonces vocales", text: "Une voix dit les alertes. Désactivé : seulement des bips", on: settings.voice) { settings.voice = $0 }
+            SettingsToggleRow(icon: .voice, title: "Annonces vocales", text: "Une voix dit les alertes. Désactivé : seulement des bips, et l'écran dit en quelques mots pourquoi", on: settings.voice) { settings.voice = $0 }
             if settings.voice {
                 SettingsSeparator()
                 voiceRow
@@ -451,12 +451,13 @@ struct SettingsView: View {
     }
 
     /** What the screen shows and plays besides the alerts: the music first, the take-off, the weather, the buttons' sounds. */
+    @ViewBuilder
     private var display: some View {
         SettingsGroup(nil, footer: displayFooter) {
             SettingsToggleRow(
                 icon: .musicFirst,
                 title: "Musique en avant",
-                text: settings.canvasFirst
+                text: !Fluid.shared.level.backdrop ? Bridge.shared.fluidityLeftOut() : settings.canvasFirst
                     ? "La vidéo de ta musique garde la plus grande partie de l'écran, la carte reste en haut"
                     : "Désactivé : la carte prend l'écran dès que tu roules, la vidéo de ta musique ne monte qu'à l'arrêt",
                 on: settings.canvasFirst
@@ -465,14 +466,14 @@ struct SettingsView: View {
             SettingsToggleRow(
                 icon: .canvas,
                 title: "Canvas",
-                text: "La petite vidéo en boucle des titres, derrière la carte",
+                text: Fluid.shared.level.backdrop ? "La petite vidéo en boucle des titres, derrière la carte" : Bridge.shared.fluidityLeftOut(),
                 on: settings.spotifyCanvas
             ) { settings.spotifyCanvas = $0 }
             SettingsSeparator()
             SettingsToggleRow(
                 icon: .flight,
                 title: "Animations de départ et d'arrivée",
-                text: settings.flight
+                text: !Fluid.shared.level.flight ? Bridge.shared.fluidityLeftOut() : settings.flight
                     ? "Le saut dans les étoiles quand tu touches « Démarrer », et le retour vers l'accueil quand tu t'arrêtes"
                     : "Désactivé : la carte s'ouvre dès que le GPS te trouve, et l'accueil revient tout de suite à l'arrêt",
                 on: settings.flight
@@ -481,7 +482,7 @@ struct SettingsView: View {
             SettingsToggleRow(
                 icon: .weather,
                 title: "Météo à l'écran",
-                text: settings.weatherFx ? SkyWatch.shared.status : "Pluie, neige ou brouillard dessinés sur la carte, selon le temps qu'il fait",
+                text: !Fluid.shared.level.weather ? Bridge.shared.fluidityLeftOut() : settings.weatherFx ? SkyWatch.shared.status : "Pluie, neige ou brouillard dessinés sur la carte, selon le temps qu'il fait",
                 on: settings.weatherFx
             ) { settings.weatherFx = $0 }
             SettingsSeparator()
@@ -491,6 +492,24 @@ struct SettingsView: View {
                 text: "Un son très léger quand tu changes quelque chose, jamais quand tu passes d'une page à l'autre",
                 on: settings.uiSounds
             ) { settings.uiSounds = $0 }
+        }
+        fluidityRows
+    }
+
+    /** How much is drawn: automatic, or always the same (Fluid). */
+    private var fluidityRows: some View {
+        SettingsGroup(Bridge.shared.fluidityTitle(), footer: Bridge.shared.fluidityFooter()) {
+            ForEach(Array(Bridge.shared.fluidityChoices().enumerated()), id: \.offset) { i, label in
+                if i > 0 { SettingsSeparator() }
+                ChoiceRow(
+                    label: label,
+                    text: Bridge.shared.fluidityExplained(choice: Int32(i), now: Fluid.shared.level.number),
+                    chosen: settings.fluidity == i,
+                    sound: .tap
+                ) {
+                    withAnimation(Moves.glide) { settings.fluidity = i }
+                }
+            }
         }
     }
 
@@ -664,7 +683,7 @@ struct SettingsView: View {
             SettingsGroup("Force des vibrations", footer: "Touche une force pour la sentir, puis essaie chaque vibration, le téléphone dans ta poche.") {
                 ForEach(Array(Bridge.shared.buzzStrengths().enumerated()), id: \.offset) { i, label in
                     if i > 0 { SettingsSeparator() }
-                    BuzzStrengthRow(
+                    ChoiceRow(
                         label: label,
                         text: Self.strengthTexts[min(i, Self.strengthTexts.count - 1)],
                         chosen: settings.buzzStrength == i
@@ -1254,13 +1273,14 @@ private struct SettingsInfoRow: View {
 }
 
 /**
- * A strength of the practice's vibrations: its name, how it is felt, a check on the chosen one. The
- * whole row chooses it and plays it, without a sound or a tap's tick (see practiceRows).
+ * One of several choices: its name, what it does, a check on the chosen one; the whole row chooses it.
+ * [sound] nil: the choice plays its own (a strength of the practice's vibrations, see practiceRows).
  */
-private struct BuzzStrengthRow: View {
+private struct ChoiceRow: View {
     let label: String
     let text: String
     let chosen: Bool
+    var sound: UiSound.Kind? = nil
     let action: () -> Void
 
     var body: some View {
@@ -1277,7 +1297,7 @@ private struct BuzzStrengthRow: View {
         .padding(.trailing, 18)
         .padding(.vertical, 10)
         .frame(minHeight: 56)
-        .tap(sound: nil, lift: 1, action: action)
+        .tap(sound: sound, lift: 1, action: action)
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }

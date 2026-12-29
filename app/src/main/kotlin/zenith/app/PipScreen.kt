@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,8 +35,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,8 +70,9 @@ fun PipScreen(
     canvasFirst: Boolean = true,
 ) {
     val alert = s?.alerts?.firstOrNull()
+    val focusTo = Cockpit.music(s?.speedKmh, canvasFirst, Cockpit.alerting(s))
     val focus by animateFloatAsState(
-        Cockpit.music(s?.speedKmh, canvasFirst, Cockpit.alerting(s)),
+        focusTo,
         Moves.DRIFT.spec(),
         label = "pipMusic",
     )
@@ -83,12 +84,10 @@ fun PipScreen(
     val danger = alert?.overLimit == true
     val digitsColor by animateColorAsState(speedColor(speed, limit, zen.text), tween(Moves.FADE_IN_MS), label = "pipSpeed")
     val pill by animateColorAsState(if (danger) Red else pillColor(), tween(Moves.FADE_IN_MS), label = "pipPill")
-    val pulse = rememberInfiniteTransition(label = "pipPulse")
-    val frame by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "pipFrame")
 
     BoxWithConstraints(Modifier.fillMaxSize().background(zen.bg)) {
         val unit = minOf(maxWidth, maxHeight).value / 100f // 1 % of the window's short side, in dp
-        val halo = TextStyle(shadow = Shadow(zen.halo, blurRadius = 18f))
+        val halo = digitsHalo(18f)
 
         val video = rememberCanvas(media, canvas)
         var videoShown by remember(video) { mutableStateOf(false) }
@@ -96,6 +95,7 @@ fun PipScreen(
         // The Canvas shows through only once its first frame is up: never onto black.
         val split = video != null && videoShown && !videoFailed
         val blend by animateFloatAsState(if (split) 1f else 0f, tween(900), label = "pipBlend")
+        val melted by remember { derivedStateOf { blend > 0f } }
         video?.takeIf { !videoFailed }?.let { v ->
             PipCanvas(
                 v,
@@ -112,7 +112,7 @@ fun PipScreen(
             radars,
             zones,
             Modifier.fillMaxSize().then(
-                if (blend > 0f) Modifier.verticalFade(blendStops(MeltStops, MeltStopsSlow, focus).map { (y, a) -> y to 1f - blend * (1f - a) }) else Modifier,
+                if (melted) Modifier.verticalFade { blendStops(MeltStops, MeltStopsSlow, focus).map { (y, a) -> y to 1f - blend * (1f - a) } } else Modifier,
             ),
             // Split: the car rides in the part of the map that stays.
             carAt = 0.5,
@@ -122,19 +122,24 @@ fun PipScreen(
         Box(Modifier.fillMaxSize().background(if (zen.dark) BottomShadeDark else BottomShadeLight))
         // The weather on the map, faded out before the speed at the bottom.
         val weatherLook by SkyWatch.look.collectAsState()
-        if (UserSettings.state.collectAsState().value.weatherFx) {
+        if (UserSettings.state.collectAsState().value.skyDrawn) {
             WeatherLayer(
                 weatherLook,
-                Sky.strength(weatherLook, alert != null, focus),
+                Sky.strength(weatherLook, alert != null, focusTo),
                 speed,
                 alert != null,
-                Modifier.fillMaxSize().verticalFade(blendStops(MeltStops, MeltStopsSlow, focus)),
+                Modifier.fillMaxSize().verticalFade { blendStops(MeltStops, MeltStopsSlow, focus) },
             )
         }
 
         // Next radar: pill at the top, red while too fast for it. No position: why, in its place.
         val next = alert?.let { Triple(it.radar, it.limitKmh, it.distanceM) }
             ?: s?.upcoming?.let { Triple(it.radar, it.limitKmh, it.distanceM) }
+        // Why a sound was just heard without the voice; a radar announced speaks for itself.
+        val note by DriveState.note.collectAsState()
+        val noted = note.takeIf { alert == null && outage == null }
+        var noteShown by remember { mutableStateOf(noted) }
+        if (noted != null) noteShown = noted
         // Kept while the pill leaves, so it does not empty before it is gone.
         var nextShown by remember { mutableStateOf(next) }
         if (next != null) nextShown = next
@@ -155,7 +160,24 @@ fun PipScreen(
             )
         }
         Appear(
-            visible = next != null && outage == null,
+            visible = noted != null,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = (unit * 5).dp),
+        ) {
+            noteShown?.let {
+                Text(
+                    it.text,
+                    color = if (it.warn) Color.White else zen.text,
+                    fontSize = (unit * 8).sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (it.warn) Red else pillColor())
+                        .border(unit.dp / 2, if (it.warn) Color.Transparent else pillRim(), RoundedCornerShape(50))
+                        .padding(horizontal = (unit * 5).dp, vertical = (unit * 3).dp),
+                )
+            }
+        }
+        Appear(
+            visible = next != null && outage == null && noted == null,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = (unit * 5).dp),
         ) {
             nextShown?.let { (radar, radarLimit, distance) ->
@@ -207,7 +229,9 @@ fun PipScreen(
 
         // Too fast near a radar: pulsing red frame around the whole window.
         if (danger) {
-            Box(Modifier.fillMaxSize().alpha(frame).border((unit * 2.5f).dp, Red, RoundedCornerShape((unit * 4).dp)))
+            val pulse = rememberInfiniteTransition(label = "pipPulse")
+            val frame = pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "pipFrame")
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = frame.value }.border((unit * 2.5f).dp, Red, RoundedCornerShape((unit * 4).dp)))
         }
     }
 }

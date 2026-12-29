@@ -10,9 +10,10 @@ extension DriveScreen {
      * The alert island, at the top of the drive screen: a radar ahead (type, distance, countdown,
      * limit), "Ralentis" when too fast for it, the average of a section, a short "Radar passé".
      *
-     * On an iPhone with a Dynamic Island it rests as a black pill exactly over the hardware island
-     * (so it cannot be seen) and grows out of it: iOS hides an app's own Live Activity from the
-     * Dynamic Island while the app is in front, so the drive screen draws it there itself. On an
+     * On an iPhone with a Dynamic Island it rests as a black pill over the hardware island, a little
+     * wider, and grows out of it: iOS hides an app's own Live Activity from the
+     * Dynamic Island while the app is in front, so the drive screen draws it there itself, and shows
+     * at rest what the real one does over Waze: the speed left of the camera, the next radar or the limit right of it. On an
      * iPhone with a notch (or none), it sits just under the top of the safe area and is hidden at
      * rest. Across, it sits in the panel, over the map, beside the speed ([Cockpit.mapRoomAcross]). The shape springs to each size; its content fades in just after the shape
      * starts growing and fades out first when it shrinks.
@@ -30,6 +31,8 @@ extension DriveScreen {
         let passedAgoMs: Int64
         /** That radar would have flashed. */
         let passFlash: Bool
+        /** Why a sound was just heard, the voice being off. */
+        let note: SoundNote?
         /** The whole screen's width, safe area included. */
         let screenWidth: CGFloat
         let safeTop: CGFloat
@@ -49,6 +52,12 @@ extension DriveScreen {
         private static let hardware = CGSize(width: 126, height: 37)
         private static let hardwareTop: CGFloat = 11
 
+        /** The time's room (and the battery's) at each end of the top of the screen. */
+        private static let cornerRoom: CGFloat = 68
+
+        /** Up to this many letters, a note fits a shorter island. */
+        private static let noteShort = 26
+
         /** « Ignorer »: big enough for a thumb while driving. */
         private static let ignoreSize = CGSize(width: 136, height: 48)
 
@@ -60,7 +69,8 @@ extension DriveScreen {
                 section: snapshot?.section != nil,
                 passedAgoMs: passedAgoMs,
                 hazard: snapshot?.hazard != nil,
-                ignored: snapshot?.ignored != nil
+                ignored: snapshot?.ignored != nil,
+                note: note != nil
             )
             let island = dynamicIsland
             let look = shape(mode, island: island)
@@ -105,7 +115,11 @@ extension DriveScreen {
             let wide = max(0, min(room.width - 24, landscape ? 420 : 370))
             switch mode {
             case .idle:
-                if island { return (Self.hardware, 19, 1) }
+                if island {
+                    // Between the time and the battery, which stay beside it.
+                    let width = min(screenWidth - 2 * Self.cornerRoom, 280)
+                    return (CGSize(width: max(width, Self.hardware.width), height: Self.hardware.height), 19, 1)
+                }
                 return (CGSize(width: 30, height: 30), 15, 0)
             case .approach:
                 return (CGSize(width: wide, height: 88), 36, 1)
@@ -121,6 +135,10 @@ extension DriveScreen {
             case .ignored:
                 // Under the camera: « Annuler » needs its whole height, clear of it.
                 return (CGSize(width: min(wide, 290), height: island ? Self.hardware.height + 48 : 48), island ? 36 : 24, 1)
+            case .note:
+                // Under the camera too: the words stay in one piece.
+                let width = CGFloat((note?.text.count ?? 0) > Self.noteShort ? 340 : 270)
+                return (CGSize(width: min(wide, width), height: island ? Self.hardware.height + 44 : 48), island ? 34 : 24, 1)
             }
         }
 
@@ -130,7 +148,11 @@ extension DriveScreen {
         private func content(_ mode: IslandMode, alert: AlertInfo?, island: Bool, size: CGSize) -> some View {
             switch mode {
             case .idle:
-                EmptyView()
+                if island {
+                    rest(width: size.width)
+                        .frame(width: size.width, height: size.height)
+                        .transition(Self.contentFade)
+                }
             case .approach:
                 if let alert {
                     approach(alert, island: island, width: size.width)
@@ -165,7 +187,74 @@ extension DriveScreen {
                         .frame(width: size.width, height: size.height, alignment: .bottom)
                         .transition(Self.contentFade)
                 }
+            case .note:
+                if let note {
+                    noteView(note)
+                        .frame(width: size.width, height: size.height, alignment: island ? .bottom : .center)
+                        .transition(Self.contentFade)
+                }
             }
+        }
+
+        /** Nothing to announce: the speed on the left of the camera; the next radar on the road, else the limit, on the right. */
+        private func rest(width: CGFloat) -> some View {
+            let side = max(0, (width - Self.hardware.width) / 2 - 14)
+            let number = Text(verbatim: speed.map(String.init) ?? "--")
+                .font(.system(size: 16, weight: .heavy).monospacedDigit())
+                .foregroundStyle(speedInk)
+            let unit = Text(verbatim: " km/h")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Ink.label)
+            return HStack(spacing: 0) {
+                Text("\(number)\(unit)")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(width: side, alignment: .leading)
+                Spacer(minLength: 0)
+                Group {
+                    if let next = snapshot?.upcoming {
+                        HStack(spacing: 4) {
+                            IslandRadarIcon(kind: next.radar.kind, size: 16)
+                            Text(verbatim: Words.distance(next.distanceM))
+                                .font(.system(size: 13, weight: .bold).monospacedDigit())
+                                .foregroundStyle(Color.white)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                    } else if let limit = snapshot?.limitKmh {
+                        LimitSign(limit: limit, uncertain: snapshot?.limitSource?.isGuess == true, size: 24)
+                    }
+                }
+                .frame(width: side, alignment: .trailing)
+            }
+            .padding(.horizontal, 10)
+        }
+
+        /** White, orange just under the limit, red above it: the big number's colours, on black. */
+        private var speedInk: Color {
+            guard let speed, let limit = snapshot?.limitKmh else { return .white }
+            return speed > limit ? Ink.red : speed >= limit - 3 ? Ink.orange : .white
+        }
+
+        /** Why a sound was just heard, the voice being off: a bell, a few words; on two lines rather than cut. */
+        private func noteView(_ note: SoundNote) -> some View {
+            HStack(spacing: 9) {
+                ZStack {
+                    Circle().fill(note.warn ? Ink.red : Ink.orange).frame(width: 24, height: 24)
+                    Image(systemName: "bell.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.black)
+                }
+                Text(verbatim: note.text)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 16)
+            .frame(height: 44)
         }
 
         private func ignoreButton(_ id: String) -> some View {
@@ -476,6 +565,8 @@ extension DriveScreen {
                 return "\(hazard.label) dans \(Words.distance(hazard.distanceM))"
             case .ignored:
                 return snapshot?.ignored ?? ""
+            case .note:
+                return note?.text ?? ""
             }
         }
     }

@@ -10,6 +10,7 @@ import zenith.core.AnnouncePrefs
 import zenith.core.AutoStartPause
 import zenith.core.BuzzStrength
 import zenith.core.DriverProfile
+import zenith.core.Fluidity
 import zenith.core.SoundChoice
 
 /** A car paired for the automatic start: its CompanionDeviceManager association and its name. */
@@ -70,6 +71,8 @@ data class SettingsState(
      * stop; off: straight to the speed and the map, and straight back home.
      */
     val flight: Boolean = false,
+    /** How much is drawn: what the device can take (the default), or always the same ([Fluid]). */
+    val fluidity: Fluidity.Choice = Fluidity.Choice.AUTO,
     /** Light or dark: the phone's choice (the default), or always one of them ([Appearance]). */
     val appearance: Appearance = Appearance.SYSTEM,
     /** How strong the driving-test practice's vibrations are ([Buzzer]): light, not to be heard. */
@@ -130,6 +133,7 @@ object UserSettings {
             uiSounds = p.getBoolean("ui_sounds", true),
             // New key: the animations are now off by default, the older choice is not kept.
             flight = p.getBoolean("flight_fx", false),
+            fluidity = Fluidity.Choice.of(p.getString("fluidity", null)),
             appearance = Appearance.of(p.getString("appearance", null)),
             buzzStrength = BuzzStrength.entries.firstOrNull { it.name == p.getString("practice_buzz", null) } ?: BuzzStrength.LIGHT,
         )
@@ -140,7 +144,8 @@ object UserSettings {
     @Synchronized
     fun update(context: Context, change: (SettingsState) -> SettingsState) {
         init(context)
-        val next = change(_state.value)
+        val before = _state.value
+        val next = change(before)
         _state.value = next
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
             putBoolean("probationary", next.probationary)
@@ -168,6 +173,7 @@ object UserSettings {
             putBoolean("canvas_first", next.canvasFirst)
             putBoolean("ui_sounds", next.uiSounds)
             putBoolean("flight_fx", next.flight)
+            putString("fluidity", next.fluidity.name)
             putString("appearance", next.appearance.key)
             putString("practice_buzz", next.buzzStrength.name)
             remove("flight")
@@ -177,6 +183,7 @@ object UserSettings {
             remove("car_id")
             remove("car_name")
         }
+        if (next.fluidity != before.fluidity) Fluid.chosen(context)
     }
 
     /**

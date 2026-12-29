@@ -648,6 +648,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         // The practice says nothing: its screen shows the loss.
         guard !say.isEmpty, settings.sayGps, !practice else { return }
         sounds?.play(Bridge.shared.chime(), say)
+        explain(Bridge.shared.gpsNote(text: say).map(SoundNote.init))
     }
 
     private func setOutage(_ outage: GpsOutage?) {
@@ -865,6 +866,13 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         guard !practice, let cue = e.cue else { return }
         // What changes the driver's speed now goes first, dropping older announcements still queued.
         sounds?.play(cue, e.text, urgent: e.urgent)
+        explain(e.note)
+    }
+
+    /** With the voice off, a sound alone does not say why it rang: the screen does, for a moment (core SoundNote). Main thread. */
+    private func explain(_ note: SoundNote?) {
+        guard let note, !settings.voice else { return }
+        model.setNote(note)
     }
 
     /**
@@ -894,8 +902,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
                 // Turned on again later: the rain is judged afresh, not from reports of long ago.
                 if !autoRain { rain = Bridge.shared.rainDetector() }
                 // The same report draws the sky on screen (SkyWatch), even with the rain limits off.
-                let weatherFx = await MainActor.run { self.settings.weatherFx }
-                guard autoRain || weatherFx, let position else {
+                let skyDrawn = await MainActor.run { self.settings.skyDrawn }
+                guard autoRain || skyDrawn, let position else {
                     try? await Task.sleep(nanoseconds: 20_000_000_000)
                     continue
                 }
@@ -938,6 +946,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         // The practice says nothing: the lower limits are enough.
         guard !practice else { return }
         sounds?.play(Bridge.shared.chime(), Bridge.shared.rainSpoken(raining: raining))
+        explain(SoundNote(Bridge.shared.rainNote(raining: raining)))
     }
 
     // MARK: - Demo

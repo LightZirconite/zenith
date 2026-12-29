@@ -67,10 +67,11 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import zenith.core.Buzz
 import zenith.core.BuzzStrength
+import zenith.core.Fluidity
 import zenith.core.Moves
-import zenith.core.UpdateReminder
 import zenith.core.SoundChoice
 import zenith.core.Speech
+import zenith.core.UpdateReminder
 
 /** Grouped lists the iOS way: the system's red and green, the rest from the palette ([zen]). */
 private val Destructive = Color(0xFFFF453A)
@@ -161,7 +162,7 @@ fun SettingsScreen(
                 ) {
                     ToggleRow(
                         "Annonces vocales",
-                        "Une voix dit les alertes. Désactivé : seulement des bips",
+                        "Une voix dit les alertes. Désactivé : seulement des bips, et l'écran dit en quelques mots pourquoi",
                         settings.voice,
                         icon = Glyphs.voice,
                         tint = Color(0xFF5E5CE6),
@@ -259,7 +260,9 @@ fun SettingsScreen(
                 ) {
                     ToggleRow(
                         "Musique en avant",
-                        if (settings.canvasFirst) {
+                        if (!Fluid.level.backdrop) {
+                            LEFT_OUT
+                        } else if (settings.canvasFirst) {
                             "La vidéo de ta musique garde la plus grande partie de l'écran, la carte reste en haut"
                         } else {
                             "Désactivé : la carte prend l'écran dès que tu roules, la vidéo de ta musique ne monte qu'à l'arrêt"
@@ -269,13 +272,15 @@ fun SettingsScreen(
                         tint = Color(0xFFFF2D55),
                     ) { on -> onChange { it.copy(canvasFirst = on) } }
                     Divider()
-                    ToggleRow("Canvas", "La petite vidéo en boucle des titres, derrière la carte", settings.spotifyCanvas, icon = Glyphs.canvas, tint = Color(0xFFBF5AF2)) { on ->
+                    ToggleRow("Canvas", if (Fluid.level.backdrop) "La petite vidéo en boucle des titres, derrière la carte" else LEFT_OUT, settings.spotifyCanvas, icon = Glyphs.canvas, tint = Color(0xFFBF5AF2)) { on ->
                         onChange { it.copy(spotifyCanvas = on) }
                     }
                     Divider()
                     ToggleRow(
                         "Animations de départ et d'arrivée",
-                        if (settings.flight) {
+                        if (!Fluid.level.flight) {
+                            LEFT_OUT
+                        } else if (settings.flight) {
                             "Le saut dans les étoiles quand tu touches « Démarrer », et le retour vers l'accueil quand tu t'arrêtes"
                         } else {
                             "Désactivé : la carte s'ouvre dès que le GPS te trouve, et l'accueil revient tout de suite à l'arrêt"
@@ -288,7 +293,7 @@ fun SettingsScreen(
                     val skyStatus by SkyWatch.status.collectAsState()
                     ToggleRow(
                         "Météo à l'écran",
-                        if (settings.weatherFx) skyStatus else "Pluie, neige ou brouillard dessinés sur la carte, selon le temps qu'il fait",
+                        if (!Fluid.level.weather) LEFT_OUT else if (settings.weatherFx) skyStatus else "Pluie, neige ou brouillard dessinés sur la carte, selon le temps qu'il fait",
                         settings.weatherFx,
                         icon = Glyphs.rain,
                         tint = Color(0xFF5AC8FA),
@@ -298,6 +303,7 @@ fun SettingsScreen(
                         onChange { it.copy(uiSounds = on) }
                     }
                 }
+                FluidityRows(settings.fluidity) { choice -> onChange { it.copy(fluidity = choice) } }
             }
             SettingsPage.MUSIC -> {
                 Section(
@@ -901,6 +907,20 @@ private fun SoundOutputRows(chosen: SoundChoice, onChoose: (SoundChoice) -> Unit
         }
     }
 }
+
+/** How much is drawn: automatic, or always the same ([Fluid]). */
+@Composable
+private fun FluidityRows(chosen: Fluidity.Choice, onChoose: (Fluidity.Choice) -> Unit) {
+    Section(Fluidity.Choice.TITLE, footer = Fluidity.Choice.FOOTER) {
+        Fluidity.Choice.entries.forEachIndexed { i, choice ->
+            if (i > 0) Divider()
+            ChoiceRow(choice.label, choice.explained(Fluid.level), chosen == choice, UiSound.Kind.TAP) { onChoose(choice) }
+        }
+    }
+}
+
+/** Under a setting whose effect the level of [Fluid] leaves out. */
+private const val LEFT_OUT = Fluidity.Choice.LEFT_OUT
 
 /** One of several choices, a check at the chosen one; [sound] null: the choice plays its own. */
 @Composable
