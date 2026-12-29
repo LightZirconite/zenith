@@ -20,6 +20,8 @@ private enum SettingsPage: String, CaseIterable {
     case appearance, sound, announced, limits, screen, music, car, smallWindow, application
     /** The driving-test practice, a little hidden: at the bottom of « Application ». */
     case practice
+    /** What is drawn on this iPhone and what the last drive cost it. */
+    case report
 
     var title: String {
         switch self {
@@ -33,11 +35,18 @@ private enum SettingsPage: String, CaseIterable {
         case .smallWindow: "Petite fenêtre"
         case .application: "Application"
         case .practice: "Entraînement au permis"
+        case .report: Bridge.shared.fluidReportTitle()
         }
     }
 
     /** The page it opens from (nil: the menu). */
-    var parent: SettingsPage? { self == .practice ? .application : nil }
+    var parent: SettingsPage? {
+        switch self {
+        case .practice: .application
+        case .report: .screen
+        default: nil
+        }
+    }
 }
 
 /**
@@ -216,6 +225,7 @@ struct SettingsView: View {
         case .smallWindow: smallWindow
         case .application: application
         case .practice: practiceRows
+        case .report: reportRows
         }
     }
 
@@ -457,7 +467,7 @@ struct SettingsView: View {
             SettingsToggleRow(
                 icon: .musicFirst,
                 title: "Musique en avant",
-                text: !Fluid.shared.level.backdrop ? Bridge.shared.fluidityLeftOut() : settings.canvasFirst
+                text: settings.canvasFirst
                     ? "La vidéo de ta musique garde la plus grande partie de l'écran, la carte reste en haut"
                     : "Désactivé : la carte prend l'écran dès que tu roules, la vidéo de ta musique ne monte qu'à l'arrêt",
                 on: settings.canvasFirst
@@ -466,7 +476,7 @@ struct SettingsView: View {
             SettingsToggleRow(
                 icon: .canvas,
                 title: "Canvas",
-                text: Fluid.shared.level.backdrop ? "La petite vidéo en boucle des titres, derrière la carte" : Bridge.shared.fluidityLeftOut(),
+                text: Fluid.shared.level.movingVideo ? "La petite vidéo en boucle des titres, derrière la carte" : Bridge.shared.fluidityVideoStill(),
                 on: settings.spotifyCanvas
             ) { settings.spotifyCanvas = $0 }
             SettingsSeparator()
@@ -482,9 +492,19 @@ struct SettingsView: View {
             SettingsToggleRow(
                 icon: .weather,
                 title: "Météo à l'écran",
-                text: !Fluid.shared.level.weather ? Bridge.shared.fluidityLeftOut() : settings.weatherFx ? SkyWatch.shared.status : "Pluie, neige ou brouillard dessinés sur la carte, selon le temps qu'il fait",
+                text: settings.weatherFx
+                    ? SkyWatch.shared.status + (Fluid.shared.level.movingWeather ? "" : ". " + Bridge.shared.fluidityWeatherStill())
+                    : "Pluie, neige ou brouillard dessinés sur la carte, selon le temps qu'il fait",
                 on: settings.weatherFx
             ) { settings.weatherFx = $0 }
+            SettingsSeparator()
+            SettingsToggleRow(
+                icon: .moon,
+                title: "Écran au repos",
+                text: "Sur batterie, quand aucun radar n'est proche, la carte s'assombrit ; la vitesse et la limite restent bien visibles. " +
+                    "Tout se rallume avant une alerte, ou quand tu touches l'écran",
+                on: settings.restScreen
+            ) { settings.restScreen = $0 }
             SettingsSeparator()
             SettingsToggleRow(
                 icon: .uiSounds,
@@ -494,6 +514,9 @@ struct SettingsView: View {
             ) { settings.uiSounds = $0 }
         }
         fluidityRows
+        SettingsGroup(nil, footer: Bridge.shared.fluidReportSubtitle()) {
+            MenuRow(page: .report, value: nil, icon: .gauge, selected: nil, open: open)
+        }
     }
 
     /** How much is drawn: automatic, or always the same (Fluid). */
@@ -503,13 +526,35 @@ struct SettingsView: View {
                 if i > 0 { SettingsSeparator() }
                 ChoiceRow(
                     label: label,
-                    text: Bridge.shared.fluidityExplained(choice: Int32(i), now: Fluid.shared.level.number),
+                    text: Bridge.shared.fluidityExplained(choice: Int32(i), now: Fluid.shared.level.number, strain: Fluid.shared.strain),
                     chosen: settings.fluidity == i,
                     sound: .tap
                 ) {
                     withAnimation(Moves.glide) { settings.fluidity = i }
                 }
             }
+        }
+    }
+
+    /**
+     * « Relevé de fluidité »: what is drawn, why, and what the last drive cost ([Fluid.report]); shared
+     * only from here. Read again when the level or the last drive changes under the page.
+     */
+    @ViewBuilder
+    private var reportRows: some View {
+        let _ = (Fluid.shared.level.number, Fluid.shared.strain, model.running)
+        SettingsGroup(nil, footer: Bridge.shared.fluidReportFooter()) {
+            ForEach(Fluid.shared.report()) { line in
+                if line.id > 0 { SettingsSeparator() }
+                RowWords(title: line.title, text: line.value)
+                    .padding(.leading, SettingsTextInset)
+                    .padding(.trailing, 16)
+                    .padding(.vertical, 11)
+                    .accessibilityElement(children: .combine)
+            }
+        }
+        SettingsGroup(nil) {
+            SettingsActionRow(label: Bridge.shared.fluidReportShare(), sound: .open) { ShareSheet.show(Fluid.shared.reportText()) }
         }
     }
 
@@ -762,7 +807,7 @@ struct SettingsView: View {
     }
 
     private var footer: some View {
-        Text(verbatim: "Zenith \(updater.currentVersion)\nCartes © OpenFreeMap © OpenStreetMap\n" +
+        Text(verbatim: "Zenith \(updater.currentVersion)\nCartes © OpenFreeMap © OpenMapTiles © OpenStreetMap\n" +
             "Radars et voitures radar : data.gouv.fr (Licence Ouverte), OpenStreetMap (ODbL), Lufop\n" +
             "Astuce : appui long sur le logo de l'accueil pour un trajet de démo.")
             .font(.system(size: 12))
@@ -1083,6 +1128,7 @@ private struct SettingsIcon {
     static let announced = SettingsIcon(symbol: "bell.fill", rgb: 0xFF3B30)
     static let limits = SettingsIcon(symbol: "gauge.with.dots.needle.67percent", rgb: 0xFF9F0A)
     static let screen = SettingsIcon(symbol: "iphone", rgb: 0x0A84FF)
+    static let gauge = SettingsIcon(symbol: "gauge.with.dots.needle.67percent", rgb: 0x30B0C7)
     static let music = SettingsIcon(symbol: "music.note", rgb: 0xFF2D55)
     static let focus = SettingsIcon(symbol: "moon.fill", rgb: 0x5E5CE6)
 }

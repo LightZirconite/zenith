@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import zenith.core.Buzz
 import zenith.core.BuzzStrength
+import zenith.core.FluidReport
 import zenith.core.Fluidity
 import zenith.core.Moves
 import zenith.core.SoundChoice
@@ -90,6 +92,9 @@ private enum class SettingsPage(val title: String, val parent: SettingsPage? = n
 
     /** The driving-test practice, a little hidden: at the bottom of « Application ». */
     PRACTICE("Entraînement au permis", APP),
+
+    /** What is drawn on this device and what the last drive cost it. */
+    REPORT(FluidReport.TITLE, SCREEN),
     ;
 
     /** How deep the page lies: 1 under the menu, 2 under another page. */
@@ -139,6 +144,8 @@ fun SettingsScreen(
     onSilenceAccess: () -> Unit = {},
     /** The device has a vibration motor (a head unit has none). */
     canVibrate: Boolean = true,
+    /** Sends « Relevé de fluidité » where the driver wants. */
+    onShareReport: (List<FluidReport.Line>) -> Unit = {},
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -260,9 +267,7 @@ fun SettingsScreen(
                 ) {
                     ToggleRow(
                         "Musique en avant",
-                        if (!Fluid.level.backdrop) {
-                            LEFT_OUT
-                        } else if (settings.canvasFirst) {
+                        if (settings.canvasFirst) {
                             "La vidéo de ta musique garde la plus grande partie de l'écran, la carte reste en haut"
                         } else {
                             "Désactivé : la carte prend l'écran dès que tu roules, la vidéo de ta musique ne monte qu'à l'arrêt"
@@ -272,7 +277,7 @@ fun SettingsScreen(
                         tint = Color(0xFFFF2D55),
                     ) { on -> onChange { it.copy(canvasFirst = on) } }
                     Divider()
-                    ToggleRow("Canvas", if (Fluid.level.backdrop) "La petite vidéo en boucle des titres, derrière la carte" else LEFT_OUT, settings.spotifyCanvas, icon = Glyphs.canvas, tint = Color(0xFFBF5AF2)) { on ->
+                    ToggleRow("Canvas", if (Fluid.level.movingVideo) "La petite vidéo en boucle des titres, derrière la carte" else VIDEO_STILL, settings.spotifyCanvas, icon = Glyphs.canvas, tint = Color(0xFFBF5AF2)) { on ->
                         onChange { it.copy(spotifyCanvas = on) }
                     }
                     Divider()
@@ -293,17 +298,29 @@ fun SettingsScreen(
                     val skyStatus by SkyWatch.status.collectAsState()
                     ToggleRow(
                         "Météo à l'écran",
-                        if (!Fluid.level.weather) LEFT_OUT else if (settings.weatherFx) skyStatus else "Pluie, neige ou brouillard dessinés sur la carte, selon le temps qu'il fait",
+                        if (settings.weatherFx) skyStatus + (if (Fluid.level.movingWeather) "" else ". $WEATHER_STILL") else "Pluie, neige ou brouillard dessinés sur la carte, selon le temps qu'il fait",
                         settings.weatherFx,
                         icon = Glyphs.rain,
                         tint = Color(0xFF5AC8FA),
                     ) { on -> onChange { it.copy(weatherFx = on) } }
+                    Divider()
+                    ToggleRow(
+                        "Écran au repos",
+                        "Sur batterie, quand aucun radar n'est proche, la carte s'assombrit ; la vitesse et la limite restent bien visibles. " +
+                            "Tout se rallume avant une alerte, ou quand tu touches l'écran",
+                        settings.restScreen,
+                        icon = Glyphs.moon,
+                        tint = Color(0xFF5E5CE6),
+                    ) { on -> onChange { it.copy(restScreen = on) } }
                     Divider()
                     ToggleRow("Sons des boutons", "Un son très léger quand tu changes quelque chose, jamais quand tu passes d'une page à l'autre", settings.uiSounds, icon = Glyphs.sound, tint = Color(0xFFAF52DE)) { on ->
                         onChange { it.copy(uiSounds = on) }
                     }
                 }
                 FluidityRows(settings.fluidity) { choice -> onChange { it.copy(fluidity = choice) } }
+                Section(null, footer = FluidReport.SUBTITLE) {
+                    MenuRow(SettingsPage.REPORT, null, Glyphs.gauge, Color(0xFF30B0C7), null) { page = it }
+                }
             }
             SettingsPage.MUSIC -> {
                 Section(
@@ -432,6 +449,7 @@ fun SettingsScreen(
             SettingsPage.PRACTICE -> PracticeRows(settings, canVibrate, silenceAccess, onStartPractice, onPracticeDemo, onSilenceAccess, onTestBuzz) { strength ->
                 onChange { it.copy(buzzStrength = strength) }
             }
+            SettingsPage.REPORT -> ReportRows(onShareReport)
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -599,7 +617,7 @@ private fun SettingsMenu(
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            "Zenith $version\nCartes © OpenFreeMap © OpenStreetMap\nRadars et voitures radar : data.gouv.fr (Licence Ouverte), OpenStreetMap (ODbL), Lufop\n" +
+            "Zenith $version\nCartes © OpenFreeMap © OpenMapTiles © OpenStreetMap\nRadars et voitures radar : data.gouv.fr (Licence Ouverte), OpenStreetMap (ODbL), Lufop\n" +
                 "Astuce : appui long sur le logo de l'accueil pour un trajet de démo.",
             color = zen.dim,
             fontSize = 12.sp,
@@ -914,13 +932,41 @@ private fun FluidityRows(chosen: Fluidity.Choice, onChoose: (Fluidity.Choice) ->
     Section(Fluidity.Choice.TITLE, footer = Fluidity.Choice.FOOTER) {
         Fluidity.Choice.entries.forEachIndexed { i, choice ->
             if (i > 0) Divider()
-            ChoiceRow(choice.label, choice.explained(Fluid.level), chosen == choice, UiSound.Kind.TAP) { onChoose(choice) }
+            ChoiceRow(choice.label, choice.explained(Fluid.level, Fluid.strain), chosen == choice, UiSound.Kind.TAP) { onChoose(choice) }
         }
     }
 }
 
-/** Under a setting whose effect the level of [Fluid] leaves out. */
+/** Under a setting whose effect the level of [Fluid] leaves out, or draws without moving. */
 private const val LEFT_OUT = Fluidity.Choice.LEFT_OUT
+private const val VIDEO_STILL = Fluidity.Choice.VIDEO_STILL
+private const val WEATHER_STILL = Fluidity.Choice.WEATHER_STILL
+
+/** « Relevé de fluidité »: what is drawn, why, and what the last drive cost ([Fluid.report]); shared only from here. */
+@Composable
+private fun ReportRows(onShare: (List<FluidReport.Line>) -> Unit) {
+    val context = LocalContext.current
+    var lines by remember { mutableStateOf<List<FluidReport.Line>>(emptyList()) }
+    // Read again when the level or the last drive changes under the page.
+    val running by DriveState.running.collectAsState()
+    LaunchedEffect(Fluid.level, Fluid.strain, running) { lines = Fluid.report(context) }
+    Section(null, footer = FluidReport.FOOTER) {
+        lines.forEachIndexed { i, line ->
+            if (i > 0) Divider()
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 11.dp)) {
+                RowIcon(null, zen.accent)
+                Column(Modifier.weight(1f)) {
+                    Text(line.title, color = zen.text, fontSize = 17.sp)
+                    Spacer(Modifier.height(2.dp))
+                    Text(line.value, color = zen.secondary, fontSize = LocalRowText.current.text, lineHeight = LocalRowText.current.line)
+                }
+            }
+        }
+    }
+    if (lines.isNotEmpty()) {
+        Section(null) { ActionRow(FluidReport.SHARE, sound = UiSound.Kind.OPEN) { onShare(lines) } }
+    }
+}
 
 /** One of several choices, a check at the chosen one; [sound] null: the choice plays its own. */
 @Composable

@@ -6,8 +6,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
@@ -32,6 +34,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import zenith.core.AlertEvent
 import zenith.core.AlertTone
@@ -183,8 +187,7 @@ class DriveService : Service(), LocationListener {
     private var lastButton: Pair<String?, String?>? = null
     private val dangerBeeps = DangerBeeps()
     /** The radar the driver is too fast for, as last seen: time since boot, distance, speed (m/s). Null: none. */
-    @Volatile
-    private var danger: Triple<Long, Double, Double>? = null
+    private val danger = MutableStateFlow<Triple<Long, Double, Double>?>(null)
     /** The drive is over: a step still running on the drive thread must not show or say anything. */
     @Volatile
     private var destroyed = false
@@ -306,7 +309,7 @@ class DriveService : Service(), LocationListener {
         started = true
         CarLink.cancelTapToStart(this)
         UserSettings.init(this)
-        Fluid.init(this)
+        Fluid.init(this, opening = false)
         // A simulated drive is never picked up again by Android: nothing to remember.
         UserSettings.rememberOrigin(this, origin.takeIf { !demo }, hidden)
         ducker = AudioDucker(this)
@@ -318,6 +321,7 @@ class DriveService : Service(), LocationListener {
             DriveState.waiting(true)
         } else {
             shownSinceMs = SystemClock.elapsedRealtime()
+            Fluid.driveStarted()
             DriveState.started(origin, demo)
             // The practice: no volume raised, no music bar (nor its Canvas).
             if (!practice) {
@@ -332,10 +336,21 @@ class DriveService : Service(), LocationListener {
         if (!hidden && (origin == DriveOrigin.MOTION || origin == DriveOrigin.CAR)) MainActivity.openSmallWindow(this)
         if (!hidden) remindUpdate()
         scope.launch { UserSettings.state.collect { session.profile = it.profile } }
+        // Too fast near a radar: asked ten times a second, so the rhythm does not hang on the GPS rate;
+        // the rest of the time, nothing wakes the phone for it.
+        scope.launch {
+            danger.collectLatest { radar ->
+                while (radar != null) {
+                    dangerBeep(radar)
+                    delay(DangerBeeps.TICK_MS)
+                }
+            }
+        }
+        // What the drive costs, for « Relevé de fluidité ».
         scope.launch {
             while (true) {
-                delay(DangerBeeps.TICK_MS)
-                dangerBeep()
+                Fluid.battery(batteryPercent(), charging())
+                delay(BATTERY_EVERY_MS)
             }
         }
         return if (demo) START_NOT_STICKY else START_STICKY
@@ -362,6 +377,7 @@ class DriveService : Service(), LocationListener {
         origin = by
         UserSettings.rememberOrigin(this, origin)
         shownSinceMs = SystemClock.elapsedRealtime()
+        Fluid.driveStarted()
         DriveState.started(origin, demo)
         volumes.raise(AudioManager.STREAM_MUSIC)
         NowPlaying.start(this)
@@ -401,6 +417,7 @@ class DriveService : Service(), LocationListener {
         val live = DriveData(this, scope)
         data = live
         roads = { live.network }
+        DriveState.roads = roads
         session = DrivingSession({ live.network }, emptyList())
         recorder = TripRecorder(this)
         parking = ParkDetector(SystemClock.elapsedRealtime())
@@ -430,7 +447,6 @@ class DriveService : Service(), LocationListener {
             if (Puck.lastKnownUsable(ageMs)) DriveState.lastKnown(p)
         }
         gpsStatus = GpsStatusWatcher(manager, DriveState::satellites).also { runCatching { it.start() } }
-        // As fast as the receiver goes (1 Hz on most phones, more on some): the speed follows the car.
         // A device without a GPS chip (some head units) falls back to what it has, never crashes.
         val used = runCatching {
             val all = manager.allProviders
@@ -438,8 +454,11 @@ class DriveService : Service(), LocationListener {
         }.getOrNull() ?: LocationManager.GPS_PROVIDER
         provider = used
         locationOff = runCatching { !manager.isProviderEnabled(used) }.getOrDefault(false)
-        runCatching { manager.requestLocationUpdates(used, 0L, 0f, this, Looper.getMainLooper()) }
-            .onFailure { Log.e("Zenith", "location updates", it) }
+        locate(screenOn = runCatching { getSystemService(PowerManager::class.java).isInteractive }.getOrDefault(true))
+        runCatching {
+            val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }
+            ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
         // Tunnel: no fix for 2.5 s → the car keeps moving along the road (DrivingSession.coast).
         // No fix and no estimate either: "GPS perdu" instead of a frozen speed ([GpsLoss]).
         scope.launch(drive) {
@@ -479,6 +498,23 @@ class DriveService : Service(), LocationListener {
         }
     }
 
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = locate(screenOn = intent.action == Intent.ACTION_SCREEN_ON)
+    }
+
+    /**
+     * Listens to the position: with the screen on, as fast as the receiver goes (1 Hz on most phones,
+     * more on some), the big number follows the car; with it off, once a second, the pace of the alerts.
+     * Asked again, the new request takes the place of the one before.
+     */
+    private fun locate(screenOn: Boolean) {
+        val used = provider ?: return
+        runCatching {
+            getSystemService(LocationManager::class.java)
+                .requestLocationUpdates(used, if (screenOn) 0L else SCREEN_OFF_EVERY_MS, 0f, this, Looper.getMainLooper())
+        }.onFailure { Log.e("Zenith", "location updates", it) }
+    }
+
     /** "GPS perdu", "GPS introuvable" or "Localisation désactivée" on screen and in the notification, or back to normal; any thread. */
     private fun showOutage(outage: GpsOutage?) {
         if (destroyed || DriveState.gpsOutage.value == outage) return
@@ -508,7 +544,7 @@ class DriveService : Service(), LocationListener {
                 // Off, the detector starts over: turned back on under a dry sky, no "Pluie" from the old rain.
                 if (!s.autoRain) rain = RainDetector()
                 // The same report draws the sky on screen ([SkyWatch]), even with the rain limits off.
-                if (p == null || (!s.autoRain && !s.skyDrawn)) {
+                if (p == null || (!s.autoRain && !s.weatherFx)) {
                     delay(20_000)
                     continue
                 }
@@ -555,6 +591,7 @@ class DriveService : Service(), LocationListener {
         val scenario = DemoDrive.load()
         SkyWatch.demo(true)
         roads = { scenario.network }
+        DriveState.roads = roads
         session = DrivingSession(scenario.network, scenario.radars, zones = scenario.zones)
         radarIndex = RadarIndex(scenario.radars)
         zoneBoxes = scenario.zones.map { it to BBox.of(it.points) }
@@ -607,7 +644,7 @@ class DriveService : Service(), LocationListener {
         // A clock that jumped back (receiver reset) restarts the pace rather than blocking it.
         if (fix.timeMs - lastPipelineFixMs in 0 until PIPELINE_EVERY_MS) return
         lastPipelineFixMs = fix.timeMs
-        data?.ensureTiles(fix.position)
+        data?.ensureTiles(fix.position, fix.bearingDeg)
         val atMs = SystemClock.elapsedRealtime()
         queuedFixes.incrementAndGet()
         scope.launch(drive) {
@@ -638,6 +675,9 @@ class DriveService : Service(), LocationListener {
         Log.i("Zenith", "drive over: stopping by itself")
         stopSelf()
     }
+
+    private fun batteryPercent(): Int? =
+        runCatching { getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) }.getOrNull()?.takeIf { it in 0..100 }
 
     private fun charging() = runCatching { getSystemService(BatteryManager::class.java).isCharging }.getOrDefault(false)
 
@@ -675,7 +715,7 @@ class DriveService : Service(), LocationListener {
         }
         snapshot.events.forEach { announce(it, snapshot.section != null) }
         snapshot.practice?.buzzes?.forEach { Buzzer.play(this, it, UserSettings.state.value.buzzStrength) }
-        danger = snapshot.alerts.firstOrNull { it.overLimit }
+        danger.value = snapshot.alerts.firstOrNull { it.overLimit }
             ?.let { Triple(SystemClock.elapsedRealtime(), it.distanceM, (snapshot.speedKmh ?: 0) / 3.6) }
         refreshNotification(snapshot)
     }
@@ -701,12 +741,9 @@ class DriveService : Service(), LocationListener {
         }
     }
 
-    /**
-     * Like Coyote: while over the limit near a radar, beeps get faster and clearer as it gets closer. Asked ten
-     * times a second (main thread), so the rhythm does not hang on the GPS rate ([DangerBeeps]).
-     */
-    private fun dangerBeep() {
-        val (seenMs, distanceM, speedMps) = danger ?: return
+    /** Like Coyote: while over the limit near a radar, beeps get faster and clearer as it gets closer ([DangerBeeps]). */
+    private fun dangerBeep(radar: Triple<Long, Double, Double>) {
+        val (seenMs, distanceM, speedMps) = radar
         if (hidden || practice) return
         if (!UserSettings.state.value.dangerBeeps || sounds.speaking) return // never over the voice
         dangerBeeps.next(SystemClock.elapsedRealtime(), seenMs, distanceM, speedMps)?.let(sounds::beep)
@@ -719,7 +756,11 @@ class DriveService : Service(), LocationListener {
         scope.cancel()
         volumes.restore()
         if (started) {
-            if (!demo) runCatching { getSystemService(LocationManager::class.java).removeUpdates(this) }
+            Fluid.driveEnded(this, real = !demo)
+            if (!demo) {
+                runCatching { unregisterReceiver(screenReceiver) }
+                runCatching { getSystemService(LocationManager::class.java).removeUpdates(this) }
+            }
             listenRough(false)
             runCatching { gpsStatus?.stop() }
             val trip = recorder
@@ -896,6 +937,10 @@ class DriveService : Service(), LocationListener {
         /** GPS silent this long: the network position is asked for meanwhile ([listenRough]). */
         private const val ROUGH_AFTER_MS = 4_000L
         private const val ROUGH_EVERY_MS = 3_000L
+
+        /** Between two positions with the screen off. */
+        private const val SCREEN_OFF_EVERY_MS = 1_000L
+        private const val BATTERY_EVERY_MS = 60_000L
         private const val ACTION_MOTION_EXIT = "zenith.app.MOTION_EXIT"
         private const val ACTION_RESHOW = "zenith.app.RESHOW"
         private const val ACTION_IGNORE = "zenith.app.IGNORE"
