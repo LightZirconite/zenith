@@ -125,6 +125,66 @@ async function locationWelcome(browser, url, origin, slowGps) {
     }
 }
 
+// A Home Screen shortcut starts a new document even after a successful welcome.
+// Simulate WebKit's incomplete permission descriptors, never an actual GPS fix.
+async function returningShortcut(browser, url, origin) {
+    const context = await browser.newContext({geolocation, viewport:portrait, hasTouch:true,
+        reducedMotion:'reduce',userAgent:'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148'})
+    try {
+        await context.grantPermissions(['geolocation','notifications'],{origin})
+        await context.route(target => target.origin !== origin, route => route.abort())
+        await context.addInitScript(() => {
+            Object.defineProperty(navigator,'standalone',{value:true})
+            localStorage.setItem('zenith.home.welcomed','1')
+            localStorage.setItem('zenith.settings',JSON.stringify({autoStart:false, weatherFx:false}))
+            const query = navigator.permissions.query.bind(navigator.permissions)
+            const geo = window.geo = {state:sessionStorage.getItem('geo') || 'prompt'}
+            navigator.permissions.query = descriptor => {
+                if (descriptor.name === 'geolocation') return Promise.resolve(geo)
+                if (['accelerometer','gyroscope','magnetometer'].includes(descriptor.name))
+                    return Promise.reject(new TypeError())
+                return query(descriptor)
+            }
+            const get = navigator.geolocation.getCurrentPosition.bind(navigator.geolocation)
+            window.requests = 0
+            navigator.geolocation.getCurrentPosition = (...args) => {
+                requests++
+                if (sessionStorage.getItem('gps') !== 'silent') get(...args)
+            }
+            let tapped = false
+            addEventListener('click', event => { tapped = event.isTrusted }, true)
+            DeviceOrientationEvent.requestPermission = async () => {
+                if (sessionStorage.getItem('compass') === 'ask' && !tapped)
+                    throw new DOMException('Gesture required','NotAllowedError')
+                return 'granted'
+            }
+        })
+        const page = await context.newPage()
+        page.setDefaultTimeout(7500)
+        const heading = name => page.getByRole('heading',{name,exact:true}).waitFor()
+        await page.goto(url)
+        await home(page)
+        assert.equal(await page.evaluate(()=>requests),1)
+        await page.evaluate(()=>sessionStorage.setItem('compass','ask'))
+        await page.reload()
+        await heading('La boussole')
+        await button(page,'Continuer').tap()
+        await home(page)
+        await page.evaluate(()=>{ geo.state='denied'; geo.onchange() })
+        await heading('Ta position')
+        await page.evaluate(()=>sessionStorage.setItem('geo','denied'))
+        await page.reload()
+        await heading('Ta position')
+        assert.equal(await page.evaluate(()=>requests),0)
+        await page.evaluate(()=>{ sessionStorage.clear(); sessionStorage.setItem('gps','silent') })
+        await page.reload()
+        await heading('Ta position')
+        assert.equal(await page.evaluate(()=>requests),1)
+    } finally {
+        await context.close()
+    }
+}
+
 // A configured build offers Spotify on home. Keep the entire sign-in on the
 // local fixture, including the redirect, and never use a real account.
 async function spotifyInvitation(browser, url, origin) {
@@ -364,6 +424,7 @@ async function demo(page) {
 }
 
 async function gps(page, offerUpdate = false) {
+    let other
     assert.equal(await page.evaluate(() => driveEvents.has('point')), false, 'La démo a enregistré un trajet.')
     await page.context().setGeolocation(geolocation)
     await button(page, 'Démarrer').click()
@@ -374,6 +435,10 @@ async function gps(page, offerUpdate = false) {
     const pip = !offerUpdate && await smallWindow(page)
     if (!offerUpdate) await page.waitForFunction(()=>document.querySelector('.d-nav img')?.naturalWidth)
     if (offerUpdate) {
+        // A second tab must prevent a silent switch even after this trip ends.
+        other = await page.context().newPage()
+        await other.goto(new URL('revision.txt',page.url()).href)
+        await page.bringToFront()
         updateAvailable = true
         await page.evaluate(async () => (await navigator.serviceWorker.ready).update())
         await page.waitForFunction(async () => !!(await navigator.serviceWorker.ready).waiting)
@@ -412,6 +477,15 @@ async function gps(page, offerUpdate = false) {
         await Promise.all([page.waitForEvent('load'),button(page,'Mettre à jour').click()])
         await home(page)
         assert.equal(await button(page,/Mise à jour ·/).count(),0)
+        await other.close()
+        // When alone and idle, the next complete shell activates without a dialog.
+        updateAvailable = false
+        const loaded = page.waitForEvent('load')
+        await page.evaluate(async () => (await navigator.serviceWorker.ready).update())
+        await loaded
+        await home(page)
+        assert.equal(await page.getByRole('dialog',{name:'Mise à jour prête'}).count(),0)
+        assert.equal(await page.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting),false)
     }
 }
 
@@ -454,6 +528,7 @@ try {
     const url = origin + scope
     await spotifyInvitation(browser, url, origin)
     await Promise.all([false, true].map(slow => locationWelcome(browser, url, origin, slow)))
+    await returningShortcut(browser, url, origin)
     const context = await browser.newContext({
         locale:'fr-FR', colorScheme:'dark', reducedMotion:'reduce', viewport:portrait, geolocation,
     })

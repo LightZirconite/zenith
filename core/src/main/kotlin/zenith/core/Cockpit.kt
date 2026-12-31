@@ -50,11 +50,14 @@ object Cockpit {
     fun mapRoomAcross(width: Float, height: Float): Float =
         width * (1 - Scene.ALERT.roomAcross / 2) - Scene.ALERT.ringAcross(width, height) / 2
 
-    /** Centre Suspend above Stop. Match the compact bar on phones and keep the dock's width across. */
-    fun suspendWidth(width: Float, landscape: Boolean): Float =
-        if (landscape) 80f else ((width - 40f) * 0.42f).coerceIn(118f, 160f)
+    /** In portrait, Pause sits beside the bar. Keep a full touch target even when Stop folds in. */
+    fun suspendWidth(landscape: Boolean, full: Boolean): Float =
+        if (landscape) 80f else if (full) 56f else 44f
 
-    /** Reclaim up to the button's 44 + 8 from the space above the speed on short portrait screens. */
+    /** Leave room for Stop and its two hairlines even with both shortcuts on a narrow phone. */
+    fun shortcutWidth(bar: Float): Float = ((bar - 92f) / 2f).coerceIn(44f, 112f)
+
+    /** Leave more room for the speed on short portrait screens. */
     fun dashboardInset(height: Float): Float = (height - 560f).coerceIn(20f, 72f)
 
     /** Keep Suspend and Stop fixed and reachable. Short docks scroll only the shortcuts. */

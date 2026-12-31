@@ -35,11 +35,20 @@ class DemoDriveTest {
     }
 
     @Test
-    fun `suspend fits above stop in either orientation and saves height on a short phone`() {
-        assertEquals(80f, Cockpit.suspendWidth(640f, landscape = true))
-        assertEquals(118f, Cockpit.suspendWidth(320f, landscape = false))
-        assertEquals(147f, Cockpit.suspendWidth(390f, landscape = false), 0.01f)
-        assertEquals(160f, Cockpit.suspendWidth(768f, landscape = false))
+    fun `pause and stop share a row in portrait and stay within the dock across`() {
+        for (full in listOf(false, true)) assertEquals(80f, Cockpit.suspendWidth(landscape = true, full))
+        assertEquals(44f, Cockpit.suspendWidth(landscape = false, full = false))
+        val pause = Cockpit.suspendWidth(landscape = false, full = true)
+        assertEquals(56f, pause)
+        for (width in listOf(320f, 375f, 390f, 430f, 768f)) {
+            val bar = minOf(width - 40f, 560f) - pause - 8f
+            val shortcut = Cockpit.shortcutWidth(bar)
+            assertTrue(shortcut in 44f..112f)
+            assertTrue(bar - 2 * shortcut >= 92f)
+        }
+        assertEquals(44f, Cockpit.shortcutWidth(164f))
+        assertEquals(97f, Cockpit.shortcutWidth(286f))
+        assertEquals(112f, Cockpit.shortcutWidth(496f))
         assertEquals(72f, Cockpit.dashboardInset(780f))
         assertEquals(40f, Cockpit.dashboardInset(600f))
         assertEquals(72f, Cockpit.dashboardInset(520f) + 44f + 8f)
