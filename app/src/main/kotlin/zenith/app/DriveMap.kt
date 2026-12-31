@@ -63,7 +63,6 @@ import zenith.core.Puck
 import zenith.core.DriveSnapshot
 import zenith.core.LatLon
 import zenith.core.Radar
-import zenith.core.ScreenRest
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -95,9 +94,9 @@ fun DriveMap(
     overlay: Brush? = null,
     /** Where the phone last was, shown (a pale dot) until the first fix. */
     lastKnown: LatLon? = null,
-    /** The small window: no beam round the dot, and half as many pictures, which does not show at that size. */
+    /** The small window: no beam round the dot, at most 15 pictures a second. */
     small: Boolean = false,
-    /** The screen is at rest ([zenith.core.ScreenRest]): half as many pictures. */
+    /** The screen is at rest ([zenith.core.ScreenRest]): at most 15 pictures a second. */
     resting: Boolean = false,
     /** Its first whole picture is drawn: it can be shown without a hitch. */
     onReady: () -> Unit = {},
@@ -106,13 +105,12 @@ fun DriveMap(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val bg = zen.bg
     val ready by rememberUpdatedState(onReady)
-    val calm by rememberUpdatedState(resting)
-    val frameMs = remember(small) {
-        {
-            val usual = Fluid.base.mapFrameMs
-            if (small) maxOf(usual, Fluidity.SMALL_WINDOW_MAP_MS) else if (calm) maxOf(usual, ScreenRest.MAP_FRAME_MS) else usual
-        }
-    }
+    val running by DriveState.running.collectAsState()
+    // Keep the last picture's detail through the fade out, even after the drive's measurements reset.
+    val base = heldWhile(running, Fluid.base)
+    val stage = heldWhile(running, Fluid.mapStage)
+    val gap by rememberUpdatedState(base.mapGapMs(stage, small || resting))
+    val frameMs = remember { { gap } }
 
     // The arrow or the dot, the same on both maps, and the compass that turns the beam.
     val mark = remember { CarMark() }
@@ -145,7 +143,6 @@ fun DriveMap(
     // The signs on the map show the driver's limit: 110 for a 130 radar in the rain, as the alerts
     // say; a learner's during the driving-test practice (core DrivingSession.practice).
     val settings by UserSettings.state.collectAsState()
-    val running by DriveState.running.collectAsState()
     val origin by DriveState.origin.collectAsState()
     val learner = settings.probationary || (running && origin == DriveOrigin.PRACTICE)
     val nearbyPatrols by DriveState.nearbyPatrols.collectAsState()
@@ -153,7 +150,7 @@ fun DriveMap(
     var patrols by remember { mutableStateOf(nearbyPatrols) }
     LaunchedEffect(nearbyPatrols, running) { if (running) patrols = nearbyPatrols }
 
-    val ours = Fluid.base.simpleMap
+    val ours = base.simpleMap
     // The online map has no road to show here.
     var blind by remember { mutableStateOf(false) }
     val melt by animateFloatAsState(if (ours || blind) 1f else 0f, tween(Moves.FADE_IN_MS), label = "ownMap")
@@ -171,9 +168,10 @@ fun DriveMap(
         if (ours || oursUp) {
             SimpleMap(
                 snapshot, radars, zones, patrols, settings.raining, learner, lastKnown, mark, small, carAt, carX, frameMs,
+                essential = base.mapLevel(stage) == Fluidity.ESSENTIAL,
                 onReady = { ready() },
                 Modifier.fillMaxSize().graphicsLayer {
-                    alpha = if (Fluid.base.simpleMap) 1f else melt
+                    alpha = if (ours) 1f else melt
                     clip = true
                 },
             )

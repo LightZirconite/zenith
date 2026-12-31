@@ -21,12 +21,14 @@ struct SimpleMap: View {
     let carX: Double
     /** Pictures a second. */
     let fps: Double
+    let essential: Bool
     let melt: MapMelt?
     let onReady: () -> Void
 
     @State private var camera = SimpleCamera()
     @State private var sheet: RoadSheet? = nil
     @State private var told = false
+    @Environment(\.scenePhase) private var phase
 
     /** How often to see whether the roads around must be looked up again; and by how much the car must have moved on. */
     private static let roadsEveryMs = 500
@@ -36,9 +38,11 @@ struct SimpleMap: View {
         let active = Set(snapshot?.alerts.map { $0.radar.id } ?? [])
         TimelineView(.animation(minimumInterval: 1 / fps)) { _ in
             let now = ProcessInfo.processInfo.systemUptime
+            let previous = camera.lastAt
+            let pose = camera.pose(at: now)
             let _ = mark.step(at: now)
             SimpleMapPicture(
-                pose: camera.pose(at: now),
+                pose: pose,
                 car: CarLook(mark),
                 sheet: sheet,
                 ahead: snapshot?.ahead ?? [],
@@ -52,19 +56,27 @@ struct SimpleMap: View {
                 melt: melt
             )
             .equatable()
+            .onChange(of: pose) { _, current in
+                guard current != nil, sheet != nil, phase == .active else { return }
+                Fluid.shared.simplePicture(at: now, after: previous, period: 1 / fps)
+            }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .onChange(of: phase) { _, _ in if Fluid.shared.base.simpleMap { Fluid.shared.pause() } }
         .onChange(of: snapshot, initial: true) { _, s in
             if let s { camera.follow(s) } else if let lastKnown { camera.place(lastKnown) }
         }
         .onChange(of: lastKnown) { _, p in
             if snapshot == nil, let p { camera.place(p) }
         }
-        // The roads around, looked up off the main thread when the car has moved on or new tiles were read.
-        .task {
+        // A new detail level needs fresh roads even when stopped. Keep the old sheet until the next is ready.
+        .task(id: essential) {
+            var previous: RoadSheet?
             while !Task.isCancelled {
-                if let here = camera.here, let next = await RoadSheet.around(here, after: sheet, moved: Self.moveM), !Task.isCancelled {
+                if DriveModel.shared.running, let here = camera.here,
+                   let next = await RoadSheet.around(here, after: previous, moved: Self.moveM, essential: essential), !Task.isCancelled {
+                    previous = next
                     sheet = next
                     if !told {
                         told = true
@@ -98,7 +110,7 @@ private final class SimpleCamera {
     private var last: Snapshot?
     private var heading: Double?
     private var range: Double?
-    private var lastAt: TimeInterval = 0
+    private(set) var lastAt: TimeInterval = 0
     /** The last position given to it, for the roads around. */
     private(set) var here: GeoPoint?
 
@@ -351,11 +363,11 @@ private struct RoadSheet: Equatable, @unchecked Sendable {
     private static let shortest = 4.0
 
     /** The sheet for [here]; nil: [before] still does, or no road was read yet. */
-    static func around(_ here: GeoPoint, after before: RoadSheet?, moved: Double) async -> RoadSheet? {
+    static func around(_ here: GeoPoint, after before: RoadSheet?, moved: Double, essential: Bool) async -> RoadSheet? {
         await Task.detached(priority: .userInitiated) {
             guard let network = DriveEngine.shared.roads else { return nil }
             if let before, before.roads === network, before.distance(to: here) < moved { return nil }
-            guard let found = Cockpit.simpleRoads(network, here) else { return nil }
+            guard let found = Cockpit.simpleRoads(network, here, essential: essential) else { return nil }
             var lines = [[[SIMD2<Double>]]](repeating: [], count: SimpleRoad.allCases.count)
             let perLon = SimpleProjection.metersPerLon(at: here.lat)
             for road in found.roads where road.points.count > 1 {

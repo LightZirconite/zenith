@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import {setImmediate as settle} from 'node:timers/promises'
-import {audioOptions, flightTiming, shapeVoice, soundRules} from '../build/site/core.mjs'
+import {audioOptions, flightTiming, shapeVoice, soundRules, WebFluid} from '../build/site/core.mjs'
 
 // Exercise the source modules with the packaged Kotlin code and no account or network.
 const site = new URL('../site/',import.meta.url)
@@ -43,7 +43,7 @@ async function advance(ms=0) {
 const notices = []
 const app = {
     settings:{volume:1,pauseMusic:true,spotifyCanvas:false,flight:true},
-    level:'full',timing:flightTiming(),toast:text=>notices.push(text),
+    get level(){return this.fluid.level},fluid:new WebFluid('full',false,null,now),timing:flightTiming(),toast:text=>notices.push(text),
 }
 const device = {id:'car',type:'Speaker',volume_percent:80,supports_volume:true}
 const item = {id:'a'.repeat(22),name:'Test',type:'track',duration_ms:120000}
@@ -197,6 +197,11 @@ assert.equal(reads,limitedAt)
 await advance(1)
 assert.equal(reads,limitedAt+1)
 app.settings.spotifyCanvas = true
+app.fluid = new WebFluid('essential',false,null,now)
+await advance(3000)
+assert.equal(downloads,0)
+assert.equal(music.current.canControl,true)
+app.fluid = new WebFluid('full',false,null,now)
 await advance(3000)
 const movie = music.current.canvas
 assert.ok(movie.startsWith('blob:'))

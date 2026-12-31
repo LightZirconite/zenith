@@ -130,6 +130,7 @@ gh api repos/LightZirconite/zenith/actions/jobs/<id de la tâche>/logs
 
 ### Clés ajoutées aux tuiles (ignorées par les anciennes versions de l'app)
 
+- **`"mapStraight"`** donne un chiffre par segment dans l'ordre de la tuile. Un `1` permet au mode Essentiel de dessiner uniquement le trait entre les extrémités. L'absence de cette chaîne ou une longueur incohérente laisse la géométrie complète. Le format des segments ne change pas.
 - **`"hazards"`**, après `"segments"` : lignes `[genre, id du segment, lat, lon, sens]`. Genre 0 passage à niveau, 1 virage dangereux, 2 enfants. Sens 0 les deux, 1 dans le sens du segment, 2 à contre-sens.
 - **`"patrols"`**, après `"hazards"` : lignes `[id du segment, créneaux]` (une colonne de plus un jour serait ignorée). Créneaux : bits 0 à 7 = les tranches de 3 heures de la journée (0 h, 3 h… 21 h), bits 8 à 14 = les jours de la semaine (lundi d'abord), heure de Paris. La route est « chaude » quand le bit de la tranche et celui du jour sont mis.
 - **`"junctions"`**, après `"patrols"` : lignes `[id du segment, genre, bout]` pour l'entraînement au permis (détail dans `entrainement.md`). Genre 0 stop, 1 cédez le passage, 2 feux, 3 entrée de rond-point, 4 priorité à droite, 5 carrefour sans panneau connu ; bout 1 = dernier point du segment, 2 = premier.

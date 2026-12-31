@@ -35,11 +35,12 @@ class GridIndex<T>(private val cellDeg: Double = 0.005) {
     }
 
     /** Items whose cells intersect [box]; may include items slightly outside it, never duplicates. */
-    fun query(box: BBox): Set<T> {
+    fun query(box: BBox, accept: ((T) -> Boolean)? = null): Set<T> {
         val out = LinkedHashSet<T>()
         for (i in cell(box.minLat)..cell(box.maxLat)) {
             for (j in cell(box.minLon)..cell(box.maxLon)) {
-                cells[key(i, j)]?.let(out::addAll)
+                val items = cells[key(i, j)] ?: continue
+                if (accept == null) out.addAll(items) else items.filterTo(out, accept)
             }
         }
         return out

@@ -51,7 +51,7 @@ class CoreRadar(
 }
 
 /** A road around the car, for the small window's map: [points] flat [lat, lon, …], OSM [roadClass]. */
-class CoreRoad(val points: List<Double>, val roadClass: String?)
+class CoreRoad(val points: List<Double>, val roadClass: String?, val keepInEssential: Boolean = true)
 
 /** A radar being announced; [ageMs] -1 unless a dated mobile report. */
 class CoreAlert(val radar: CoreRadar, val distanceM: Double, val limitKmh: Int, val overLimit: Boolean, val ageMs: Long) {
@@ -255,10 +255,11 @@ class CoreBeep(val tone: CoreTone, val softDb: Double)
 /** One part of a version's notes ("Nouveautés", "Corrections"…) and its lines (ReleaseNotes). */
 class CoreNoteSection(val title: String, val items: List<String>)
 
-/** What a level of core Fluidity draws; [number]: its place, 0 everything to 2 the essentials. */
+/** What a level of core Fluidity draws; [number]: its place, starting at 0 for everything. */
 class FluidLevel internal constructor(level: Fluidity) {
     val number: Int = level.ordinal
-    val mapFps: Double = 1_000.0 / level.mapFrameMs
+    val mapFrameMs: Double = level.mapFrameMs.toDouble()
+    val essential: Boolean = level == Fluidity.ESSENTIAL
     val skyFrameS: Double = level.skyFrameMs / 1_000.0
     val particles: Double = level.particles.toDouble()
     val blur: Boolean = level.blur

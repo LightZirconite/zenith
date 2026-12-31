@@ -21,6 +21,29 @@ class TilePackTest {
     }
 
     @Test
+    fun `the optional map shortcut survives packing and never changes the road or its hazards`() {
+        val row = "[1,2,3,0,50,50,3,6,null,[48,2,48.0005,2.00001,48.001,2]]"
+        fun tile(hint: String) = RoadTiles.parse("""{"segments":[$row], "hazards":[[0,1,48.0005,2.00001,0]]$hint}""")
+        val original = tile("")
+        val prepared = tile(""", "mapStraight":"1"""")
+        for (roads in listOf(prepared, roundTrip(prepared))) {
+            assertEquals(original, roads)
+            val s = roads.single()
+            val network = RoadNetwork(roads)
+            val here = s.points[1]
+            assertEquals(3, RoadSketch.choose(network, here).points(s).size)
+            assertEquals(listOf(s.points.first(), s.points.last()), RoadSketch.choose(network, here, true).points(s))
+            assertEquals(4, RoadSketch.of(network, here, true).pieces(RoadWeight.MINOR).size)
+            assertEquals(0.0, network.candidates(here, 1.0).first().distanceM, 1e-6)
+            assertEquals(1, s.hazards.size)
+        }
+        for (hint in listOf("", "01", "x", "0")) {
+            val roads = tile(""", "mapStraight":"$hint"""")
+            assertEquals(8, RoadSketch.of(RoadNetwork(roads), roads.single().points.first(), true).pieces(RoadWeight.MINOR).size)
+        }
+    }
+
+    @Test
     fun `every field, null or not, negative or not`() {
         val points = listOf(LatLon(48.084251, -1.500015), LatLon(48.0, -0.25), LatLon(-12.7, 179.999999))
         val segments = listOf(

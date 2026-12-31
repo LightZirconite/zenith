@@ -25,6 +25,9 @@ fun charSourceOf(text: String): CharSource {
  * [knownLengthM]: the length of the line when it was measured before ([TilePack]).
  */
 class PointList(private val flat: DoubleArray, internal val knownLengthM: Double? = null) : AbstractList<LatLon>(), RandomAccess {
+    /** Set only while loading a tile, before any road is shared. Never used for matching. */
+    internal var straightForMap = false
+
     override val size: Int get() = flat.size / 2
 
     override fun get(index: Int): LatLon {
@@ -61,6 +64,7 @@ internal class TileReader(private val source: CharSource, private val classes: L
 
     fun read(): List<RoadSegment> {
         val out = ArrayList<RoadSegment>()
+        var straight: String? = null
         expect('{')
         if (skipSpace() == '}'.code) return out.also { next() }
         while (true) {
@@ -68,6 +72,7 @@ internal class TileReader(private val source: CharSource, private val classes: L
             expect(':')
             when (key) {
                 "segments" -> rows(out)
+                "mapStraight" -> if (skipSpace() == '"'.code) straight = string() else skipValue()
                 "hazards" -> hazardRows()
                 "patrols" -> patrolRows()
                 "junctions" -> junctionRows()
@@ -76,7 +81,13 @@ internal class TileReader(private val source: CharSource, private val classes: L
             }
             when (val c = nextNonSpace()) {
                 ','.code -> continue
-                '}'.code -> return withHazards(withTunnels(withJunctions(withPatrols(out))))
+                '}'.code -> {
+                    // A missing hint, or a skipped row, must never shift the flags to other roads.
+                    straight?.takeIf { it.length == out.size && it.all { c -> c == '0' || c == '1' } }?.let { flags ->
+                        for (i in flags.indices) if (flags[i] == '1') (out[i].points as PointList).straightForMap = true
+                    }
+                    return withHazards(withTunnels(withJunctions(withPatrols(out))))
+                }
                 else -> fail("',' or '}' expected, got ${c.toChar()}")
             }
         }

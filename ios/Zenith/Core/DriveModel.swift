@@ -42,6 +42,8 @@ struct RoadLine: Equatable {
     let points: [GeoPoint]
     /** OSM class: motorway, trunk, primary… */
     let roadClass: String?
+    /** Precomputed for the small window so a change of detail needs no new GPS fix. */
+    let keepInEssential: Bool
 }
 
 /**

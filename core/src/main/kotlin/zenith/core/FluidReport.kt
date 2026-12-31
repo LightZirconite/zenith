@@ -103,8 +103,15 @@ object FluidReport {
 
     fun lines(f: FluidFacts): List<Line> = buildList {
         add(Line("Affichage", "${name(f.base)}, ${why(f)}"))
-        if (f.now != f.base) add(Line("En ce moment", listOfNotNull(name(f.now), f.strain.because).joinToString(", ")))
-        add(Line("Carte", if (f.base.simpleMap) "Simple, dessinée par Zenith" else "Complète"))
+        if (f.now != f.base) {
+            val reason = if (f.now == Fluidity.ESSENTIAL) "parce que l'écran ne suivait pas" else f.strain.because
+            add(Line("En ce moment", listOfNotNull(name(f.now), reason).joinToString(", ")))
+        }
+        add(Line("Carte", when {
+            f.now == Fluidity.ESSENTIAL -> "Simple, avec moins de petites rues et jusqu'à 10 images par seconde"
+            f.base.simpleMap -> "Simple, dessinée par Zenith"
+            else -> "Complète"
+        }))
         f.readMs?.let {
             add(Line("Ouverture des routes", duration(it) + if (f.readPacked) ", copie prête à lire" else ", première lecture"))
         }
@@ -129,6 +136,7 @@ object FluidReport {
         Fluidity.FULL -> "Complet"
         Fluidity.LIGHT -> "Allégé"
         Fluidity.MINIMAL -> "Minimal"
+        Fluidity.ESSENTIAL -> "Essentiel"
     }
 
     private fun why(f: FluidFacts): String = when {

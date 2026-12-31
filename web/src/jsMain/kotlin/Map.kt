@@ -55,6 +55,7 @@ class WebMap {
     private var last: DriveSnapshot? = null
     private var roads: RoadNetwork? = null
     private var sketch: RoadSketch? = null
+    private var essentialSketch = false
     private var indexRead: RadarIndex? = null
     private var zonesRead: List<ControlZone>? = null
     private var boxes = emptyList<Pair<ControlZone, BBox>>()
@@ -88,12 +89,12 @@ class WebMap {
         mark.follow(snapshot.speedKmh, snapshot.headingDeg != null)
         last = snapshot
         val here = snapshot.position
-        val moved = sketch?.let { Geo.distanceM(it.origin, here) > RoadSketch.MOVE_M } ?: (network != null)
+        val moved = sketch?.let { Geo.distanceM(it.origin, here) > RoadSketch.MOVE_M } ?: false
         val refresh = network !== roads || index !== indexRead || zones !== zonesRead ||
             (nearbyAt?.let { now - it >= 3_000L } ?: true)
         if (network !== roads || moved) {
             roads = network
-            sketch = network?.let { RoadSketch.of(it, here) }
+            sketch = null
             changed = true
         }
         if (refresh) {
@@ -156,7 +157,7 @@ class WebMap {
     )
 
     /** Null when stationary. Keep the last picture on the canvas, including while the GPS is quiet. */
-    fun frame(now: Long, width: Double, height: Double, landscape: Boolean, small: Boolean): dynamic {
+    fun frame(now: Long, width: Double, height: Double, landscape: Boolean, small: Boolean, essential: Boolean): dynamic {
         if (width < 1 || height < 1) return null
         val s = last ?: return null
         val pose = (if (small) compact else regular).at(now) ?: return null
@@ -185,6 +186,12 @@ class WebMap {
         val tilt = 38 + 10 * pace - (bySpeed - z).coerceIn(0.0, 2.0) * 6
         // The small window renders a local map while the main window can still use MapLibre.
         val useOnline = !small && online
+        // Both views share one sketch. A level change can happen without another GPS fix.
+        if (!useOnline && roads != null && (sketch == null || essentialSketch != essential)) {
+            sketch = roads?.let { RoadSketch.of(it, s.position, essential) }
+            essentialSketch = essential
+            changed = true
+        }
         val view = View(pose, width, height, carX, carY, z, tilt, carY + 0.05 * pace, mark.dotAlpha, useOnline,
             !small && mark.look == Puck.Look.DOT)
         if (changed) lastSmall = null

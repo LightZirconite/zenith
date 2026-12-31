@@ -46,6 +46,7 @@ import zenith.core.HttpAnswer
 import zenith.core.Island
 import zenith.core.LatLon
 import zenith.core.Loudness
+import zenith.core.MapRelief
 import zenith.core.MapSight
 import zenith.core.Moves
 import zenith.core.ParkDetector
@@ -63,6 +64,7 @@ import zenith.core.RoadNetwork
 import zenith.core.RoadSegment
 import zenith.core.RoadSketch
 import zenith.core.RoadTiles
+import zenith.core.RoadWeight
 import zenith.core.ScreenRest
 import zenith.core.SimpleCamera
 import zenith.core.Sky
@@ -215,7 +217,8 @@ object Bridge {
     /** Roads within [radiusM] of the car (grid index of the network), for the small window's map. */
     fun roadsNear(network: RoadNetwork?, lat: Double, lon: Double, radiusM: Double): List<CoreRoad> = runCatching {
         network?.candidates(LatLon(lat, lon), radiusM).orEmpty().distinctBy { it.segment.id }.map { c ->
-            CoreRoad(c.segment.points.flatMap { listOf(it.lat, it.lon) }, c.segment.roadClass)
+            val keep = c.distanceM <= RoadSketch.ESSENTIAL_MINOR_M || RoadWeight.of(c.segment.roadClass) != RoadWeight.MINOR
+            CoreRoad(c.segment.points.flatMap { listOf(it.lat, it.lon) }, c.segment.roadClass, keep)
         }
     }.getOrDefault(emptyList())
 
@@ -765,15 +768,28 @@ object Bridge {
 
     // ---- Fluidity ----
 
-    /** What this device ([machine], "iPhone12,1") draws, as a level's number: 0 everything, 1 light, 2 the essentials. */
+    /** What this device ([machine], "iPhone12,1") draws, as a level's number. */
     fun fluidityOf(machine: String): Int = Fluidity.ofIphone(machine).ordinal
 
     /** What this iPhone is drawn at: the driver's [choice] (its place in [fluidityChoices]), else the [device]'s level corrected by what was learned ([memory], the text kept). */
     fun fluidity(choice: Int, device: Int, memory: String): FluidLevel =
         FluidLevel(Fluidity.of(choiceOf(choice), Fluidity.entries[device], FluidMemory.of(memory)))
 
-    /** [level] spared for a [strain]: the scenery only, never the map. */
-    fun fluidityUnder(level: Int, strain: Int): FluidLevel = FluidLevel(Fluidity.entries[level].under(Strain.entries[strain]))
+    /** The map's current [stage], then the scenery spared for a [strain]. */
+    fun fluidityUnder(level: Int, strain: Int, stage: Int): FluidLevel =
+        FluidLevel(Fluidity.entries[level].mapLevel(stage).under(Strain.entries[strain]))
+
+    /** Only the simple map can be lightened in place, for this drive alone. */
+    fun mapRelief(level: Int): MapRelief? = if (level == Fluidity.MINIMAL.ordinal) MapRelief() else null
+
+    /** Judge the delay at the current stage's normal pace, even when the screen rests. */
+    fun mapDrawn(relief: MapRelief, elapsedMs: Double, requestedMs: Double): Boolean {
+        val usual = Fluidity.MINIMAL.mapGapMs(relief.stage, calm = false)
+        val ms = if (elapsedMs > FrameWatch.MAP_ASLEEP_MS) elapsedMs else elapsedMs - requestedMs + usual
+        return relief.frame(ms, isMap = true)
+    }
+
+    fun mapFps(level: Int, stage: Int, calm: Boolean): Double = 1_000.0 / Fluidity.entries[level].mapGapMs(stage, calm)
 
     private fun choiceOf(choice: Int): Fluidity.Choice = Fluidity.Choice.entries.getOrElse(choice) { Fluidity.Choice.AUTO }
 
@@ -888,8 +904,6 @@ object Bridge {
 
     fun restSideAlpha(): Double = ScreenRest.SIDE_ALPHA.toDouble()
 
-    fun restMapFps(): Double = 1_000.0 / ScreenRest.MAP_FRAME_MS
-
     // ---- The map drawn by Zenith ----
 
     fun mapSight() = MapSight()
@@ -913,9 +927,9 @@ object Bridge {
         SimpleCamera.wantedRange(speedKmh.takeIf { it >= 0 }, framedM.takeIf { it >= 0 }, small)
 
     /** The roads round the car for it (RoadSketch.choose), small streets first. */
-    fun simpleRoads(network: RoadNetwork?, lat: Double, lon: Double): CoreSketch? = runCatching {
-        network?.let { RoadSketch.choose(it, LatLon(lat, lon)) }?.let { c ->
-            CoreSketch(c.roads.map { s -> CoreRoad(s.points.flatMap { listOf(it.lat, it.lon) }, s.roadClass) }, c.minorM, RoadSketch.MAJOR_M)
+    fun simpleRoads(network: RoadNetwork?, lat: Double, lon: Double, essential: Boolean): CoreSketch? = runCatching {
+        network?.let { RoadSketch.choose(it, LatLon(lat, lon), essential) }?.let { c ->
+            CoreSketch(c.roads.map { s -> CoreRoad(c.points(s).flatMap { listOf(it.lat, it.lon) }, s.roadClass) }, c.minorM, RoadSketch.MAJOR_M)
         }
     }.getOrNull()
 

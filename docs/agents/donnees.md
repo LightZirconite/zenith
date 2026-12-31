@@ -190,6 +190,7 @@ Un refus arrête le job et laisse en ligne les fichiers d'avant ; le journal don
 
 ## Tunnels (`build_roads.py`)
 
+- `straight_for_map` calcule dans `data.yml` la clé facultative `mapStraight` de chaque tuile. Un tracé à plus de deux points peut se réduire à un trait en mode Essentiel si les points progressent sans retour en arrière à 1,5 m au plus de ce trait. Les boucles et les virages restent entiers. Conserver tous les points des segments pour les alertes.
 - Clé `"tunnels"` : les segments où le ciel est caché sur toute la longueur (`is_tunnel` : `tunnel=*` sauf passage sous un immeuble et buse, `covered=yes`). L'appli y suit la route sans GPS jusqu'à la sortie (`alertes.md`).
 
 ## Dangers de la route (`build_roads.py`)

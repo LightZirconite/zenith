@@ -6,7 +6,7 @@ export function createSky(canvas) {
     const still = matchMedia('(prefers-reduced-motion: reduce)')
     const nightInk = ['#ff6b5e', '#9cc8ff', '#fff']
     const dayInk = ['#d9786e', '#6e8fc8', '#7c8494']
-    let raf, last, visible, level, width, height, day, backdrop, moving
+    let raf, last, visible, fluid, width, height, day, backdrop, moving
     let time = 0
 
     // Same sequence and projection as FlightStars in Warp.swift, including its initial sky.
@@ -27,13 +27,13 @@ export function createSky(canvas) {
     const stars = Array.from({length: 380}, () => star(.05 + unit() * 1.15))
     function paint(now) {
         if (moving) raf = requestAnimationFrame(paint)
-        if (last && now - last < (level === 'full' ? 16 : 32)) return
+        if (last && now - last < (fluid.level === 'full' ? 16 : 32)) return
         const dt = last ? Math.min((now - last) / 1000, .05) : 0
         last = now
         time += dt
         ctx.clearRect(0, 0, width, height)
         const scale = Math.min(width, height) * .42
-        const count = (backdrop ? 260 : 380) * (level === 'full' ? 1 : .5)
+        const count = (backdrop ? 260 : 380) * (fluid.level === 'full' ? 1 : .5)
         const fade = (day ? .45 : 1) * (backdrop ? .7 : 1)
         const ink = day ? dayInk : nightInk
         for (let i = 0; i < count; i++) {
@@ -58,7 +58,7 @@ export function createSky(canvas) {
         if (!visible || document.hidden || home.classList.contains('resuming')) return
         const settings = home.classList.contains('settings-open')
         backdrop = settings || home.classList.contains('welcoming')
-        moving = !still.matches && level !== 'minimal' && !(backdrop && level !== 'full') && !(settings && wide.matches)
+        moving = !still.matches && fluid.idleMoves && !(backdrop && fluid.level !== 'full') && !(settings && wide.matches)
         const ratio = Math.min(2, devicePixelRatio)
         width = innerWidth
         height = innerHeight
@@ -75,5 +75,5 @@ export function createSky(canvas) {
     still.addEventListener('change', refresh)
     window.addEventListener('resize', refresh)
     document.addEventListener('visibilitychange', refresh)
-    return (show, quality) => { visible = show; level = quality; refresh() }
+    return (show, quality) => { visible = show; fluid = quality; refresh() }
 }

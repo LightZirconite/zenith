@@ -110,8 +110,8 @@ enum Cockpit {
     }
 
     /** The roads round [here], and how far the small streets and the larger ones go; nil: none was read yet. Any thread. */
-    static func simpleRoads(_ network: RoadNetwork, _ here: GeoPoint) -> (roads: [RoadLine], minorM: Double, majorM: Double)? {
-        guard let found = Bridge.shared.simpleRoads(network: network, lat: here.lat, lon: here.lon) else { return nil }
+    static func simpleRoads(_ network: RoadNetwork, _ here: GeoPoint, essential: Bool) -> (roads: [RoadLine], minorM: Double, majorM: Double)? {
+        guard let found = Bridge.shared.simpleRoads(network: network, lat: here.lat, lon: here.lon, essential: essential) else { return nil }
         return (found.roads.map(RoadLine.init), found.minorM, found.majorM)
     }
 

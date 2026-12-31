@@ -25,6 +25,31 @@ WAYS = [
 
 @unittest.skipIf(osmium is None, "pyosmium absent")
 class Tiles(unittest.TestCase):
+    def test_map_shortcuts(self):
+        sys.path.insert(0, os.path.dirname(SCRIPT))
+        try:
+            from build_roads import straight_for_map, TileWriter
+        finally:
+            sys.path.pop(0)
+        line = [45.49, 5.1, 45.50, 5.10001, 45.51, 5.1]
+        bend = [45.49, 5.1, 45.50, 5.1001, 45.51, 5.1]
+        self.assertTrue(straight_for_map(line))
+        self.assertFalse(straight_for_map(bend))
+        self.assertFalse(straight_for_map(line[:4]))
+        self.assertFalse(straight_for_map([45, 5, 45, 5.1, 45, 5]))
+        self.assertFalse(straight_for_map([45, 5, 45, 5.2, 45, 5.1, 45, 5.3]))
+        # A tile can have a different segment order from its neighbour.
+        with tempfile.TemporaryDirectory() as tmp:
+            writer = TileWriter(tmp)
+            for i, coords in enumerate([line[:2] + [45.495, 5.1], line, bend]):
+                writer.write([i, i, i + 1, 0, None, None, None, 6, None, coords], coords)
+            writer.close()
+            for tile, digits in [(90, "010"), (91, "10")]:
+                with gzip.open(os.path.join(tmp, f"roads_{tile}_10.json.gz"), "rt", encoding="utf-8") as f:
+                    pack = json.load(f)
+                self.assertEqual(pack["mapStraight"], digits)
+                self.assertEqual([row[9] for row in pack["segments"][-2:]], [line, bend])
+
     def test_tunnels_and_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
             osm = os.path.join(tmp, "x.osm")

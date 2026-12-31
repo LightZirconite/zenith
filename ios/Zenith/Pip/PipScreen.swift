@@ -103,13 +103,14 @@ struct PipScreen: View {
             }
             // The weather on the map, faded out before the speed at the bottom; drawn frame by frame.
             if weather.kind != .clear {
+                let moving = Fluid.shared.level.movingWeather
                 WeatherCanvas(
                     kind: weather.kind,
                     strength: weather.strength(alerting: alert != nil, musicFocus: pose?.music ?? share),
-                    speedKmh: Double(min(max(speed ?? 0, 0), 150)),
-                    time: now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 600),
+                    speedKmh: moving ? Double(min(max(speed ?? 0, 0), 150)) : 0,
+                    time: moving ? now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 600) : WeatherLayer.pictureAt,
                     // A few frames a second only: no falling streaks (they jumped), drops resting on the glass.
-                    still: true
+                    still: true, picture: !moving
                 )
                 .mask {
                     LinearGradient(stops: melt.map { Gradient.Stop(color: .black.opacity($0.opacity), location: $0.at) }, startPoint: .top, endPoint: .bottom)
@@ -455,7 +456,8 @@ private struct PipMap: View {
     private func drawRoads(_ ctx: inout GraphicsContext, _ p: SimpleProjection, _ size: CGSize) {
         guard !roads.isEmpty else { return }
         var paths = [Path](repeating: Path(), count: SimpleRoad.allCases.count)
-        for road in roads {
+        let essential = Fluid.shared.level.essential
+        for road in roads where !essential || road.keepInEssential {
             let kind = SimpleRoad(road.roadClass)
             paths[kind.rawValue].addPath(p.path(p.clip(road.points.map(p.local))))
         }

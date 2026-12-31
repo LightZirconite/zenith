@@ -267,7 +267,7 @@ extension RadarInfo {
 
 extension RoadLine {
     init(_ r: CoreRoad) {
-        self.init(points: geoPoints(r.points), roadClass: r.roadClass)
+        self.init(points: geoPoints(r.points), roadClass: r.roadClass, keepInEssential: r.keepInEssential)
     }
 }
 

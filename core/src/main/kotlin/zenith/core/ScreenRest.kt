@@ -48,7 +48,7 @@ class ScreenRest {
         /** What lies beside the speed (the player, the buttons) keeps this much of itself: seen, and there to be touched. */
         const val SIDE_ALPHA = 0.55f
 
-        /** The map, dimmed, is drawn half as often. */
+        /** The dimmed map draws at most about 15 pictures per second. */
         const val MAP_FRAME_MS = 66L
 
         /** Lit again this long before a radar, always earlier than its alert... */

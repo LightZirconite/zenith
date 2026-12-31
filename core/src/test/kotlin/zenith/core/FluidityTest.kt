@@ -65,8 +65,72 @@ class FluidityTest {
         assertEquals(auto, Fluidity.Choice.of(null))
         assertEquals(auto, Fluidity.Choice.of("GONE"))
         assertEquals(Fluidity.Choice.LIGHT, Fluidity.Choice.of("LIGHT"))
-        assertEquals(Fluidity.MINIMAL, Fluidity.MINIMAL.lighter())
+        assertEquals(Fluidity.ESSENTIAL, Fluidity.MINIMAL.lighter())
+        assertEquals(Fluidity.ESSENTIAL, Fluidity.ESSENTIAL.lighter())
+        assertEquals(Fluidity.MINIMAL, Fluidity.ESSENTIAL.richer())
         assertEquals(Fluidity.FULL, Fluidity.FULL.richer())
+    }
+
+    @Test
+    fun `essential can be selected or learned without changing stored names or the initial device level`() {
+        val device = android(29, 2_800)
+        val choice = Fluidity.Choice.of("ESSENTIAL")
+        val level = Fluidity.of(choice, Fluidity.FULL, FluidMemory())
+        assertEquals("Essentiel", choice.label)
+        assertEquals(Fluidity.ESSENTIAL, level)
+        assertTrue(level.simpleMap)
+        assertFalse(level.movingVideo || level.movingWeather || level.flight || level.idleMoves || level.blur || level.buildings)
+        assertEquals(level, level.under(Strain.HOT))
+        val twice = FluidMemory().struggled(device, now).struggled(device, now + 1)
+        assertEquals(level, FluidMemory.of(twice.text()).level(device))
+        assertEquals(device, twice.opened(device, now + 6 * day).level(device))
+        assertEquals(device, Fluidity.of(Fluidity.Choice.MINIMAL, device, twice))
+    }
+
+    @Test
+    fun `a lighter map never restarts the engine or draws faster at rest`() {
+        val minimal = Fluidity.MINIMAL
+        assertEquals(listOf(48L, 66L, 100L), (0..2).map { minimal.mapGapMs(it, false) })
+        assertEquals(listOf(66L, 66L, 100L), (0..2).map { minimal.mapGapMs(it, true) })
+        assertEquals(minimal, minimal.mapLevel(1))
+        assertEquals(Fluidity.ESSENTIAL, minimal.mapLevel(2))
+        for (base in listOf(Fluidity.FULL, Fluidity.LIGHT, Fluidity.ESSENTIAL)) {
+            assertEquals(base, base.mapLevel(2))
+            assertEquals(base.mapFrameMs, base.mapGapMs(2, false))
+            assertEquals(maxOf(ScreenRest.MAP_FRAME_MS, base.mapFrameMs), base.mapGapMs(2, true))
+        }
+    }
+
+    @Test
+    fun `only sustained delays at the current pace change the map`() {
+        val r = MapRelief()
+        val n = MapRelief.WINDOW
+        repeat(2 * n) { assertFalse(r.frame(100.0, isMap = true)) }
+        repeat(n) { assertFalse(r.frame(115.0, isMap = true)) }
+        repeat(n) { assertFalse(r.frame(35.0, isMap = false)) }
+        assertEquals(0, r.stage)
+        repeat(n - 1) { assertFalse(r.frame(115.0, isMap = true)) }
+        assertTrue(r.frame(115.0, isMap = true))
+        assertEquals(1, r.stage)
+        // A map interval that was slow at 48 ms is now on time. Discard old screen samples too.
+        repeat(2 * n) { assertFalse(r.frame(115.0, isMap = true)) }
+        repeat(2 * n - 1) { assertFalse(r.frame(45.0, isMap = false)) }
+        assertTrue(r.frame(45.0, isMap = false))
+        repeat(4 * n) { assertFalse(r.frame(300.0, isMap = true)) }
+        assertEquals(2, r.stage)
+        assertEquals(0, MapRelief().stage)
+    }
+
+    @Test
+    fun `a pause or a good window breaks the streak and a quarter late is allowed`() {
+        val r = MapRelief()
+        repeat(5) {
+            repeat(MapRelief.WINDOW) { assertFalse(r.frame(180.0, true)) }
+            assertFalse(r.frame(1_501.0, true))
+            repeat(MapRelief.WINDOW) { assertFalse(r.frame(35.0, false)) }
+            repeat(MapRelief.WINDOW) { assertFalse(r.frame(if (it % 4 == 0) 35.0 else 34.0, false)) }
+        }
+        assertEquals(0, r.stage)
     }
 
     @Test

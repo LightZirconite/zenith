@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {defaults as settings} from '../build/site/defaults.mjs'
 import {readFileSync} from 'node:fs'
-import {WebData,WebDrive,WebConfirm,WebSpeed,WebNotice,layout,buzz,flightAudio,audioOptions,pauseAutoStart,
+import {WebData,WebDrive,WebConfirm,WebSpeed,WebNotice,WebFluid,layout,buzz,flightAudio,audioOptions,pauseAutoStart,
     autoDelay,weatherUrl,skyLook,updatePrompt,releaseText,gauge,maintenance} from '../build/site/core.mjs'
 
 const read = file => readFileSync(new URL('../build/site/'+file,import.meta.url),'utf8')
@@ -34,6 +34,30 @@ assert.equal(pauseAutoStart(false,false),false)
 assert.equal(pauseAutoStart(true,false),true)
 assert.equal(pauseAutoStart(false,true),true)
 const start = Date.UTC(2026,11,1,12)
+const essential = new WebFluid('essential',false,null,start)
+assert.deepEqual(essential.choices.map(c=>c.key),['auto','full','light','minimal','essential'])
+assert.equal(essential.label,'Essentiel')
+assert.ok(essential.simpleMap && essential.essential && !essential.idleMoves && !essential.movingVideo && !essential.movingWeather)
+assert.equal(essential.gap,100)
+assert.equal(essential.smallGap,100)
+const minimal = new WebFluid('minimal',false,null,start)
+const automatic = new WebFluid('auto',false,'MINIMAL;0;'+start+';5;0',start)
+automatic.battery(100,true,start)
+const stages = []
+for (let i=0;i<300;i++) {
+    assert.equal(minimal.frame(80,false),false)
+    if (automatic.frame(80,false)) stages.push(automatic.gap)
+}
+assert.equal(minimal.gap,48)
+assert.equal(minimal.smallGap,66)
+assert.deepEqual(stages,[66,100])
+assert.ok(automatic.essential && automatic.simpleMap)
+assert.equal(automatic.smallGap,100)
+for (let i=0;i<300;i++) automatic.frame(100,true)
+assert.equal(automatic.finish(start+120000,true),'MINIMAL;0;'+start+';5;0')
+assert.match(automatic.report(null,'test'),/Essentiel/)
+assert.match(automatic.report(null,'test'),/Images de la carte en retard : Presque aucune/)
+assert.equal(automatic.gap,48)
 const saved = {recent:start-5000,old:start-91*86400000}
 const plan = maintenance(saved,['recent','new'],start)
 assert.deepEqual(plan.remove,['old'])
@@ -110,7 +134,18 @@ const mini = drive.frame(time,384,216,false,true)
 assert.ok(mini.local)
 assert.equal(mini.y,.5)
 drive.online(false)
-assert.ok(drive.frame(time+1,390,640,false,false).local)
+const local = drive.frame(time+1,390,640,false,false)
+assert.ok(local.local)
+// No new fix between sketches. The route and radar must stay in place.
+const lighter = drive.frame(time+1,390,640,false,false,true)
+assert.ok(lighter.local.minorEnd > local.local.minorEnd)
+assert.deepEqual(lighter.local.ahead,local.local.ahead)
+assert.equal(lighter.local.majorEnd,local.local.majorEnd)
+assert.deepEqual(lighter.pins,local.pins)
+assert.ok(lighter.pins.some(pin=>pin.active))
+const small = drive.frame(time+1,384,216,false,true,true)
+assert.ok(small.local.minorEnd > mini.local.minorEnd)
+assert.ok(small.pins.some(pin=>pin.active))
 drive.ignore('demo-1')
 assert.equal(drive.view(time,false).island.state,'IGNORED')
 const resume = unit(false,drive.checkpoint(''))

@@ -27,6 +27,12 @@ class FluidReportTest {
         assertTrue(facts.copy(memory = seen.copy(trying = true)).line("Affichage")!!.startsWith("Complet, à l'essai"))
         assertEquals("Minimal, choisi dans les réglages", facts.copy(choice = Fluidity.Choice.MINIMAL, base = Fluidity.MINIMAL, now = Fluidity.MINIMAL).line("Affichage"))
         assertEquals("Simple, dessinée par Zenith", facts.copy(base = Fluidity.MINIMAL, now = Fluidity.MINIMAL).line("Carte"))
+        val relieved = facts.copy(base = Fluidity.MINIMAL, now = Fluidity.ESSENTIAL)
+        assertEquals("Essentiel, parce que l'écran ne suivait pas", relieved.line("En ce moment"))
+        assertTrue(relieved.line("Carte")!!.contains("10 images"))
+        val chosen = relieved.copy(base = Fluidity.ESSENTIAL, choice = Fluidity.Choice.ESSENTIAL)
+        assertEquals("Essentiel, choisi dans les réglages", chosen.line("Affichage"))
+        assertNull(chosen.line("En ce moment"))
         assertEquals("Pas encore mesurée", facts.line("Dernière conduite"))
     }
 

@@ -33,6 +33,9 @@ Each tile's "tunnels" list gives the ids of its segments under a tunnel, a galle
 (is_tunnel), where the phone loses the GPS: the app then follows the road to the end of the tunnel
 instead of giving up after a minute.
 
+The optional "mapStraight" string has one digit per segment in tile order. A 1 lets the Essential
+map draw just the two ends. All points stay in the tile for road matching, hazards and alerts.
+
 Where a road without a limit carries a town sign on one of its nodes (traffic_sign=city_limit, FR:EB10,
 FR:EB20), a change between built-up and not found within SIGN_SNAP_M of it is moved onto the
 sign: the 50 then starts and ends where the real sign stands, not on the ~110 m grid.
@@ -524,6 +527,27 @@ class HazardNodes(osmium.SimpleHandler):
             self.controls[n.id] = (*control, hazard_direction(n.tags))
 
 
+def straight_for_map(coords):
+    """Keep the original line unless its vertices run forward within 1.5 m of the chord."""
+    if len(coords) <= 4:
+        return False
+    lat, lon = coords[:2]
+    scale = math.cos(math.radians(lat))
+    dx, dy = (coords[-1] - lon) * scale, coords[-2] - lat
+    length2 = dx * dx + dy * dy
+    if length2 == 0:
+        return False
+    max_cross2 = (1.5 / 111_195) ** 2 * length2
+    previous = 0.0
+    for i in range(2, len(coords) - 2, 2):
+        x, y = (coords[i + 1] - lon) * scale, coords[i] - lat
+        along = x * dx + y * dy
+        if not previous <= along <= length2 or (x * dy - y * dx) ** 2 > max_cross2:
+            return False
+        previous = along
+    return True
+
+
 class TileWriter:
     def __init__(self, out_dir):
         self.out_dir = out_dir
@@ -532,6 +556,7 @@ class TileWriter:
         self.patrols = {}
         self.junctions = {}
         self.tunnels = {}
+        self.map_straight = {}
         self.counts = Counter()
         self.kmh = 0  # sum of the known limits, for their average
 
@@ -545,13 +570,16 @@ class TileWriter:
         }
         self.last_keys = keys
         line = json.dumps(segment, separators=(",", ":"), ensure_ascii=False)
+        straight = ord("1") if straight_for_map(coords) else ord("0")
         for key in keys:
             f = self.files.get(key)
             if f is None:
                 f = gzip.open(os.path.join(self.out_dir, f"roads_{key[0]}_{key[1]}.json.gz"), "wt", encoding="utf-8")
                 f.write('{"v":1,"segments":[\n')
                 self.files[key] = f
+                self.map_straight[key] = bytearray()
                 f.first = True
+            self.map_straight[key].append(straight)
             if not f.first:
                 f.write(",\n")
             f.first = False
@@ -590,6 +618,9 @@ class TileWriter:
     def close(self):
         for key, f in self.files.items():
             f.write("\n]")
+            flags = self.map_straight.pop(key)
+            if b"1" in flags:
+                f.write(',"mapStraight":"' + flags.decode("ascii") + '"')
             for name, lists in (("hazards", self.hazards), ("patrols", self.patrols), ("junctions", self.junctions),
                                 ("tunnels", self.tunnels)):
                 rows = lists.get(key)

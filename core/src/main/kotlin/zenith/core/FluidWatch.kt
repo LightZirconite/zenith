@@ -116,7 +116,7 @@ class FrameWatch(private val lateMs: Double = LATE_MS) {
         /** Under 30 pictures a second, whatever the screen's own rate. */
         const val LATE_MS = 34.0
         const val WINDOW = 300
-        private const val BAD_SHARE = 0.25
+        internal const val BAD_SHARE = 0.25
         const val WINDOWS = 10
         const val BAD_WINDOWS = 7
 
@@ -129,5 +129,63 @@ class FrameWatch(private val lateMs: Double = LATE_MS) {
 
         /** Longer than this, the map was hidden or the phone asleep: not a late picture. */
         const val MAP_ASLEEP_MS = 1_500L
+    }
+}
+
+/**
+ * Short-term relief for a drive started in automatic MINIMAL, including on mains-powered head units.
+ * Compare actual screen work and active map frames separately: a deliberate wait between map frames
+ * is not a slow screen. Two consecutive bad windows buy one step. Give the new pace a fresh trial,
+ * keep it until the drive ends and leave the longer-term decision to [FrameWatch] and [FluidMemory].
+ */
+class MapRelief {
+    var stage = 0
+        private set
+
+    private val screen = Sample()
+    private val map = Sample()
+
+    /** True only when the caller must update the map. */
+    fun frame(ms: Double, isMap: Boolean): Boolean {
+        if (stage == LAST || !ms.isFinite() || ms <= 0.0) return false
+        val sample = if (isMap) map else screen
+        if (ms > FrameWatch.MAP_ASLEEP_MS) {
+            sample.reset()
+            return false
+        }
+        val lateMs = if (isMap) FrameWatch.mapLateMs(Fluidity.MINIMAL.mapGapMs(stage, calm = false)) else FrameWatch.LATE_MS
+        if (!sample.slow(ms > lateMs)) return false
+        stage++
+        screen.reset()
+        map.reset()
+        return true
+    }
+
+    private class Sample {
+        private var shown = 0
+        private var late = 0
+        private var previousBad = false
+
+        fun slow(isLate: Boolean): Boolean {
+            if (isLate) late++
+            if (++shown < WINDOW) return false
+            val bad = late > WINDOW * FrameWatch.BAD_SHARE
+            val repeated = bad && previousBad
+            previousBad = bad
+            late = 0
+            shown = 0
+            return repeated
+        }
+
+        fun reset() {
+            previousBad = false
+            late = 0
+            shown = 0
+        }
+    }
+
+    companion object {
+        internal const val WINDOW = 60
+        internal const val LAST = 2
     }
 }

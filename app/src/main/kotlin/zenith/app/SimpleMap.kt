@@ -65,6 +65,7 @@ internal fun SimpleMap(
     carX: Double,
     /** Between two pictures. */
     frameMs: () -> Long,
+    essential: Boolean,
     onReady: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -88,14 +89,15 @@ internal fun SimpleMap(
     }
     // The roads around, looked up off the main thread when the car has moved on or new tiles were read.
     val at by rememberUpdatedState(snapshot?.position ?: lastKnown)
-    LaunchedEffect(Unit) {
+    // A lighter sketch replaces the old one as soon as it is ready, even with the car at rest.
+    LaunchedEffect(essential) {
         var read: RoadNetwork? = null
         while (true) {
             val here = at
             val roads = DriveState.roads()
             val drawn = sketch
             if (here != null && roads != null && (roads !== read || drawn == null || Geo.distanceM(drawn.origin, here) > RoadSketch.MOVE_M)) {
-                withContext(Dispatchers.Default) { runCatching { RoadSketch.of(roads, here) }.getOrNull() }?.let {
+                withContext(Dispatchers.Default) { runCatching { RoadSketch.of(roads, here, essential) }.getOrNull() }?.let {
                     sketch = it
                     read = roads
                 }

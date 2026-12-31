@@ -253,8 +253,8 @@ class WebDrive(
 
     fun touch(at: Double) = rest.touched(at.toLong())
     fun online(active: Boolean) { map.online = active }
-    fun frame(at: Double, w: Double, h: Double, landscape: Boolean, small: Boolean): dynamic =
-        if (lost || mapFailed || last == null) null else map.frame(at.toLong(), w, h, landscape, small)
+    fun frame(at: Double, w: Double, h: Double, landscape: Boolean, small: Boolean, essential: Boolean = false): dynamic =
+        if (lost || mapFailed || last == null) null else map.frame(at.toLong(), w, h, landscape, small, essential)
 
     // The next one-second tick may be too late to retire a pass, an undo or a sound note.
     private fun refreshMs(s: DriveSnapshot?, now: Long): Int? = listOfNotNull(
