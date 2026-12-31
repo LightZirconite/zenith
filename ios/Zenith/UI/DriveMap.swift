@@ -24,7 +24,7 @@ struct DriveMap: View {
     var carX: Double = 0.5
     /** Where the phone last was, shown (a pale dot) until the first fix. */
     var lastKnown: GeoPoint? = nil
-    /** The screen is at rest (core ScreenRest): half as many pictures. */
+    /** The screen is at rest (core ScreenRest): at most 15 pictures a second. */
     var resting = false
     /** Its fade into what lies under it; nil: none, and it costs nothing. */
     var melt: MapMelt? = nil
@@ -45,7 +45,7 @@ struct DriveMap: View {
         let model = DriveModel.shared
         let rules = LimitRules(raining: settings.raining, probationary: settings.probationary || model.practicing)
         let base = Fluid.shared.base
-        let fps = resting ? min(base.mapFps, Bridge.shared.restMapFps()) : base.mapFps
+        let fps = Fluid.shared.mapFps(resting: resting)
         ZStack {
             if !base.simpleMap {
                 OnlineMap(
@@ -57,7 +57,7 @@ struct DriveMap: View {
             if base.simpleMap || blind {
                 SimpleMap(
                     snapshot: snapshot, radars: radars, zones: zones, patrols: patrols, rules: rules, lastKnown: lastKnown, mark: mark,
-                    carAt: carAt, carX: carX, fps: fps, melt: melt, onReady: onReady
+                    carAt: carAt, carX: carX, fps: fps, essential: Fluid.shared.level.essential, melt: melt, onReady: onReady
                 )
                 .transition(Moves.fade(Moves.fadeIn))
             }

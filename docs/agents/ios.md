@@ -126,7 +126,7 @@ Décision de l'auteur : Zenith y marche le plus possible, ne bloque jamais, dit 
 - **Satellites** : iOS ne donne pas leur nombre ; le décollage en compte un par palier de précision atteint (150, 65, 25, 10 m) (`DriveEngine.satellites`).
 - **GPS perdu** : mêmes délais que le cœur. Une position venue du Wi-Fi ou des antennes (`Bridge.roughPosition`) n'est jamais donnée au moteur ni prise pour un signal : elle charge les routes au départ et dit « pas perdu » à l'arrêt, rien d'autre. La voix passe par `DriveEngine.watchSignal` et `Bridge.gpsVoice`.
 - **Boussole du point bleu** : `startUpdatingHeading`, `trueHeading`, seulement pendant que le point est affiché sur un écran visible, jamais dans la petite fenêtre.
-- **Carte fluide** : redessinée par un `CADisplayLink` (glissement entre deux points, règles dans `core/Glide`) ; la carte simple par une `TimelineView`, sur un `Canvas` SwiftUI.
+- **Carte fluide** : redessinée par un `CADisplayLink` (glissement entre deux points, règles dans `core/Glide`) ; la carte simple par une `TimelineView`, sur un `Canvas` SwiftUI. Seules les images consécutives avec déplacement comptent pour `MapRelief`. En Essentiel, rafraîchir la sélection même à l’arrêt et filtrer aussi les rues lointaines dans la petite fenêtre.
 - **Toucher qui rallume l'écran au repos** (`TouchWatch`) : un geste posé sur la fenêtre, qui voit chaque doigt et ne prend rien aux boutons.
 - **Pluie** : 15 s au plus par relevé météo.
 - **GPX** : le fichier est créé au premier point (jamais de trajet vide).

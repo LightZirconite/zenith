@@ -16,6 +16,7 @@ import android.util.Log
 import android.view.FrameMetrics
 import android.view.Window
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -31,6 +32,7 @@ import zenith.core.FluidMemory
 import zenith.core.FluidReport
 import zenith.core.Fluidity
 import zenith.core.FrameWatch
+import zenith.core.MapRelief
 import zenith.core.Strain
 import zenith.core.StrainWatch
 
@@ -50,19 +52,26 @@ object Fluid {
     var strain by mutableStateOf(Strain.NONE)
         private set
 
+    /** Only the pace and detail of the simple map may change during a drive, never the map engine. */
+    var mapStage by mutableIntStateOf(0)
+        private set
+
     /** The scenery, now. */
-    val level: Fluidity get() = base.under(strain)
+    val level: Fluidity get() = base.mapLevel(mapStage).under(strain)
 
     /** What this device is, before anything was learned. */
     private var device = Fluidity.FULL
     private var loaded = false
+    private var choicePending = false
     private val strains = StrainWatch()
     private val main = Handler(Looper.getMainLooper())
 
     /** What the drive under way costs (its battery, its heat, its pictures), for the settings' page; null: no drive. */
     private var meter: DriveMeter? = null
-    @Volatile
+    // The frame listener runs on its own thread, replaced whenever the window changes.
+    private val screenLock = Any()
     private var screenWatch: FrameWatch? = null
+    private var relief: MapRelief? = null
     private var mapWatch: FrameWatch? = null
 
     /** The app is in front, whole: the small window and a split screen say more of the other app than of Zenith. */
@@ -77,7 +86,7 @@ object Fluid {
     fun init(context: Context, opening: Boolean) {
         val app = context.applicationContext
         UserSettings.init(app)
-        if (loaded && !opening) return
+        if (loaded && (!opening || meter != null)) return
         if (!loaded) {
             device = runCatching { read(app) }.getOrDefault(Fluidity.FULL)
             loaded = true
@@ -90,10 +99,17 @@ object Fluid {
         Log.i("Zenith", "fluidity: device $device, drawn $base, $strain")
     }
 
-    /** The setting was changed: at once. Back to automatic, what was learned before is forgotten. */
+    /** A drive may have started while settings were open: keep its map until it ends. */
     fun chosen(context: Context) {
         prefs(context).edit { remove(LEARNED) }
         if (!loaded) return
+        saidStruggles = false
+        saidKeepsUp = false
+        choicePending = meter != null
+        if (choicePending) {
+            synchronized(screenLock) { relief = null }
+            return
+        }
         apply(context)
         spare(context.applicationContext)
     }
@@ -146,7 +162,10 @@ object Fluid {
     // ---- The pictures ----
 
     /** Only what says something of this device at its level is judged. */
-    private val judging: Boolean get() = inFront && strain == Strain.NONE
+    private val judging: Boolean get() = inFront && MainActivity.inFront && strain == Strain.NONE
+
+    private val canLighten: Boolean
+        get() = !choicePending && base == Fluidity.MINIMAL && UserSettings.state.value.fluidity == Fluidity.Choice.AUTO
 
     /**
      * Counts the pictures of [window] until the function returned is called: during a drive, the app in
@@ -154,13 +173,31 @@ object Fluid {
      */
     fun watch(window: Window): () -> Unit {
         val app = window.context.applicationContext
+        val watch = screenWatch ?: return {}
         // Off the main thread: measuring must not cost what it measures.
         val thread = HandlerThread("zenith-frames").apply { start() }
         val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
             // The very first picture of a window is always long.
             if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L || !judging) return@OnFrameMetricsAvailableListener
-            val watch = screenWatch ?: return@OnFrameMetricsAvailableListener
-            if (watch.frame(metrics.getMetric(FrameMetrics.TOTAL_DURATION) / 1e6)) main.post { judged(app, watch, map = false) }
+            // The simple map is part of the window. Measure actual rendering, never the deliberate
+            // wait between two map pictures. Charging (including a head unit) makes no difference.
+            val ms = metrics.getMetric(FrameMetrics.TOTAL_DURATION) / 1e6
+            if (ms <= 0) return@OnFrameMetricsAvailableListener
+            synchronized(screenLock) {
+                if (screenWatch !== watch) return@OnFrameMetricsAvailableListener
+                if (watch.frame(ms)) {
+                    val verdict = watch.verdict
+                    main.post { if (screenWatch === watch) judged(app, verdict, map = false) }
+                }
+                val current = relief ?: return@OnFrameMetricsAvailableListener
+                if (canLighten && current.frame(ms, isMap = false)) {
+                    val stage = current.stage
+                    main.post {
+                        // The drive may have ended while this change was waiting on the main thread.
+                        if (relief === current && canLighten) mapStage = stage
+                    }
+                }
+            }
         }
         inFront = true
         runCatching { window.addOnFrameMetricsAvailableListener(listener, Handler(thread.looper)) }
@@ -175,14 +212,14 @@ object Fluid {
     fun mapDrew(context: Context, ms: Long) {
         val watch = mapWatch ?: return
         if (!judging || ms > FrameWatch.MAP_ASLEEP_MS) return
-        if (watch.frame(ms.toDouble())) judged(context.applicationContext, watch, map = true)
+        if (watch.frame(ms.toDouble())) judged(context.applicationContext, watch.verdict, map = true)
     }
 
-    private fun judged(app: Context, watch: FrameWatch, map: Boolean) {
+    private fun judged(app: Context, verdict: FrameWatch.Verdict, map: Boolean) {
         // The driver has just chosen a level: it is not ours to change any more.
-        if (UserSettings.state.value.fluidity != Fluidity.Choice.AUTO) return
+        if (choicePending || UserSettings.state.value.fluidity != Fluidity.Choice.AUTO) return
         val now = System.currentTimeMillis()
-        when (watch.verdict) {
+        when (verdict) {
             FrameWatch.Verdict.STRUGGLES -> if (!saidStruggles) {
                 saidStruggles = true
                 remember(app, memory(app).struggled(base, now))
@@ -202,7 +239,10 @@ object Fluid {
     fun driveStarted() {
         val now = SystemClock.elapsedRealtime()
         meter = DriveMeter(now).also { it.strain(strain, now) }
-        screenWatch = FrameWatch()
+        synchronized(screenLock) {
+            screenWatch = FrameWatch()
+            relief = if (canLighten) MapRelief() else null
+        }
         mapWatch = FrameWatch(FrameWatch.mapLateMs(base.mapFrameMs))
     }
 
@@ -213,10 +253,19 @@ object Fluid {
 
     /** Kept for the page; [real]: not a simulated drive, which says nothing of a real one. */
     fun driveEnded(context: Context, real: Boolean) {
-        val figures = meter?.figures(SystemClock.elapsedRealtime(), screenWatch, mapWatch?.takeIf { it.shown > 0 })
+        val screen = synchronized(screenLock) {
+            relief = null
+            screenWatch.also { screenWatch = null }
+        }
+        val figures = meter?.figures(SystemClock.elapsedRealtime(), screen, mapWatch?.takeIf { it.shown > 0 })
         meter = null
-        screenWatch = null
         mapWatch = null
+        mapStage = 0
+        if (choicePending) {
+            choicePending = false
+            apply(context)
+            spare(context.applicationContext)
+        }
         if (real && figures != null && figures.durationMs >= WORTH_KEEPING_MS) prefs(context).edit { putString(LAST_DRIVE, figures.text()) }
     }
 
@@ -265,17 +314,20 @@ val SettingsState.canvasShown: Boolean get() = spotifyCanvas && Fluid.level.movi
  * need the 120 pictures a second of the screen, and between two of them the phone rests.
  */
 suspend fun everyFrame(gapMs: () -> Long, onFrame: (nanos: Long) -> Unit) {
-    var last = 0L
+    var lastMs = 0L
     while (true) {
         val gap = gapMs()
-        withFrameNanos { now ->
-            if (now - last >= gap * 1_000_000L) {
-                last = now
-                onFrame(now)
-            }
+        val drawn = withFrameNanos { now ->
+            // SteadyClock caps a step at 50 ms for animations. Count the full wait for a slower
+            // map (up to 100 ms), but keep giving animations their steady time.
+            val realMs = (now + SteadyClock.behindNs) / 1_000_000L
+            if (realMs - lastMs < gap) return@withFrameNanos false
+            lastMs = realMs
+            onFrame(now)
+            true
         }
-        // Wakes a little before the picture it wants.
-        if (gap > REST_FROM_MS) delay(gap - WAKE_EARLY_MS)
+        // Wakes a little before the picture it wants. If early, try again on the next display tick.
+        if (drawn && gap > REST_FROM_MS) delay(gap - WAKE_EARLY_MS)
     }
 }
 

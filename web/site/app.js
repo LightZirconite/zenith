@@ -30,7 +30,7 @@ const weather = weatherFor(document.querySelector('#weather'))
 const theme = matchMedia('(prefers-color-scheme:light)')
 let fluid, readMs, drive, last, worker, workerId = 0, watch, wake, battery, hidden = false, autoWatch
 let home, view, map, mini, miniMap, frame, waiting, lastFrame, lastMap, registration, updating
-let lastSmall = 0, windowId = 0
+let windowId = 0, mapStarted
 let paused = read('paused',null)
 let toastTimer, mapTimer, autoTimer
 const haptic = () => navigator.vibrate?.(9)
@@ -50,11 +50,11 @@ function toast(text) {
     toastTimer = setTimeout(()=> { el.hidden = true },4000)
 }
 const app = {
-    get paused(){return !!paused}, get level(){return fluid.level}, get demo(){return !!drive?.demo},
+    get paused(){return !!paused}, get level(){return fluid.level}, get fluid(){return fluid}, get demo(){return !!drive?.demo},
     get hasTrip(){return read('trips',[]).length > 0},
     settings,status,haptic,toast,save,start,update,deferUpdate,authorized:watchHome,timing:flightTiming(),
     shareCrash,dismissCrash,mapFailure,
-    get simpleMap(){ return mapFailures >= 2 },
+    get simpleMap(){ return fluid.simpleMap || mapFailures >= 2 },
     layout:(w,h)=>layout(w,h,'STOPPED'), canPip:!!window.documentPictureInPicture, pip,
     music:action=>music.control(action),sound:name=>{ haptic(); if (!drive?.practice) audio.ui(name) },
     warp:name=>audio.warp(name),testVoice:()=>{haptic(); audio.sample()},
@@ -119,7 +119,7 @@ function selectTheme() {
     const day = settings.appearance === 'auto' ? theme.matches : settings.appearance === 'light'
     document.documentElement.dataset.theme = day ? 'light' : 'dark'
     document.querySelector('meta[name=theme-color]').content = day ? '#f2f2f7' : '#07080d'
-    sky(!drive,app.level)
+    sky(!drive,fluid)
     homeWeather()
 }
 function quality() {
@@ -130,6 +130,7 @@ function quality() {
         saved.text : fluid.report(readMs ?? null,config.version)
 }
 function save(key,value) {
+    if (key === 'fluidity' && value !== settings.fluidity) write('fluid',null)
     settings[key] = value
     if (!write('settings',settings)) toast('Le navigateur n’a pas gardé ce réglage.')
     if (key === 'fluidity') quality()
@@ -195,7 +196,11 @@ function bootWorker() {
                         drive.mapFailed = true
                     } else {
                         try {
-                            if (m.frame) map?.draw(m.frame)
+                            if (m.frame && map) {
+                                map.draw(m.frame)
+                                // Time only a real projection and paint, never the gap between requests.
+                                if (mapStarted != null && judging()) measure(performance.now()-mapStarted,true)
+                            }
                             if (m.small && m.windowId === windowId) miniMap?.draw(m.small)
                         }
                         catch { toast('La carte n’a pas pu être dessinée.') }
@@ -246,23 +251,33 @@ function render() {
 }
 window.addEventListener('resize',render)
 
+function judging() {
+    return !document.hidden && document.hasFocus() && !mini && !drive.opening && !drive.ending
+}
+function measure(ms,isMap) {
+    if (fluid.frame(ms,isMap)) document.documentElement.dataset.level = app.level
+}
+window.addEventListener('blur',()=>{ lastFrame = 0; mapStarted = null })
+
 function draw(now) {
     if (!drive || drive.ending || document.hidden) return
     frame = requestAnimationFrame(draw)
-    if (lastFrame) fluid.frame(now-lastFrame,false)
-    lastFrame = now
-    if (!map || waiting || !last?.hasFix || now-lastMap < (last.rest ? 66 : fluid.gap)) return
+    const watch = judging()
+    if (watch && lastFrame) measure(now-lastFrame,false)
+    lastFrame = watch ? now : 0
+    const gap = mini || last?.rest ? fluid.smallGap : fluid.gap
+    // Six refreshes at 60 Hz can fall just short of 100 ms on a rounded browser clock.
+    if (!map || waiting || !last?.hasFix || Math.round(now-lastMap) < gap) return
     const box = view.map
     if (!box.clientWidth || !box.clientHeight) return
-    if (lastMap) fluid.frame(now-lastMap,true)
     lastMap = now
+    mapStarted = watch ? performance.now() : null
     waiting = true
     let small
-    if (mini && now-lastSmall >= fluid.smallGap) {
-        lastSmall = now
+    if (mini) {
         small = {width:mini.container.clientWidth,height:mini.container.clientHeight,id:windowId}
     }
-    send('frame',{width:box.clientWidth,height:box.clientHeight,wide:innerWidth>innerHeight,small})
+    send('frame',{width:box.clientWidth,height:box.clientHeight,wide:innerWidth>innerHeight,small,essential:fluid.essential})
 }
 
 function closeMini(leaving=false) {
@@ -284,8 +299,7 @@ async function pip() {
         if (drive !== owner || owner.ending) { window.destroy?.(); window.pip.close(); return }
         mini = window
         ++windowId
-        lastSmall = 0
-        miniMap = createMap(mini.container,{...app,level:'minimal',mapMode:()=>{}})
+        miniMap = createMap(mini.container,{...app,simpleMap:true,mapMode:()=>{}})
         send('newWindow')
         render()
         radarNotice()
@@ -380,7 +394,7 @@ function gps() {
 let checkedWeather = 0
 function homeWeather() {
     const show = !drive && settings.weatherFx && !document.hidden && home?.active
-    weather(show && Date.now()-status.weatherAt < 2400000 ? status.look : null,app.level,0,0,false)
+    weather(show && Date.now()-status.weatherAt < 2400000 ? status.look : null,fluid,0,0,false)
     if (!show || Date.now()-Math.max(checkedWeather,status.weatherAt || 0) < 600000) return
     // Like the native SkyWatch, use only a recent cached position. Never start the GPS for decoration.
     checkedWeather = Date.now()
@@ -430,7 +444,7 @@ async function start({demo=false,practice=false,auto=false}={},resume=false) {
     const checkpoint = resume ? paused.checkpoint : null
     home.hide()
     view.show(owner)
-    sky(false,app.level)
+    sky(false,fluid)
     awake()
     try {
         const demoText = demo ? await fetch('demo.json').then(r=>r.text()) : null
@@ -497,7 +511,8 @@ function finish({checkpoint,summary}) {
     write('report',{version:config.version,choice:settings.fluidity,text:status.report})
     view.hide()
     drive = null
-    sky(true,app.level)
+    document.documentElement.dataset.level = app.level
+    sky(true,fluid)
     home.show(paused ? null : summary).then(()=>{
         if (old.denied) home.permissionLost()
     })
@@ -508,6 +523,7 @@ document.addEventListener('visibilitychange',()=>{
     if (!drive || drive.ending) return
     hidden = document.hidden
     if (hidden) {
+        mapStarted = null
         drive.speed = last = null
         radarNotice()
         cancelAnimationFrame(frame)
@@ -604,6 +620,10 @@ install()
 home = createHome(document.querySelector('#home'),app)
 view = createDrive(document.querySelector('#drive'),app)
 bootWorker()
-music.finish().then(()=>home.refresh()).catch(()=>toast('La connexion à Spotify a échoué.'))
+music.finish().catch(()=>toast('La connexion à Spotify a échoué.')).finally(()=>{
+    // Do not invite a second time while Spotify is confirming the sign-in.
+    app.spotify.ready = true
+    home.refresh()
+})
 home.show()
 setInterval(()=>{ if (!document.hidden && !drive?.demo) refresh() },600000)

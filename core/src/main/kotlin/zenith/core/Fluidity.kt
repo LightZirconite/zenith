@@ -4,7 +4,7 @@ package zenith.core
  * How much the app draws, for the phone it runs on: everything on a recent one, less on an older or
  * smaller one, the essentials on the oldest. The alerts, the voice, the speed, the limit, the map and
  * the controls are the same everywhere; only the scenery is lightened, and lightened rather than taken
- * away: a picture in place of the video, a still weather. The same three on Android and iPhone.
+ * away: a picture in place of the video, a still weather. Shared by Android, iPhone and the web.
  *
  * Decided by [ofAndroid] or [ofIphone] from what the device is, corrected by what it was seen to do
  * ([FluidMemory]), spared at once while it is hot or saving its battery ([Strain]), or forced by the
@@ -46,7 +46,20 @@ enum class Fluidity(
         mapPxPerDp = 2f, mapFrameMs = 48, skyFrameMs = 32, particles = 0.5f, blur = false, flight = false,
         movingVideo = false, movingWeather = false, idleMoves = false, buildings = false, simpleMap = true,
     ),
+    ESSENTIAL(
+        mapPxPerDp = 2f, mapFrameMs = 100, skyFrameMs = 32, particles = 0.5f, blur = false, flight = false,
+        movingVideo = false, movingWeather = false, idleMoves = false, buildings = false, simpleMap = true,
+    ),
     ;
+
+    /** A drive can lighten the simple map in place. Never switch map engines while driving. */
+    fun mapLevel(stage: Int): Fluidity = if (this == MINIMAL && stage >= MapRelief.LAST) ESSENTIAL else this
+
+    /** A small or resting map may slow down, but must never speed up a map already spared. */
+    fun mapGapMs(stage: Int, calm: Boolean): Long {
+        val gap = mapLevel(stage).mapFrameMs
+        return if (calm || (this == MINIMAL && stage > 0)) maxOf(gap, SMALL_WINDOW_MAP_MS) else gap
+    }
 
     /** One step lighter; the lightest stays. */
     fun lighter(): Fluidity = entries[(ordinal + 1).coerceAtMost(entries.lastIndex)]
@@ -63,6 +76,7 @@ enum class Fluidity(
         FULL("Complète", Fluidity.FULL),
         LIGHT("Allégée", Fluidity.LIGHT),
         MINIMAL("Minimale", Fluidity.MINIMAL),
+        ESSENTIAL("Essentiel", Fluidity.ESSENTIAL),
         ;
 
         /** What it does, under its name in the settings; [now] is what is drawn at the moment, [strain] why it may be less than usual. */
@@ -70,21 +84,24 @@ enum class Fluidity(
             AUTO -> "Zenith s'adapte à ton appareil. En ce moment : " + when (now) {
                 Fluidity.FULL -> "tout est affiché"
                 Fluidity.LIGHT -> "un affichage allégé"
-                Fluidity.MINIMAL -> "l'essentiel seulement"
+                Fluidity.MINIMAL -> "une carte simple"
+                Fluidity.ESSENTIAL -> "le mode Essentiel avec moins de petites rues"
             } + strain.because?.let { ", $it" }.orEmpty()
             FULL -> "Tout : la vidéo de la musique, la météo sur la carte, les flous et les animations"
             LIGHT -> "Sans les flous, les bâtiments de la carte ni le décollage dans les étoiles, avec moins de pluie et d'étoiles"
-            MINIMAL -> "Pour les appareils les plus lents : une carte plus simple, une image à la place de la vidéo, une météo et des étoiles immobiles"
+            MINIMAL -> "Une carte simple, une image à la place de la vidéo, une météo et des étoiles immobiles"
+            ESSENTIAL -> "Si la carte simple saccade encore, elle affiche moins de petites rues et se limite à 10 images par seconde. La vitesse et les alertes suivent le même rythme que d'habitude."
         }
 
         companion object {
             const val TITLE = "Fluidité"
 
             /** Under the row that opens the choices. */
-            const val SUMMARY = "Zenith affiche moins de décors sur un appareil lent, ou qui chauffe. Les alertes restent les mêmes partout."
-            const val FOOTER = "Automatique : Zenith regarde quel appareil tu as, puis si l'écran suit vraiment. S'il traîne, " +
-                "il affiche moins de décors à la prochaine ouverture, et réessaie quelques jours plus tard. Si l'appareil chauffe ou économise sa " +
-                "batterie, les décors s'allègent tout de suite. Les alertes, la voix, la vitesse et la limite restent les mêmes partout."
+            const val SUMMARY = "Zenith affiche moins de décors si l’appareil peine à suivre. Les alertes restent les mêmes partout."
+            const val AUTO_DETAIL = "En automatique, Zenith allège progressivement la carte simple si elle saccade, même quand l'appareil est branché. " +
+                "Si l'écran peine plusieurs fois, Zenith garde un affichage plus léger à l'ouverture et réessaie quelques jours plus tard. " +
+                "Les alertes, la voix, la vitesse et la limite restent les mêmes."
+            const val FOOTER = "$AUTO_DETAIL Les décors s'allègent aussi en cas de chauffe ou d'économie d'énergie."
 
             private const val BACK = "Pour retrouver le mouvement : Écran, « Fluidité »"
 
@@ -104,7 +121,7 @@ enum class Fluidity(
 
     companion object {
         /** The map in the small window, over Waze or Maps: 15 pictures a second leave them the phone. */
-        const val SMALL_WINDOW_MAP_MS = 66L
+        const val SMALL_WINDOW_MAP_MS = ScreenRest.MAP_FRAME_MS
 
         /** Pictures a second of the music's video in the iPhone's small window, drawn one by one by Zenith... */
         const val SMALL_WINDOW_VIDEO_FPS = 24

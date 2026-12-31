@@ -19,7 +19,7 @@ try {
         const {createDrive} = await import(URL.createObjectURL(new Blob([code],{type:'text/javascript'})))
         const events = window.events = []
         const app = window.app = {
-            level:'full', settings:{}, spotify:{connected:true}, touch(){}, haptic(){},
+            level:'full', fluid:{level:'full',movingVideo:true,movingWeather:true}, settings:{}, spotify:{connected:true}, touch(){}, haptic(){},
             music:action=>events.push(action), sound:name=>events.push('sound/'+name),
             ignore:id=>events.push('ignore/'+id), undo:()=>events.push('undo'),
             timing:{hold:250,dive:950,landing:.66,impact:877,recede:1200,home:1300},

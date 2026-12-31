@@ -110,8 +110,8 @@ self.onmessage = ({data:m}) => {
                 break
             case 'frame': {
                 const now = Date.now()
-                const frame = drive.frame(now,m.width,m.height,m.wide,false)
-                const small = m.small ? drive.frame(now,m.small.width,m.small.height,false,true) : null
+                const frame = drive.frame(now,m.width,m.height,m.wide,false,m.essential)
+                const small = m.small ? drive.frame(now,m.small.width,m.small.height,false,true,m.essential) : null
                 send({type:'frame',frame,small,windowId:m.small?.id})
                 break
             }

@@ -33,13 +33,19 @@ enum class RoadWeight {
 class RoadSketch private constructor(val origin: LatLon, val minorM: Double, private val pieces: List<FloatArray>) {
     fun pieces(weight: RoadWeight): FloatArray = pieces[weight.ordinal]
 
-    /** The roads chosen, whole, for the app that draws them itself. */
-    class Choice(val roads: List<RoadSegment>, val minorM: Double)
+    /** Only the drawing uses the shortcut. Matching and alerts always see the original geometry. */
+    class Choice(val roads: List<RoadSegment>, val minorM: Double, private val essential: Boolean) {
+        fun points(road: RoadSegment): List<LatLon> = if (essential && road.straightForMap) {
+            listOf(road.points.first(), road.points.last())
+        } else road.points
+    }
 
     companion object {
         const val MINOR_M = 700.0
         const val MAJOR_M = 1_800.0
         const val MINOR_PIECES = 2_500
+        const val ESSENTIAL_MINOR_M = 350.0
+        const val ESSENTIAL_MINOR_PIECES = 700
 
         /** The view moves on by less than this before the roads are looked up again. */
         const val MOVE_M = 120.0
@@ -47,34 +53,59 @@ class RoadSketch private constructor(val origin: LatLon, val minorM: Double, pri
         /** Pieces shorter than this would not show. */
         private const val SHORTEST_M = 4.0
 
-        fun choose(network: RoadNetwork, p: LatLon): Choice {
+        private val RoadSegment.straightForMap: Boolean get() = (points as? PointList)?.straightForMap == true
+
+        fun choose(network: RoadNetwork, p: LatLon, essential: Boolean = false): Choice {
             val frame = LocalFrame(p)
-            val large = network.around(p, MAJOR_M).filter { RoadWeight.of(it.roadClass) != RoadWeight.MINOR }
-            val near = network.around(p, MINOR_M).filter { RoadWeight.of(it.roadClass) == RoadWeight.MINOR }
-            var count = 0
-            for (s in near) count += s.points.size - 1
-            if (count <= MINOR_PIECES) return Choice(near + large, MINOR_M)
-            // The nearest ones first, as many as a frame can hold.
-            val byDistance = near.map { s -> s to s.points.minOf { frame.toXY(it).length() } }.sortedBy { it.second }
+            val radius = if (essential) ESSENTIAL_MINOR_M else MINOR_M
+            val budget = if (essential) ESSENTIAL_MINOR_PIECES else MINOR_PIECES
+            // Filter before hashing each segment with all its points, especially in the outer ring.
+            val large = network.around(p, MAJOR_M) { RoadWeight.of(it.roadClass) != RoadWeight.MINOR }
+            val near = network.around(p, radius) { RoadWeight.of(it.roadClass) == RoadWeight.MINOR }
+            fun cost(s: RoadSegment) = if (essential && s.straightForMap) 1 else s.points.size - 1
+            if (!essential && near.sumOf(::cost) <= budget) return Choice(near + large, radius, essential)
+            // Grid cells can be wider than the whole Essential view. A long street may cross it
+            // without any of its vertices being inside.
+            val byDistance = near.mapNotNull { road ->
+                val d = distance(frame, road.points)
+                if (essential && d > radius) null else road to d
+            }
+            if (byDistance.sumOf { cost(it.first) } <= budget) return Choice(byDistance.map { it.first } + large, radius, essential)
             val kept = ArrayList<RoadSegment>()
-            var left = MINOR_PIECES
-            var reach = MINOR_M
-            for ((s, distance) in byDistance) {
-                left -= s.points.size - 1
+            var left = budget
+            var reach = radius
+            for ((s, distance) in byDistance.sortedBy { it.second }) {
+                left -= cost(s)
                 if (left < 0) {
                     reach = distance
                     break
                 }
                 kept += s
             }
-            return Choice(kept + large, reach.coerceIn(MIN_REACH_M, MINOR_M))
+            return Choice(kept + large, reach.coerceIn(MIN_REACH_M, radius), essential)
         }
 
-        fun of(network: RoadNetwork, p: LatLon): RoadSketch {
-            val choice = choose(network, p)
+        private fun distance(frame: LocalFrame, points: List<LatLon>): Double {
+            var a = frame.toXY(points.first())
+            var best = a.dot(a)
+            for (i in 1 until points.size) {
+                val b = frame.toXY(points[i])
+                val v = b - a
+                val size = v.dot(v)
+                if (size > 0) {
+                    val q = a + v * (-a.dot(v) / size).coerceIn(0.0, 1.0)
+                    best = minOf(best, q.dot(q))
+                }
+                a = b
+            }
+            return kotlin.math.sqrt(best)
+        }
+
+        fun of(network: RoadNetwork, p: LatLon, essential: Boolean = false): RoadSketch {
+            val choice = choose(network, p, essential)
             val frame = LocalFrame(p)
             val byWeight = choice.roads.groupBy { RoadWeight.of(it.roadClass) }
-            return RoadSketch(p, choice.minorM, RoadWeight.entries.map { w -> flat(frame, byWeight[w].orEmpty().map { it.points }) })
+            return RoadSketch(p, choice.minorM, RoadWeight.entries.map { w -> flat(frame, byWeight[w].orEmpty().map(choice::points)) })
         }
 
         /** [lines] in meters from [origin], as pieces. */

@@ -63,8 +63,8 @@ struct WeatherLayer: View {
             if !Task.isCancelled && !visible { drawn = 0 }
         }
         // Storm: lightning now and then, the first a few seconds in.
-        .task(id: kind) {
-            guard kind == .storm else { return }
+        .task(id: moving && kind == .storm) {
+            guard moving && kind == .storm else { return }
             try? await Task.sleep(nanoseconds: UInt64.random(in: 2_000...UInt64(SkyLook.flashMinMs)) * 1_000_000)
             while !Task.isCancelled {
                 flashAt = Date()
@@ -74,7 +74,7 @@ struct WeatherLayer: View {
     }
 
     /** The moment the still picture was taken: the banks of fog are spread out, not one over the other. */
-    private static let pictureAt = 20.0
+    static let pictureAt = 20.0
 
     private func follow(_ s: Double) {
         if s > 0.01 { drawn = s }

@@ -30,6 +30,10 @@ final class Fluid {
     @ObservationIgnored private var meter: DriveMeter?
     @ObservationIgnored private var mapWatch: FrameWatch?
     @ObservationIgnored private var lastPicture: TimeInterval?
+    /** The simple map can slow down during a drive without changing the map engine or the learned level. */
+    @ObservationIgnored private var relief: MapRelief?
+    private var mapStage: Int32 = 0
+    @ObservationIgnored private var choicePending = false
 
     /** Said once per opening of the app, each. */
     @ObservationIgnored private var saidStruggles = false
@@ -61,9 +65,16 @@ final class Fluid {
         DispatchQueue.main.async { [weak self] in self?.spare() }
     }
 
-    /** The setting was changed: at once. Back to automatic, what was learned before is forgotten. */
+    /** A drive can start by itself with settings still open. Keep its map engine until it ends. */
     func chosen() {
         UserDefaults.standard.removeObject(forKey: Self.learnedKey)
+        saidStruggles = false
+        saidKeepsUp = false
+        if meter != nil {
+            choicePending = true
+            relief = nil
+            return
+        }
         base = Self.wanted(device)
         spare()
     }
@@ -89,8 +100,7 @@ final class Fluid {
         let read = Bridge.shared.strain(watch: strains, heat: Int32(process.thermalState.rawValue), saving: process.isLowPowerModeEnabled, nowMs: now)
         let next = automatic ? read : 0
         if next != strain { strain = next }
-        let drawn = Bridge.shared.fluidityUnder(level: base.number, strain: next)
-        if drawn.number != level.number { level = drawn }
+        updateLevel()
         if let meter { Bridge.shared.meterStrain(meter: meter, strain: next, nowMs: now) }
         // Cooler, but the scenery waits to be sure: asked again then, even without news.
         again?.cancel()
@@ -104,6 +114,15 @@ final class Fluid {
 
     // MARK: The pictures
 
+    private func updateLevel() {
+        let drawn = Bridge.shared.fluidityUnder(level: base.number, strain: strain, stage: mapStage)
+        if drawn.number != level.number { level = drawn }
+    }
+
+    func mapFps(resting: Bool) -> Double {
+        Bridge.shared.mapFps(level: base.number, stage: mapStage, calm: resting)
+    }
+
     /**
      * The map asked for a picture at [time], one every [period] seconds: how late it came says whether
      * the iPhone keeps up. Only what says something of this iPhone at its level is judged: not while it
@@ -111,12 +130,32 @@ final class Fluid {
      */
     func picture(at time: TimeInterval, period: TimeInterval, empty: Bool) {
         defer { lastPicture = time }
-        guard let lastPicture, let mapWatch, !empty, strain == 0 else { return }
-        // Asked for more slowly (the screen at rest), a picture is not late for that: counted from the usual pace.
-        let took = (time - lastPicture - period) * 1_000 + 1_000 / base.mapFps
-        guard took <= Bridge.shared.mapAsleepMs() else { return }
-        let verdict = Bridge.shared.frameTook(watch: mapWatch, ms: took)
-        guard verdict != 0, automatic else { return }
+        guard let lastPicture, !empty, let mapWatch, strain == 0 else { return }
+        let elapsed = (time - lastPicture) * 1_000
+        // The live watch follows the current stage, the longer-term watch the base level.
+        // Neither counts a deliberately slower pace (such as the screen at rest) as a delay.
+        let requested = period * 1_000
+        if let relief, automatic, Bridge.shared.mapDrawn(relief: relief, elapsedMs: elapsed, requestedMs: requested) {
+            mapStage = relief.stage
+            updateLevel()
+        }
+        guard elapsed > 0, elapsed <= Bridge.shared.mapAsleepMs() else { return }
+        learn(Bridge.shared.frameTook(watch: mapWatch, ms: elapsed - requested + base.mapFrameMs))
+    }
+
+    /** Only consecutive requests with a moving camera count. After a still picture, start a new pair. */
+    @MainActor
+    func simplePicture(at time: TimeInterval, after previous: TimeInterval, period: TimeInterval) {
+        guard base.simpleMap else { return } // The online map has its own clock even when ours covers it.
+        guard UIApplication.shared.applicationState == .active, !PipController.shared.isActive else {
+            pause()
+            return
+        }
+        picture(at: time, period: period, empty: lastPicture != previous)
+    }
+
+    private func learn(_ verdict: Int32) {
+        guard verdict != 0, automatic, !choicePending else { return }
         if verdict == 2 {
             guard !saidStruggles else { return }
             saidStruggles = true
@@ -139,7 +178,8 @@ final class Fluid {
         let meter = Bridge.shared.driveMeter(nowMs: now)
         Bridge.shared.meterStrain(meter: meter, strain: strain, nowMs: now)
         self.meter = meter
-        mapWatch = Bridge.shared.mapWatch(gapMs: 1_000 / base.mapFps)
+        mapWatch = Bridge.shared.mapWatch(gapMs: base.mapFrameMs)
+        relief = automatic ? Bridge.shared.mapRelief(level: base.number) : nil
         lastPicture = nil
     }
 
@@ -157,6 +197,16 @@ final class Fluid {
         }
         meter = nil
         mapWatch = nil
+        relief = nil
+        if choicePending {
+            choicePending = false
+            mapStage = 0
+            base = Self.wanted(device)
+            spare()
+        } else if mapStage != 0 {
+            mapStage = 0
+            updateLevel()
+        }
         lastPicture = nil
     }
 

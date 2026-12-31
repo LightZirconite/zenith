@@ -401,9 +401,9 @@ function backdropFor(root) {
     property(layer, '--veil-bottom', (58 - 8 * focus) + '%')
     if (focus !== target || page !== full || mixIn !== show) frame = requestAnimationFrame(draw)
   }
-  function update(music, settings, level, alert, focus, full) {
+  function update(music, settings, movingVideo, alert, focus, full) {
     const art = music?.cover || ''
-    const movie = level === 'minimal' || settings.spotifyCanvas === false || reduced.matches
+    const movie = !movingVideo || settings.spotifyCanvas === false || reduced.matches
       ? '' : music?.canvas || ''
     const show = Number(!!(art || movie))
     const target = show && !alert ? clamp(focus || 0) : 0
@@ -435,7 +435,7 @@ function backdropFor(root) {
     }
   }
   function clear() {
-    update(null, {}, 'minimal', false, 0, false)
+    update(null, {}, false, false, 0, false)
     cancelAnimationFrame(frame)
     frame = current = previous = null
     page = focus = mixIn = 0
@@ -610,10 +610,11 @@ export function weatherFor(canvas, signal) {
     }
     ctx.restore()
   }
-  return (weather, level, speed, focus, alert) => {
+  return (weather, fluid, speed, focus, alert) => {
     const kind = weather?.kind
-    const still = level === 'minimal' || reduced.matches
-    const strength = focus && (level === 'minimal' ? weather?.withStill : weather?.withMusic)
+    const level = fluid?.level
+    const still = !fluid?.movingWeather || reduced.matches
+    const strength = focus && (fluid?.movingVideo ? weather?.withMusic : weather?.withStill)
     const k = Math.sqrt(clamp(strength || weather?.intensity || 0))
     if (!k || !kind || kind === 'CLEAR') {
       canvas.hidden = true
@@ -1077,7 +1078,7 @@ export function createDrive(root, app) {
     root.classList.toggle('compact',layout.fullActions === false)
     root.classList.toggle('alerting',alert)
     root.classList.toggle('night',!!s.night)
-    root.classList.toggle('resting',!!s.rest && !page && !alert && !(music?.canvas && music.playing && level!=='minimal'))
+    root.classList.toggle('resting',!!s.rest && !page && !alert && !(music?.canvas && music.playing && app.fluid.movingVideo))
     root.classList.toggle('on-page',page)
     actions.querySelectorAll('a').forEach(el => { el.inert = layout.fullActions === false })
     get('.d-shortcuts').inert = layout.fullActions === false
@@ -1095,10 +1096,10 @@ export function createDrive(root, app) {
     }
     renderSpeed(s)
     renderPlayer(music,layout.player || 'SLIM')
-    const focus = level === 'minimal' ? s.stillFocus : s.musicFocus
-    if (settled) backdrop.update(music,app.settings,level,alert,focus,page)
+    const focus = app.fluid.movingVideo ? s.musicFocus : s.stillFocus
+    if (settled) backdrop.update(music,app.settings,app.fluid.movingVideo,alert,focus,page)
     const showWeather = live && !page && app.settings.weatherFx !== false
-    weather(showWeather ? s.weather : null,level,s.speed,music ? focus || 0 : 0,alert)
+    weather(showWeather ? s.weather : null,app.fluid,s.speed,music ? focus || 0 : 0,alert)
   }
   function camera() {
     root.classList.toggle('camera',!across.matches && innerWidth<640 && parseFloat(getComputedStyle(panel).paddingTop)>=54)

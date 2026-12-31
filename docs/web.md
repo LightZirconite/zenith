@@ -9,8 +9,9 @@
 1. À l’arrêt, ouvre le site dans un navigateur récent. Utilise Safari sur iPhone.
 2. Autorise la position précise. Accepte les notifications et l’orientation si Zenith les demande. Si tu as refusé, ouvre les autorisations du site dans ton navigateur, puis reviens dans Zenith.
 3. Sur iPhone, touche **Partager**, **Sur l’écran d’accueil**, puis **Ajouter**. Si Safari le propose, garde **Ouvrir comme app web** activé. Ouvre ensuite l’icône Zenith. Sur iPhone, les notifications Web demandent cette étape. Sur Android, utilise **Installer** ou **Ajouter à l’écran d’accueil** dans le menu. Sur un écran de voiture compatible, ajoute la page aux favoris.
-4. Vérifie la date des radars et le son dans **Réglages → Son et voix → Écouter**. Un appui long sur le logo lance la démo, sans enregistrer de trajet.
-5. Touche **Démarrer** avant de partir. **Garde Zenith visible et l’écran allumé.** Reviens à la page après une interruption et vérifie que le GPS a repris. N’utilise l’écran de la voiture que si le véhicule le permet.
+4. Si tu utilises Spotify, touche **Se connecter** sur l’accueil. **Pas de Spotify** masque cette proposition. Tu pourras te connecter plus tard dans **Réglages → Musique**.
+5. Vérifie la date des radars et le son dans **Réglages → Son et voix → Écouter**. Un appui long sur le logo lance la démo, sans enregistrer de trajet.
+6. Touche **Démarrer** avant de partir. **Garde Zenith visible et l’écran allumé.** Reviens à la page après une interruption et vérifie que le GPS a repris. N’utilise l’écran de la voiture que si le véhicule le permet.
 
 [Guide Apple pour créer le raccourci](https://support.apple.com/fr-fr/guide/iphone/iphea86e5236/ios) · [Notifications sur iPhone](https://webkit.org/blog/13878/)
 
@@ -20,6 +21,7 @@ Le navigateur intégré peut rester ouvert pendant le trajet sur certains véhic
 
 ## Pendant le trajet
 
+- Si la carte saccade, le réglage **Automatique** peut alléger la carte simple en cours de trajet. Tu peux aussi choisir **Réglages → Écran → Fluidité → Essentiel** avant de partir. La carte locale montre moins de petites rues et se limite à 10 images par seconde. Le navigateur continue de calculer la vitesse et les alertes sur ton appareil.
 - Les boutons Waze et Maps ouvrent leurs liens sur ton appareil. Comme sur iPhone, Zenith demande les icônes à l’App Store avec les seuls numéros publics des deux applications et les garde pendant 30 jours. Si elles manquent, les boutons gardent leur nom.
 - Si tu passes à Waze, verrouilles le téléphone ou réduis la fenêtre, [le navigateur cesse de fournir les positions à une page masquée](https://www.w3.org/TR/geolocation/). Zenith interrompt les alertes et attend une nouvelle position à ton retour. La petite fenêtre, quand elle existe, ne garantit pas le GPS en arrière-plan. Pour recevoir les alertes écran éteint, utilise l’application native.
 - Le départ automatique est activé au début. Quand l’accueil est ouvert et les autorisations accordées, Zenith utilise ta position pour reconnaître un déplacement en voiture. Tu peux le couper dès la première ouverture ou dans **Réglages → En voiture**. Les réglages ouverts, un trajet suspendu ou une page masquée interrompent cette surveillance. Le Bluetooth ne réveille pas le site. Si tu arrêtes un trajet commencé automatiquement, le départ automatique est suspendu pendant 12 h au maximum. Un démarrage à la main lève cette pause.

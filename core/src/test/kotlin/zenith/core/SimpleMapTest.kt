@@ -71,6 +71,25 @@ class SimpleMapTest {
     }
 
     @Test
+    fun `essential keeps main roads and the street under the car without changing the network`() {
+        val network = RoadNetwork(listOf(
+            road(1, "residential", -600.0 to 0.0, 600.0 to 0.0),
+            road(2, "residential", 380.0 to 0.0, 420.0 to 0.0),
+            road(3, "tertiary", 1_500.0 to 0.0, 1_600.0 to 0.0),
+            road(4, "motorway_link", 1_200.0 to 0.0, 1_300.0 to 0.0),
+        ))
+        val normal = RoadSketch.of(network, here)
+        val light = RoadSketch.of(network, here, essential = true)
+        assertEquals(RoadSketch.ESSENTIAL_MINOR_M, light.minorM)
+        assertEquals(8, normal.pieces(RoadWeight.MINOR).size)
+        assertEquals(4, light.pieces(RoadWeight.MINOR).size)
+        for (w in listOf(RoadWeight.MAJOR, RoadWeight.MOTORWAY)) {
+            assertTrue(light.pieces(w).contentEquals(normal.pieces(w)))
+        }
+        assertTrue(network.candidates(at(400.0, 0.0), 5.0).any { it.segment.id == 2L })
+    }
+
+    @Test
     fun `a dense city keeps the nearest streets only`() {
         val streets = (1..900L).map { i ->
             val d = i * 0.7
@@ -80,6 +99,9 @@ class SimpleMapTest {
         assertTrue(choice.roads.sumOf { it.points.size - 1 } <= RoadSketch.MINOR_PIECES)
         assertTrue(choice.roads.any { it.id == 1L } && choice.roads.none { it.id == 900L })
         assertTrue(choice.minorM in 300.0..600.0, "${choice.minorM}")
+        val essential = RoadSketch.choose(RoadNetwork(streets), here, essential = true)
+        assertTrue(essential.roads.sumOf { it.points.size - 1 } <= RoadSketch.ESSENTIAL_MINOR_PIECES)
+        assertTrue(essential.roads.any { it.id == 1L } && essential.roads.none { it.id == 300L })
     }
 
     private fun moment(timeMs: Long, kmh: Int, heading: Double, upcomingM: Double? = null) = DriveSnapshot(

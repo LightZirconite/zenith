@@ -78,18 +78,39 @@ class WebFluid(choice: String, slow: Boolean, history: String?, now: Double) {
     private var memory = FluidMemory.of(history).opened(device, now.toLong())
     private val setting = Fluidity.Choice.of(choice.uppercase())
     private val base = Fluidity.of(setting, device, memory)
+    private var relief = if (setting == Fluidity.Choice.AUTO && base == Fluidity.MINIMAL) MapRelief() else null
+    private val stage get() = relief?.stage ?: 0
+    private val drawn get() = base.mapLevel(stage)
     private var meter = DriveMeter(now.toLong())
     private var screen = FrameWatch()
     private var map = FrameWatch(FrameWatch.mapLateMs(base.mapFrameMs))
     private var figures: DriveFigures? = null
-    val level = base.name.lowercase()
-    val gap = base.mapFrameMs.toInt()
-    val smallGap = Fluidity.SMALL_WINDOW_MAP_MS.toInt()
-    fun frame(ms: Double, isMap: Boolean) { (if (isMap) map else screen).frame(ms) }
+    private var lastDrawn: Fluidity? = null
+    val level get() = drawn.name.lowercase()
+    val label = setting.label
+    val summary = Fluidity.Choice.SUMMARY
+    val footer = Fluidity.Choice.AUTO_DETAIL
+    val choices: dynamic = Fluidity.Choice.entries.map {
+        json("key" to it.name.lowercase(), "label" to it.label, "detail" to it.explained(base))
+    }.toTypedArray<Any?>()
+    val idleMoves = base.idleMoves
+    val movingVideo = base.movingVideo
+    val movingWeather = base.movingWeather
+    val simpleMap = base.simpleMap
+    val essential get() = drawn == Fluidity.ESSENTIAL
+    val gap get() = base.mapGapMs(stage, calm = false).toInt()
+    val smallGap get() = base.mapGapMs(stage, calm = true).toInt()
+
+    fun frame(ms: Double, isMap: Boolean): Boolean {
+        if (ms > 0 && ms <= FrameWatch.MAP_ASLEEP_MS) (if (isMap) map else screen).frame(ms)
+        return relief?.frame(ms, isMap) == true
+    }
     fun battery(level: Double, charging: Boolean, now: Double) = meter.battery(level, charging, now.toLong())
     fun finish(now: Double, learn: Boolean): String {
         val at = now.toLong()
         figures = meter.figures(at, screen, map)
+        lastDrawn = drawn
+        relief = null
         if (learn && setting == Fluidity.Choice.AUTO) {
             val verdicts = listOf(screen.verdict, map.verdict)
             if (FrameWatch.Verdict.STRUGGLES in verdicts) memory = memory.struggled(base, at)
@@ -98,7 +119,7 @@ class WebFluid(choice: String, slow: Boolean, history: String?, now: Double) {
         return memory.text()
     }
     fun report(readMs: Double?, version: String): String {
-        val facts = FluidFacts(setting, device, base, base, Strain.NONE, memory, readMs?.toLong(), false, null, figures)
+        val facts = FluidFacts(setting, device, base, lastDrawn ?: drawn, Strain.NONE, memory, readMs?.toLong(), false, null, figures)
         return FluidReport.text("Zenith $version", "Web", FluidReport.lines(facts))
     }
 }

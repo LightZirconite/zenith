@@ -314,12 +314,12 @@ export function createMap(container, app) {
   }
   const root = layer('div', container, {overflow:'hidden', isolation:'isolate'})
   const base = layer('div', root)
-  const overlay = layer('canvas', root, {pointerEvents:'none'})
   const local = layer('canvas', root, {touchAction:'none', transition:'opacity 240ms'})
+  const overlay = layer('canvas', root, {pointerEvents:'none'})
   const ink = overlay.getContext('2d'), paper = local.getContext('2d')
   const traces = {ahead:[], controls:[], patrols:[]}
   const pins = new Map()
-  const full = app.level === 'full'
+  const full = app.level === 'full' && !app.simpleMap
   let ratio, width, height, frame, lastLocal, map, roadLayers, ready = false, showing = false
   let destroyed = false, loading = false, retry, idle, free = false, returning = false
   let checked = 0, missingSince, checkTimer, lost = false
@@ -340,13 +340,16 @@ export function createMap(container, app) {
     paper.scale(view.zoom, view.zoom)
     roads(paper, lastLocal)
     paper.restore()
-    marks(paper, lastLocal, ratio, pins, compass, null, view)
+    if (!showing) paintMarks()
   }
-  function paintOnline() {
-    if (!width || !height) return
-    ink.setTransform(overlay.width / width, 0, 0, overlay.height / height, 0, 0)
-    ink.clearRect(0, 0, width, height)
-    marks(ink, frame, ratio, pins, compass, map)
+  // The compass stays responsive without tracing all the streets again on every turn.
+  function paintMarks() {
+    const source = showing ? frame : lastLocal
+    if (!source || !width || !height) return
+    const w = showing ? width : source.width, h = showing ? height : source.height
+    ink.setTransform(overlay.width / w, 0, 0, overlay.height / h, 0, 0)
+    ink.clearRect(0, 0, w, h)
+    marks(ink, source, ratio, pins, compass, showing ? map : null, gestures.view)
   }
   // An ordinary relative orientation says nothing about north. Without absolute readings keep the dot alone.
   function orientation(e) {
@@ -362,10 +365,7 @@ export function createMap(container, app) {
   function turnBeam() {
     const {opacity, degrees} = compass
     compass.step(performance.now())
-    if (opacity !== compass.opacity || degrees !== compass.degrees) {
-      if (showing) paintOnline()
-      else paintLocal()
-    }
+    if (opacity !== compass.opacity || degrees !== compass.degrees) paintMarks()
     beamTimer = compass.opacity > 0 ? setTimeout(turnBeam, 50) : null
   }
   async function sensor() {
@@ -387,7 +387,7 @@ export function createMap(container, app) {
   function switchTo(value) {
     if (value === showing || destroyed || (value && gestures.busy())) return
     showing = value
-    if (value) paintOnline()
+    if (value) paintMarks()
     else {
       clearTimeout(idle)
       free = returning = false
@@ -492,7 +492,7 @@ export function createMap(container, app) {
     })
   }
   async function start() {
-    if (destroyed || loading || map || !frame || app.simpleMap || app.level === 'minimal' || !navigator.onLine) return
+    if (destroyed || loading || map || !frame || app.simpleMap || !navigator.onLine) return
     loading = true
     try {
       // The three modules, CSS and licence come from the verified local build, never a CDN.
@@ -543,7 +543,7 @@ export function createMap(container, app) {
         follow()
       })
       map.on('render', () => {
-        if (showing && !lost) paintOnline()
+        if (showing && !lost) paintMarks()
         checkRoads()
       })
       map.on('error', () => {

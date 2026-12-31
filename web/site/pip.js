@@ -63,7 +63,7 @@ function backdrop(doc, signal) {
     return (s, app, focus) => {
         const music = s?.music
         const url = music?.cover
-        const video = app.level !== 'minimal' && !reduced.matches && app.settings.spotifyCanvas !== false
+        const video = app.fluid.movingVideo && !reduced.matches && app.settings.spotifyCanvas !== false
             ? music?.canvas : null
         if (image !== url) {
             image = url
@@ -205,9 +205,9 @@ export async function openPip(app) {
             menu(mode === 'IGNORED')
         }
         get('#scenery').style.visibility = stale ? 'hidden' : ''
-        const focus = (app.level === 'minimal' ? live?.stillFocus : live?.musicFocus) ?? 0
+        const focus = (app.fluid.movingVideo ? live?.musicFocus : live?.stillFocus) ?? 0
         media(live, app, focus)
-        weather(app.settings.weatherFx === false ? null : live?.weather, app.level, live?.speed,
+        weather(app.settings.weatherFx === false ? null : live?.weather, app.fluid, live?.speed,
             live?.music ? focus : 0, live?.scene === 'ALERT')
         get('#frame').hidden = !danger
         write(speed, live?.speed ?? '--')

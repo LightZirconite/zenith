@@ -33,6 +33,8 @@ object TilePack {
     private const val PATROLS = 8
     private const val JUNCTIONS = 16
     private const val SOURCE_SHIFT = 5
+    // Bits 5 and 6 hold the four limit sources. Existing packs have no drawing hints.
+    private const val STRAIGHT_FOR_MAP = 1 shl 7
 
     /** [segments] packed; [sourceBytes]: the size of the tile's file they come from. Null when they would not come back the same. */
     fun encode(segments: List<RoadSegment>, sourceBytes: Long): ByteArray? {
@@ -61,6 +63,7 @@ object TilePack {
             if (s.hazards.isNotEmpty()) flags = flags or HAZARDS
             if (s.patrolSlots != 0) flags = flags or PATROLS
             if (s.junctions.isNotEmpty()) flags = flags or JUNCTIONS
+            if ((s.points as? PointList)?.straightForMap == true) flags = flags or STRAIGHT_FOR_MAP
             out.varint(flags.toLong())
             out.varint((roadClass + 1).toLong())
             out.varint((s.name?.let(names::getValue) ?: 0).toLong())
@@ -139,11 +142,11 @@ object TilePack {
                 points[i++] = lon / MICRO
             }
             out += RoadSegment(
-                id, from, to, PointList(points, lengthM),
+                id, from, to, PointList(points, lengthM).also { it.straightForMap = flags and STRAIGHT_FOR_MAP != 0 },
                 oneway = flags and ONEWAY != 0,
                 maxspeedForward = forward,
                 maxspeedBackward = backward,
-                limitSource = LimitSource.entries[flags shr SOURCE_SHIFT],
+                limitSource = LimitSource.entries[(flags and STRAIGHT_FOR_MAP.inv()) shr SOURCE_SHIFT],
                 roadClass = if (roadClass == 0) null else RoadTiles.CLASSES[roadClass - 1],
                 name = if (name == 0) null else names[name - 1],
                 hazards = if (flags and HAZARDS == 0) emptyList() else List(input.varint().toInt()) {

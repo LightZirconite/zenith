@@ -9,32 +9,34 @@ Fichiers : cœur `Fluidity.kt` (niveaux, choix, `Strain`), `FluidWatch.kt` (mesu
 - **Les fonctions qui comptent sont les mêmes partout** : alertes, voix, sons, vitesse, limite, carte, radars, île, « Ignorer », petite fenêtre, commandes de la musique, réglages. Un niveau ne touche qu'au décor.
 - **On allège, on ne retire pas** (demande de l'auteur) : une image fixe à la place de la vidéo, une météo immobile à la place d'aucune. Seuls les flous, les bâtiments et le décollage disparaissent vraiment.
 - **Un décor nouveau a sa place dans les niveaux** : ce qui floute, coule, masque ou bouge sans fin demande `Fluid.level` (Android) / `Fluid.shared.level` (iPhone). `flies` et `canvasShown` mêlent le réglage du conducteur et le niveau : c'est eux qu'on lit pour dessiner.
-- **`base` et `level`** : `base` est le niveau de l'appareil, `level` celui du décor à cet instant (`base` allégé par la chaleur ou l'économie d'énergie). La carte et le relevé lisent `base`, tout le décor lit `level`.
-- **En pleine conduite, la carte ne change pas de genre** : un appareil vu trop lent descend d'un niveau à la prochaine ouverture seulement. Le décor, lui, s'allège tout de suite si le téléphone chauffe ou économise sa batterie (décision de l'auteur), en fondu.
+- **`base` et `level`** : `base` est le niveau de l'appareil, `level` celui du décor à cet instant (`base` allégé par la chaleur ou l'économie d'énergie). Le moteur de carte lit `base`. Le détail de la carte simple et le décor tiennent aussi compte de `MapRelief`. Le relevé distingue le niveau de départ et celui du moment.
+- **En pleine conduite, la carte ne change pas de genre** : le passage de la carte en ligne à la carte simple attend la prochaine ouverture. La carte simple peut s’alléger sur place en automatique. Le décor, lui, s'allège tout de suite si le téléphone chauffe ou économise sa batterie (décision de l'auteur), en fondu.
 - Un réglage dont l'effet est retiré ou figé le dit sous son nom (`LEFT_OUT`, `VIDEO_STILL`, `WEATHER_STILL`).
 
-## Les trois niveaux
+## Les quatre niveaux
 
-| | Complet (`FULL`) | Allégé (`LIGHT`) | Minimal (`MINIMAL`) |
-|---|---|---|---|
-| Carte | en ligne, à la netteté de l'écran | en ligne, 2 pixels par dp au plus (Android) | **carte simple**, dessinée par Zenith |
-| Voiture sur la carte | 30 images/s | 30 | 20 |
-| Bâtiments, détail au loin sur la carte | oui | non | sans objet |
-| Flous (mots qui arrivent, pochette), halo des grands chiffres | oui | non, une ombre douce derrière l'anneau | comme allégé |
-| Décollage dans les étoiles | au choix | non | non |
-| Musique derrière la carte | vidéo | vidéo | **image fixe** déjà fondue |
-| Météo dessinée | oui | moitié moins de gouttes, 30 images/s | un voile et quelques gouttes **immobiles** |
-| Ciel de l'accueil, logo, anneau de « Démarrer » | animés | ciel allégé à l'accueil, immobile derrière les réglages | immobiles |
+| | Complet (`FULL`) | Allégé (`LIGHT`) | Minimal (`MINIMAL`) | Essentiel (`ESSENTIAL`) |
+|---|---|---|---|---|
+| Carte | en ligne, à la netteté de l'écran | en ligne, 2 pixels par dp au plus (Android) | **carte simple**, dessinée par Zenith | même carte, moins de petites rues |
+| Voiture sur la carte | 30 images/s | 30 | 20 | 10 |
+| Bâtiments, détail au loin sur la carte | oui | non | sans objet | sans objet |
+| Flous (mots qui arrivent, pochette), halo des grands chiffres | oui | non, une ombre douce derrière l'anneau | comme allégé | comme allégé |
+| Décollage dans les étoiles | au choix | non | non | non |
+| Musique derrière la carte | vidéo | vidéo | **image fixe** déjà fondue | image fixe |
+| Météo dessinée | oui | moitié moins de gouttes, 30 images/s | un voile et quelques gouttes **immobiles** | comme minimal |
+| Ciel de l'accueil, logo, anneau de « Démarrer » | animés | ciel allégé à l'accueil, immobile derrière les réglages | immobiles | immobiles |
 
 ## Qui a quel niveau (« Automatique »)
 
 - **Android** (`Fluidity.ofAndroid`) : minimal si le téléphone se dit à petite mémoire, a 3 Go ou moins, ou tourne sous Android 10 ou avant ; allégé sous Android 11 et 12, ou avec 4 Go ; complet sinon. La note de Google (`MEDIA_PERFORMANCE_CLASS`, 31 et plus) donne le niveau complet si la mémoire suit. L'autoradio Android 10 de l'auteur est donc minimal, sauf choix contraire.
-- **iPhone** (`Fluidity.ofIphone`) : allégé pour l'iPhone 11, le SE 2 et les iPad à puce A12 ou A13 ; complet sinon (iOS 26 écarte déjà le reste). Minimal seulement par la mesure ou par choix.
+- **iPhone** (`Fluidity.ofIphone`) : allégé pour l'iPhone 11, le SE 2 et les iPad à puce A12 ou A13 ; complet sinon (iOS 26 écarte déjà le reste). Minimal et Essentiel seulement par la mesure ou par choix.
+- **Web** (`WebFluid`) démarre en Allégé si le navigateur signale au plus 2 Go de mémoire ou deux processeurs logiques, en Complet sinon. Les limitations d’accès aux capteurs de température et d’économie d’énergie restent propres au navigateur.
 - **Ne pas revenir à « Android avant 15 » seul** : un bon téléphone resté sous Android 13 est rapide, un téléphone à 3 Go vendu avec Android 14 est lent.
-- **La mesure** (`FrameWatch`) corrige : une fenêtre de 300 images est mauvaise si plus d'un quart sont en retard ; 7 fenêtres mauvaises sur 10 : l'appareil peine ; 3 au plus sur 24 : il suit. Android mesure deux choses, les images de l'écran (`OnFrameMetricsAvailableListener`, hors du fil principal, en retard au-delà de 34 ms) et la carte elle-même (le temps de MapLibre pour dessiner le dernier mouvement de caméra) : MapLibre dessine sur son propre fil, l'écran seul ne disait rien d'elle. iPhone : le retard de l'horloge de la carte (`CADisplayLink`). Pendant une conduite, Zenith devant et entier : **jamais dans la petite fenêtre ni en écran partagé** (c'est l'autre appli qui rame), ni pendant que le téléphone est déjà ménagé, ni quand la carte n'a rien à dessiner.
+- **La mesure** (`FrameWatch`) corrige : une fenêtre de 300 images est mauvaise si plus d'un quart sont en retard ; 7 fenêtres mauvaises sur 10 : l'appareil peine ; 3 au plus sur 24 : il suit. Android mesure deux choses, les images de l'écran (`OnFrameMetricsAvailableListener`, hors du fil principal, en retard au-delà de 34 ms) et la carte elle-même (le temps de MapLibre pour dessiner le dernier mouvement de caméra) : MapLibre dessine sur son propre fil, l'écran seul ne disait rien d'elle. iPhone mesure les intervalles entre deux images actives de la carte (`CADisplayLink` ou `TimelineView`), corrigés de la cadence demandée. Web mesure les images de l’écran et le temps de préparation et de dessin de la carte. Pendant une conduite, Zenith devant et entier : **jamais dans la petite fenêtre ni en écran partagé** (c'est l'autre appli qui rame), ni pendant que le téléphone est déjà ménagé, ni quand la carte n'a rien à dessiner.
+- **En cours de conduite** (`MapRelief`) en Automatique quand `base` est Minimal, y compris sur autoradio branché. Deux séries consécutives de 60 images avec plus d’un quart de retards chacune font passer de 48 à 66 ms, puis de 66 à 100 ms avec le détail Essentiel si les retards persistent. Mesures séparées pour l’écran (plus de 34 ms) et la carte (plus de deux intervalles demandés et 16 ms). Une pause de plus de 1,5 s interrompt la série. Chaque palier redémarre la mesure. Aucun va-et-vient pendant le trajet. Le suivant repart du niveau de base. La vitesse, le GPS et les alertes restent indépendants de cette cadence.
 - **La mémoire** (`FluidMemory`, une seule clé) : 2 ouvertures de suite où l'appareil peine retirent un niveau. **Le niveau du dessus est réessayé** 5 jours après, puis 10, 20 et 40 s'il échoue encore : une journée chaude ou une vieille version ne condamne pas un appareil. Une horloge fausse (autoradio sans réseau) ne décide de rien.
 - **Chaleur et économie d'énergie** (`Strain`, `StrainWatch`) : tiède (Android « moderate ») → décor allégé ; très chaud (Android « severe », iPhone « serious ») ou économie d'énergie → décor minimal. Tout de suite, et le retour seulement après 2 min sans chaleur, pour que le décor n'aille pas et vienne. Les systèmes préviennent d'eux-mêmes, rien n'est demandé en boucle. Sans effet si le conducteur a choisi un niveau.
-- **Réglage « Fluidité »** (page Écran, clé `fluidity`) : Automatique, Complète, Allégée, Minimale. Le changer efface ce qui avait été mesuré. La carte prend le nouveau niveau à la conduite suivante.
+- **Réglage « Fluidité »** (page Écran, clé `fluidity`) : Automatique, Complète, Allégée, Minimale, Essentiel. Le changer efface ce qui avait été mesuré. La carte prend le nouveau niveau à la conduite suivante.
 
 ## Relevé de fluidité (`FluidReport`)
 
@@ -43,9 +45,9 @@ Page des réglages (Application › Relevé de fluidité) : le niveau et sa rais
 ## Carte simple (`SimpleMap`)
 
 - La carte de Zenith, dessinée avec les tuiles de routes des alertes : routes en perspective autour de la voiture, mêmes épingles, flèche, lignes et couleurs que la carte en ligne (`MapMarks`, `CarMark`, partagés). Ni noms, ni bâtiments, ni gestes.
-- **Deux usages** (décision de l'auteur) : au niveau minimal à la place de la carte en ligne, et partout **en secours** quand celle-ci n'a rien à montrer. Android : aussi quand MapLibre a fait planter l'appli deux fois (`MapGuard`).
+- **Deux usages** (décision de l'auteur) : aux niveaux Minimal et Essentiel à la place de la carte en ligne, et partout **en secours** quand celle-ci n'a rien à montrer. Android : aussi quand MapLibre a fait planter l'appli deux fois (`MapGuard`).
 - `MapSight` décide du secours : style refusé ou sans réponse depuis 8 s, ou aucune tuile de routes à l'endroit de la voiture. La carte en ligne continue dessous et reprend sa place dès qu'elle a de quoi.
-- `RoadSketch` choisit les routes : grandes jusqu'à 1 800 m, petites rues jusqu'à 700 m, moins au cœur d'une grande ville (2 500 morceaux au plus par image). Recalculé hors du fil principal quand la voiture a avancé de 120 m.
+- `RoadSketch` choisit les routes : grandes jusqu'à 1 800 m, petites rues jusqu'à 700 m, moins au cœur d'une grande ville (2 500 morceaux au plus par image). En Essentiel, les petites rues passent à 350 m et 700 morceaux au plus. Les portions presque droites signalées par `mapStraight` sont tracées d’un trait. Le réseau complet sert toujours au suivi et aux alertes. Recalcul hors du fil principal après 120 m ou au passage en Essentiel, même à l’arrêt.
 - La carte dessinée de la petite fenêtre de l'iPhone utilise la même perspective (`SimpleProjection`).
 
 ## Image fixe et météo immobile
@@ -56,7 +58,7 @@ Page des réglages (Application › Relevé de fluidité) : le niveau et sa rais
 
 ## Écran au repos (`ScreenRest`)
 
-- Sur batterie (donc jamais sur un autoradio) et sans vidéo de musique, après 30 s sans rien à surveiller, un voile noir (55 % la nuit, 35 % le jour) couvre la carte et le décor, et le lecteur et les boutons pâlissent à 55 %. **La vitesse et la limite gardent toute leur lumière** : c'est la condition de l'auteur. La carte passe à 15 images/s.
+- Sur batterie (donc jamais sur un autoradio) et sans vidéo de musique, après 30 s sans rien à surveiller, un voile noir (55 % la nuit, 35 % le jour) couvre la carte et le décor, et le lecteur et les boutons pâlissent à 55 %. **La vitesse et la limite gardent toute leur lumière** : c'est la condition de l'auteur. La carte se limite à 15 images/s, ou reste à 10 en Essentiel.
 - Rallumé bien avant une alerte (45 s de route, jamais moins de 1 000 m), dès qu'on dépasse la limite, dans un tunnel, et au premier appui n'importe où, qui fait aussi ce qu'il devait faire.
 - Réglage « Écran au repos » (page Écran, clé `rest_screen`, activé). Le gain de batterie est réel surtout sur un écran OLED ; sur un écran LCD, il reste le confort la nuit et la carte moins dessinée.
 - La démo le montre (attente de 5 s, dans ses moments calmes).
@@ -84,5 +86,5 @@ Page des réglages (Application › Relevé de fluidité) : le niveau et sa rais
 - Le gain réel sur l'autoradio Android 10 et un vieux téléphone ; la netteté de la carte réduite, la taille des icônes et la précision des gestes dessus.
 - Que la mesure descende au bon moment, jamais sur un appareil rapide, et remonte.
 - La chaleur et l'économie d'énergie : décor allégé en fondu, sans à-coup, puis rétabli.
-- La carte simple : lisibilité, fluidité en ville dense, passage en secours (mode avion) et retour de la carte en ligne.
+- La carte simple sur autoradio branché et sur téléphone, y compris les deux paliers en automatique et le mode Essentiel forcé. Vérifier la lisibilité, la fluidité en ville dense, le passage en secours (mode avion) et le retour de la carte en ligne.
 - L'image fixe et la météo immobile, en clair et en sombre, debout et couché ; l'écran au repos (assez sombre, chiffres bien lisibles, retour avant une alerte) ; ce que gagne la batterie.

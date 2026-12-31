@@ -239,8 +239,8 @@ class MainActivity : ComponentActivity() {
             val alerting = snapshot?.alerts?.firstOrNull()?.radar?.id.takeIf { running && !practicing }
             // The pictures are counted while the drive has the whole screen ([Fluid.watch]).
             val place = LocalConfiguration.current
-            DisposableEffect(running, pip, place) {
-                val stop = if (running && !pip && !isInMultiWindowMode) Fluid.watch(window) else null
+            DisposableEffect(running, pip, smallSoon, place) {
+                val stop = if (running && !pip && !smallSoon && !isInMultiWindowMode) Fluid.watch(window) else null
                 onDispose { stop?.invoke() }
             }
             LaunchedEffect(alerting) {

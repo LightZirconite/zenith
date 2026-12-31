@@ -151,7 +151,8 @@ class RoadNetwork(segments: Collection<RoadSegment>) {
     }
 
     /** Every segment that may pass within [radiusM] of [p], and some a little further. */
-    fun around(p: LatLon, radiusM: Double): Collection<RoadSegment> = index.query(BBox.around(p, radiusM))
+    fun around(p: LatLon, radiusM: Double, accept: ((RoadSegment) -> Boolean)? = null): Collection<RoadSegment> =
+        index.query(BBox.around(p, radiusM), accept)
 
     /**
      * The roads within about [radiusM] of [p] that the radar cars keep driving at [epochMs]

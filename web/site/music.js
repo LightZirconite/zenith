@@ -132,7 +132,7 @@ export function createMusic(app, render) {
         videos.delete(id)
     }
     async function canvas(song) {
-        if (!app.settings.spotifyCanvas || app.level === 'minimal' || song.canvas !== undefined || song.loading) return
+        if (!app.settings.spotifyCanvas || !app.fluid.movingVideo || song.canvas !== undefined || song.loading) return
         const id = song.trackId
         const saved = videos.get(id)
         if (saved && Date.now() < saved.until) {
