@@ -28,6 +28,11 @@ class SpeedStabilizer(
     private var previous: GpsFix? = null
     private var agreed = 0
 
+    companion object {
+        /** The dial takes every fix, while the road, parking and GPX expect about one per second. */
+        fun pipelineDue(timeMs: Long, lastMs: Long): Boolean = timeMs - lastMs !in 0L until 900L
+    }
+
     /** Displayed km/h, or null while waiting for a usable GPS fix. */
     fun update(fix: GpsFix, filteredMps: Double): Int? {
         val accurate = (fix.accuracyM ?: 0.0) <= maxAccuracyM

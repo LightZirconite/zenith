@@ -29,6 +29,7 @@ import zenith.core.DriveMeter
 import zenith.core.DriveVolume
 import zenith.core.DriverProfile
 import zenith.core.DrivingSession
+import zenith.core.FlightAudio
 import zenith.core.FluidFacts
 import zenith.core.FluidMemory
 import zenith.core.FluidReport
@@ -176,6 +177,8 @@ object Bridge {
     }
 
     fun speedStabilizer() = SpeedStabilizer()
+
+    fun pipelineDue(timeMs: Long, lastMs: Long) = SpeedStabilizer.pipelineDue(timeMs, lastMs)
 
     /** Speed for the big number from one fix, before the road horizon; -1 when not shown. */
     fun liveSpeed(stabilizer: SpeedStabilizer, fix: GpsFix, filteredMps: Double): Int =
@@ -614,6 +617,8 @@ object Bridge {
         }.isSuccess
     }
 
+    fun flightAudio(index: Int) = FlightSamples(FlightAudio.samples(index))
+
     fun voiceSample(): String = Speech.SAMPLE
 
     fun rainSpoken(raining: Boolean): String = RainDetector.spoken(raining)
@@ -933,3 +938,16 @@ object Bridge {
 
 /** A canvas lookup answer (see [Bridge.canvasAnswer]). */
 class CanvasResult(val kind: Int, val url: String?, val trackId: String?)
+
+/** Copy the mono samples into Swift's WAV builder in one call. */
+class FlightSamples(private val values: ShortArray) {
+    val count get() = values.size
+    val rate get() = FlightAudio.RATE
+
+    @OptIn(ExperimentalForeignApi::class)
+    fun write(buffer: COpaquePointer?, byteCount: Int) {
+        if (buffer == null || byteCount != count * 2) return
+        val out = buffer.reinterpret<ShortVar>()
+        for (i in values.indices) out[i] = values[i]
+    }
+}

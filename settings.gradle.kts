@@ -22,3 +22,8 @@ include(":core", ":app")
 if (System.getProperty("os.name").startsWith("Mac") || providers.gradleProperty("zenith.ios").orNull == "true") {
     include(":core-ios")
 }
+
+// Keep Android and iOS builds independent of the JavaScript toolchain.
+if (providers.gradleProperty("zenith.web").orNull == "true") {
+    include(":web")
+}

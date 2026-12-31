@@ -5,6 +5,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class SpeedStabilizerTest {
+    @Test fun roadKeepsItsOwnPaceAndRecoversIfTheReceiverClockResets() {
+        assertEquals(false, SpeedStabilizer.pipelineDue(1000, 1000))
+        assertEquals(false, SpeedStabilizer.pipelineDue(1899, 1000))
+        assertEquals(true, SpeedStabilizer.pipelineDue(1900, 1000))
+        assertEquals(true, SpeedStabilizer.pipelineDue(999, 1000))
+    }
+
     /** A fix [t] seconds in, [northM] meters north of the start. */
     private fun fix(speedKmh: Double?, accuracy: Double = 5.0, t: Double = 0.0, northM: Double = 0.0) =
         GpsFix((t * 1000).toLong(), LatLon(45.0 + northM / 111_195.0, 5.0), accuracy, speedKmh?.let { it / 3.6 })
