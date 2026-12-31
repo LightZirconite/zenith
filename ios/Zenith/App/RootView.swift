@@ -61,7 +61,12 @@ struct RootView: View {
         GeometryReader { geo in
             ZStack {
                 Zen.background.ignoresSafeArea()
-                if showWelcome {
+                if let pause = model.paused {
+                    let allowed = pause.origin == "demo" || permissions.locationEnough
+                    DrivePauseButton(label: allowed ? "Reprendre" : "Autoriser la position", width: 200) {
+                        if allowed { DriveEngine.shared.resumeDrive() } else { permissions.openSettings() }
+                    }
+                } else if showWelcome {
                     WelcomeView(returning: onboarded) {
                         onboarded = true
                     }
@@ -153,7 +158,7 @@ struct RootView: View {
         }
         // On home, a moment after it settles (the welcome screen or the way back): the notes of an update.
         .task(id: WhatsNewCue(home: !showWelcome && !model.running && !showSettings && onboarded, active: scenePhase == .active)) {
-            guard !showWelcome && !model.running && !showSettings && onboarded && scenePhase == .active else { return }
+            guard model.paused == nil && !showWelcome && !model.running && !showSettings && onboarded && scenePhase == .active else { return }
             try? await Task.sleep(nanoseconds: 900_000_000)
             guard !Task.isCancelled else { return }
             await whatsNew.afterUpdate()
@@ -163,6 +168,7 @@ struct RootView: View {
             // The volume a practice silenced, back if it ended away from the screen (iOS killed Zenith).
             if !model.practicing { PracticeSilence.restore() }
             permissions.refresh()
+            guard model.paused == nil else { return }
             DriveEngine.shared.resumeCut()
             MotionStarter.shared.sync()
             Updater.shared.checkIfDue()

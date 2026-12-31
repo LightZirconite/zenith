@@ -22,7 +22,7 @@ object Island {
      * section under way; [passedAgoMs]: time since the last radar was passed, -1 if none;
      * [hazard]: a danger of the road ahead (level crossing…), after everything about radars;
      * [ignored]: the driver has just ignored a radar ([DriveSnapshot.ignored]); [note]: why a sound was
-     * just heard without the voice ([SoundNote]).
+     * just heard ([SoundNote]).
      */
     fun state(
         alert: Boolean,

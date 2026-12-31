@@ -94,9 +94,16 @@ class DrivingSession(
     private val patrols = PatrolWatch()
     private val practiceWatch = PracticeWatch()
 
+    /** Bind before processing any fixes. The demo already has its cameras, a live drive loads them later. */
+    fun keepIgnores(trip: TripStats, radars: List<Radar> = emptyList()) {
+        engine.trip = trip
+        engine.rememberIgnored(radars)
+    }
+
     /** Swaps in a newer radar list (e.g. after a pack download) without resetting the drive. */
     fun setRadars(radars: List<Radar>) {
         engine.radars = RadarIndex(radars)
+        engine.rememberIgnored(radars)
     }
 
     /** Swaps in newer control zones; the zone being driven is picked up again after a few fixes. */

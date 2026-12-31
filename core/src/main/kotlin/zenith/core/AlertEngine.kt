@@ -54,7 +54,10 @@ data class AlertSettings(
     val twinM: Double = 150.0,
     /** A section already under way is picked up only with at least this much of it left. */
     val minResumeM: Double = 300.0,
-)
+) {
+    fun warnAt(limit: Int, early: Boolean): Int =
+        if (early) limit + earlyToleranceKmh + 1 else SpeedRules.flashThresholdKmh(limit)
+}
 
 enum class OverspeedLevel { NONE, OVER, WARN }
 
@@ -274,6 +277,13 @@ class AlertEngine(
 
     /** Radars the driver asked to ignore ([ignore]), until the end of the drive. */
     private val ignored = HashMap<String, Radar>()
+    internal var trip: TripStats? = null
+
+    /** Reattach the matching cameras after a pause so their copies stay quiet too. */
+    internal fun rememberIgnored(radars: List<Radar>) {
+        val ids = trip?.ignoredIds ?: return
+        if (ids.isNotEmpty()) for (r in radars) if (r.id in ids) ignored[r.id] = r
+    }
     /** The section under way, once the driver ignored its end camera: neither shown nor said any more. */
     private var mutedSection: SectionTracker? = null
     /** The section whose start was ignored: its end camera is ignored with it. */
@@ -292,21 +302,25 @@ class AlertEngine(
     fun ignore(id: String): Boolean {
         val r = tracked[id]?.radar ?: return false
         ignored[id] = r
+        trip?.let { it.ignoredIds = it.ignoredIds + id }
         if (r.type == RadarType.SECTION_END) mutedSection = section
         return true
     }
 
     /** Takes [ignore] back: the radar, if still ahead, is shown and warned about again. */
     fun restore(id: String) {
+        trip?.let { it.ignoredIds = it.ignoredIds - id }
         if (ignored.remove(id)?.type == RadarType.SECTION_END) mutedSection = null
         skipped?.takeIf { it.startId == id }?.let {
             ignored.remove(it.endId)
+            it.endId?.let { end -> trip?.let { t -> t.ignoredIds = t.ignoredIds - end } }
             skipped = null
         }
     }
 
     /** [r], or another source's copy of it, was ignored by the driver. */
-    fun ignores(r: Radar): Boolean = r.id in ignored || ignored.values.any { sameCamera(it, r) }
+    fun ignores(r: Radar): Boolean = r.id in ignored || ignored.values.any { sameCamera(it, r) } ||
+        (r.type == RadarType.SECTION_START && trip?.ignoredIds?.contains(r.id) == true)
 
     /** The end camera [end], [distanceM] away, is the one of a section whose start was ignored. */
     private fun endsSkipped(end: Radar, distanceM: Double): Boolean {
@@ -314,6 +328,7 @@ class AlertEngine(
         if (end.type != RadarType.SECTION_END || s.endId != null || abs(distanceM - (s.endM - odometerM)) > s.slackM) return false
         s.endId = end.id
         ignored[end.id] = end
+        trip?.let { it.ignoredIds = it.ignoredIds + end.id }
         return true
     }
 
@@ -600,7 +615,7 @@ class AlertEngine(
 
     /** Speed from which the driver is too fast for [limit]: the radar's flash speed, or 3 km/h over when early. */
     private fun warnAt(limit: Int): Int =
-        if (earlySpeeding) limit + settings.earlyToleranceKmh + 1 else SpeedRules.flashThresholdKmh(limit)
+        settings.warnAt(limit, earlySpeeding)
 
     /**
      * Silent "over" state, spoken warning from [warnAt] on, not repeated while hovering around it.
@@ -715,7 +730,7 @@ class AlertEngine(
             return Radar(startId, position, RadarType.SECTION_START, end.limitKmh ?: ownRoadLimit, bearing, sectionLengthM = length)
         }
         // Its start just reached: passing it begins the section.
-        if (startId in tracked || startId in ignored) return null
+        if (startId in tracked || startId in ignored || trip?.ignoredIds?.contains(startId) == true) return null
         val limit = radarLimit(end, ownRoadLimit, roadLimit) ?: return null
         if (section == null && distanceM >= settings.minResumeM) {
             section = SectionTracker(distanceM, limit, now)

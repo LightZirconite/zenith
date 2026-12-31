@@ -95,7 +95,7 @@ object DriveState {
     /** The position is missing during the drive (null while fixes come): no speed is shown then. */
     val gpsOutage: StateFlow<GpsOutage?> = _gpsOutage
 
-    /** Why a sound was just heard, the voice being off; null again after [SoundNote.SHOWN_MS]. */
+    /** Why a sound was just heard; null again after [SoundNote.SHOWN_MS]. */
     val note: StateFlow<SoundNote?> = _note
 
     /**
@@ -123,7 +123,7 @@ object DriveState {
     }
 
     /** [demo]: the simulated drive, the hidden demo or the practice's. */
-    internal fun started(origin: DriveOrigin, demo: Boolean) {
+    internal fun started(origin: DriveOrigin, demo: Boolean, stats: TripStats) {
         _snapshot.value = null
         _gps.value = GpsInfo()
         _demo.value = demo
@@ -132,7 +132,7 @@ object DriveState {
         _gpsOutage.value = null
         _note.value = null
         _lastKnown.value = null
-        trip = TripStats()
+        trip = stats
         _lastTrip.value = null
         _waiting.value = false
         _running.value = true
@@ -143,6 +143,7 @@ object DriveState {
     }
 
     /** Ignored once the drive is over: a step still finishing on the drive thread must not bring it back. */
+    @Synchronized
     internal fun update(snapshot: DriveSnapshot) {
         if (!_running.value) return
         _snapshot.value = snapshot
@@ -181,8 +182,12 @@ object DriveState {
         _data.value = status
     }
 
+    @Synchronized
+    internal fun pause(recording: String, demoNext: Int): String =
+        trip.pause(_origin.value.name, recording, demoNext)
+
     internal fun stopped() {
-        if (_running.value) _lastTrip.value = trip.summary()
+        if (_running.value && UserSettings.paused.value == null) _lastTrip.value = trip.summary()
         roads = { null }
         _running.value = false
         _waiting.value = false

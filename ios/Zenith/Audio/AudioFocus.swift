@@ -18,6 +18,7 @@ final class AudioFocus {
     private enum Held { case none, duck, pause }
 
     private let session = AVAudioSession.sharedInstance()
+    private var generation = 0
     private var holders = 0
     private var pausers = 0
     private var held = Held.none
@@ -109,8 +110,10 @@ final class AudioFocus {
      */
     func duckFor(durationMs: Int, holdMs: Int = AudioFocus.holdMs, pause: Bool = false) {
         acquire(pause: pause)
+        let current = generation
         let wait = Double(pause ? durationMs + holdMs : durationMs) / 1000
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            guard self?.generation == current else { return }
             if pause { self?.release(pause: true, holdMs: 0) } else { self?.release(holdMs: holdMs) }
         }
     }
@@ -190,6 +193,7 @@ final class AudioFocus {
 
     /** End of a drive: everything given back now. */
     func shutdown() {
+        generation += 1
         cancel(&abandon)
         cancel(&toPause)
         cancel(&toDuck)

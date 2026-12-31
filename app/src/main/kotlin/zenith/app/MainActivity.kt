@@ -96,6 +96,18 @@ class MainActivity : ComponentActivity() {
         setContent(recomposer) {
             val context = LocalContext.current
             val running by DriveState.running.collectAsStateWithLifecycle()
+            val pause by UserSettings.paused.collectAsStateWithLifecycle()
+            if (pause != null) {
+                val count by resumes.collectAsStateWithLifecycle()
+                val location = remember(count) { Permissions.read(context).location }
+                ZenithTheme(UserSettings.state.value.appearance) {
+                    ResumeDrive(location) {
+                        if (location) DriveService.resume(context)
+                        else openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    }
+                }
+                return@setContent
+            }
             val snapshot by DriveState.snapshot.collectAsStateWithLifecycle()
             val gps by DriveState.gps.collectAsStateWithLifecycle()
             val data by DriveState.data.collectAsStateWithLifecycle()
@@ -469,6 +481,15 @@ class MainActivity : ComponentActivity() {
                     onStart = {
                         if (permissions.location) DriveService.start(context) else launcher.launch(Permissions.locationPermissions())
                     },
+                    onPauseDrive = {
+                        if (DriveService.pause()) {
+                            pipWanted = false
+                            openingSmall.value = false
+                            pipRadar = null
+                            updatePip()
+                            finishAndRemoveTask()
+                        }
+                    },
                     onStop = {
                         if (DriveState.running.value) UserSettings.stoppedByHand(context, DriveState.origin.value)
                         DriveService.stop(context)
@@ -576,7 +597,7 @@ class MainActivity : ComponentActivity() {
         resumes.value++
         UpdateNotice.cancel(this)
         // The sky over the home screen, from where the phone last was.
-        SkyWatch.refreshAtHome(this)
+        if (UserSettings.paused.value == null) SkyWatch.refreshAtHome(this)
         // Opened by an automatic start: straight into the small window, over what was in front.
         if (openingSmall.value) {
             if (!DriveState.running.value || isInPictureInPictureMode) {

@@ -50,6 +50,20 @@ object Cockpit {
     fun mapRoomAcross(width: Float, height: Float): Float =
         width * (1 - Scene.ALERT.roomAcross / 2) - Scene.ALERT.ringAcross(width, height) / 2
 
+    /** Keep Pause and Stop fixed and reachable. Short docks scroll only the shortcuts. */
+    fun dockTile(height: Float): Float = ((height - 252) / 3.6f).coerceIn(44f, 64f)
+
+    /** Compact distance in a control zone. Avoid showing a whole kilometre at its very end. */
+    fun zoneDistance(metres: Double): String {
+        val m = metres.coerceAtLeast(0.0)
+        return when {
+            m < 50 -> "< 50 m"
+            m < 975 -> "${((m + 25) / 50).toInt() * 50} m"
+            m < 9_950 -> Weather.oneDecimal(m / 1_000).replace('.', ',').removeSuffix(",0") + " km"
+            else -> "${((m + 500) / 1_000).toInt()} km"
+        }
+    }
+
     /** How much of the music player shows. */
     enum class Player {
         /** Title, artist, heart, progress and big buttons: there is time to touch it. */

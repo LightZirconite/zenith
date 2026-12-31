@@ -75,7 +75,7 @@ final class MotionStarter: NSObject, CLLocationManagerDelegate {
 
     /** Follows the setting and the permissions; called at launch, on a background wake and when they change. */
     func sync() {
-        let always = manager.authorizationStatus == .authorizedAlways
+        let always = DriveModel.shared.paused == nil && manager.authorizationStatus == .authorizedAlways
         let want = SettingsStore.shared.autoStart && always
         // A drive under way, or one iOS cut and that this very launch may take up again.
         let follow = want || (always && (DriveEngine.shared.realDrive || DriveEngine.cutDrive != nil))
@@ -127,6 +127,7 @@ final class MotionStarter: NSObject, CLLocationManagerDelegate {
 
     /** Woken by a significant change: what happened since the last drive, and is the phone riding now? */
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard DriveModel.shared.paused == nil else { return }
         guard let here = locations.last.map(Seen.init) else { return }
         // Kept during a drive too, or its end would look like a long rest at its start.
         let before = Self.kept(Self.seenKey)

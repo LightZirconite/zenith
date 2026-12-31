@@ -49,6 +49,7 @@ class AlertSounds(private val context: Context, private val ducker: AudioDucker,
     private val waiting = AtomicInteger()
     private val numbers = AtomicInteger()
     private val beeping = AtomicBoolean()
+    private val beepGeneration = AtomicInteger()
 
     @Volatile
     private var cutBefore = 0
@@ -92,11 +93,11 @@ class AlertSounds(private val context: Context, private val ducker: AudioDucker,
         }
         runCatching {
             // Read while the tone sounds: the alert never waits for it.
-            val voice = said?.let { t -> reader.submit(Callable { SoundFiles.voice(context, t) }) }
+            val voice = said?.let { t -> reader.submit(Callable { if (!closed && number >= cutBefore) SoundFiles.voice(context, t) else null }) }
             player.execute {
                 try {
                     val db = speed()
-                    if (number >= cutBefore) {
+                    if (!closed && number >= cutBefore) {
                         sound(way, tone, SmartSound.gain(SmartSound.beepDb(db, way.streamDb)), voice, SmartSound.gain(SmartSound.voiceDb(db, way.streamDb))) {
                             number < cutBefore || closed
                         }
@@ -112,6 +113,7 @@ class AlertSounds(private val context: Context, private val ducker: AudioDucker,
 
     /** One danger beep; the music stays down until the next. */
     fun beep(beep: DangerBeeps.Beep) {
+        val generation = beepGeneration.get()
         // Still sounding: dropped rather than piled up.
         if (closed || speaking || !beeping.compareAndSet(false, true)) return
         val way = way()
@@ -119,8 +121,8 @@ class AlertSounds(private val context: Context, private val ducker: AudioDucker,
         runCatching {
             player.execute {
                 runCatching {
-                    val gain = SmartSound.gain(SmartSound.beepDb(speed(), way.streamDb) + beep.softDb)
-                    sound(way, beep.tone, gain, null, 0f) { closed }
+                    val gain = DangerBeeps.gain(speed(), way.streamDb, beep.softDb)
+                    sound(way, beep.tone, gain, null, 0f) { closed || speaking || generation != beepGeneration.get() }
                 }.onFailure { Log.w("Zenith", "beep", it) }
                 beeping.set(false)
             }
@@ -129,16 +131,21 @@ class AlertSounds(private val context: Context, private val ducker: AudioDucker,
 
     /** The driver ignored a radar: the alert under way and those waiting stop now. */
     fun hush() {
+        stopBeep()
         cutBefore = numbers.get() + 1
+    }
+
+    fun stopBeep() {
+        if (beeping.get()) beepGeneration.incrementAndGet()
     }
 
     fun shutdown() {
         closed = true
         player.shutdown()
-        reader.shutdown()
+        reader.shutdownNow()
     }
 
-    private fun speed(): Int? = DriveState.snapshot.value?.speedKmh
+    private fun speed(): Int? = DriveState.liveSpeed.value ?: DriveState.snapshot.value?.speedKmh
 
     /** Decided before the music is asked to go down: afterwards nobody could tell whether it played. */
     @Synchronized
@@ -182,7 +189,7 @@ class AlertSounds(private val context: Context, private val ducker: AudioDucker,
             val lead = way.leadMs * SoundFiles.RATE / 1000
             val toneEnd = lead + (ring?.size ?: 0) / 2
             val voiceFrom = lead + (tone?.voiceAfterMs ?: 0) * SoundFiles.RATE / 1000
-            val giveUp = voiceFrom + VOICE_WAIT_MS * SoundFiles.RATE / 1000
+            val giveUp = SystemClock.elapsedRealtime() + way.leadMs + (tone?.voiceAfterMs ?: 0) + VOICE_WAIT_MS
             var speech: ShortArray? = null
             var speechAt = -1
             var pending = voice
@@ -196,7 +203,7 @@ class AlertSounds(private val context: Context, private val ducker: AudioDucker,
                     track.flush()
                     return
                 }
-                if (pending != null && at >= voiceFrom && (pending.isDone || at > giveUp)) {
+                if (pending != null && at >= voiceFrom && (pending.isDone || SystemClock.elapsedRealtime() > giveUp)) {
                     speech = if (pending.isDone) runCatching { pending.get() }.getOrNull() else null
                     speechAt = at
                     pending = null
@@ -214,10 +221,16 @@ class AlertSounds(private val context: Context, private val ducker: AudioDucker,
                 if (track.write(bit, 0, bit.size) < 0) return
                 at += BIT
             }
-            // The last of it is still in the track: what comes next waits for it. Read before the stop, which resets it.
+            // Keep the buffered tail interruptible too, even for a short danger beep.
             val left = (at - track.playbackHeadPosition) * 1000L / SoundFiles.RATE
-            track.stop()
-            Thread.sleep(left.coerceIn(0, TAIL_MAX_MS))
+            val until = SystemClock.elapsedRealtime() + left.coerceIn(0, TAIL_MAX_MS)
+            while (!cut() && track.playbackHeadPosition < at && SystemClock.elapsedRealtime() < until) {
+                Thread.sleep(10)
+            }
+            if (cut()) {
+                track.pause()
+                track.flush()
+            } else track.stop()
         } finally {
             if (way.bluetooth) bluetoothUntilMs = SystemClock.elapsedRealtime()
             track.release()
@@ -251,7 +264,7 @@ class AlertSounds(private val context: Context, private val ducker: AudioDucker,
         private const val BUFFER_MS = 120
 
         /** Still not read this long after the tone, the voice is left out. */
-        private const val VOICE_WAIT_MS = 1_500
+        private const val VOICE_WAIT_MS = 5_000
         private const val TAIL_MAX_MS = 400L
 
         /** The one of the drive under way: the settings speak through it, or two would talk over each other. */

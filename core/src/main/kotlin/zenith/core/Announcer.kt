@@ -19,7 +19,7 @@ data class AnnouncePrefs(
     val patrols: Boolean = true,
 )
 
-/** [cue]: the sound before the voice. [urgent]: changes the driver's speed now, so it goes first and older announcements still queued are dropped. [note]: on screen instead of the voice, when it is off. */
+/** [cue]: the sound before the voice. [urgent]: changes the driver's speed now, so it goes first and older announcements still queued are dropped. [note]: on screen with or without the voice. */
 data class Announcement(val cue: AlertTone, val text: String?, val urgent: Boolean, val note: SoundNote? = null)
 
 /** French spoken texts for alert events. Null for events that stay silent. All of them are recorded ([Speech]). */

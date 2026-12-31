@@ -90,6 +90,15 @@ data class SettingsState(
 
 /** Settings shared by the screen and the drive service; [init] is cheap and idempotent. */
 object UserSettings {
+    private const val DRIVE_PAUSE = "drive_pause"
+    private val _paused = MutableStateFlow<zenith.core.DrivePause?>(null)
+    val paused: StateFlow<zenith.core.DrivePause?> = _paused
+
+    fun savePause(context: Context, value: String?) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString(DRIVE_PAUSE, value) }
+        _paused.value = value?.let { zenith.core.TripStats.readPause(it) }
+    }
+
     private const val PREFS = "zenith_settings"
     private val _state = MutableStateFlow(SettingsState())
     val state: StateFlow<SettingsState> = _state
@@ -100,6 +109,7 @@ object UserSettings {
     fun init(context: Context) {
         if (loaded) return
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        _paused.value = p.getString(DRIVE_PAUSE, null)?.let { zenith.core.TripStats.readPause(it) }
         val cars = readCars(p.getString("cars", null))
             // The single car of earlier versions.
             ?: p.getInt("car_id", -1).takeIf { it >= 0 }?.let { listOf(Car(it, p.getString("car_name", null) ?: "Ta voiture")) }

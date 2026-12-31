@@ -392,7 +392,7 @@ struct SettingsView: View {
             SettingsToggleRow(
                 icon: .voice,
                 title: "Annonces vocales",
-                text: "Une voix dit les alertes. Désactivé : des bips, et quelques mots à l'écran",
+                text: "La voix accompagne les bips. Même sans la voix, l’écran explique les alertes.",
                 on: settings.voice
             ) { settings.voice = $0 }
             if settings.voice {

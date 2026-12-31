@@ -9,14 +9,15 @@ import ZenithCore
  */
 final class TripRecorder {
     private static let keep = 10
-    private let name: String
+    let name: String
+    private var segment: Bool
     private let file: URL
     private var handle: FileHandle?
     private var pending = ""
     private var lastFlush = Date()
     private let footer = Data(Bridge.shared.gpxFooter().utf8)
 
-    init() {
+    init(resume: String = "") {
         let dir = Self.directory
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         // The trips stay in the phone: not even in the iCloud backup.
@@ -24,12 +25,17 @@ final class TripRecorder {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-        let stem = "trajet_\(f.string(from: Date()))"
+        let stem = !resume.isEmpty ? resume : "trajet_\(f.string(from: Date()))"
         name = stem
+        segment = !resume.isEmpty
         file = dir.appendingPathComponent("\(stem).gpx")
     }
 
     func add(_ fix: GpsFix) {
+        if segment {
+            if FileManager.default.fileExists(atPath: file.path) { pending += Bridge.shared.gpxSegment() }
+            segment = false
+        }
         pending += Bridge.shared.gpxPoint(fix: fix)
         if Date().timeIntervalSince(lastFlush) >= 30 { flush() }
     }
@@ -46,6 +52,7 @@ final class TripRecorder {
         do {
             let handle = try opened()
             let end = try handle.seekToEnd()
+            guard end >= UInt64(footer.count) else { return }
             try handle.seek(toOffset: end - UInt64(footer.count))
             try handle.write(contentsOf: Data(pending.utf8) + footer)
             pending = ""
@@ -57,7 +64,9 @@ final class TripRecorder {
     /** The trip's file, made at the first points (header and closing tags), the oldest trips then dropped. */
     private func opened() throws -> FileHandle {
         if let handle { return handle }
-        FileManager.default.createFile(atPath: file.path, contents: Data(Bridge.shared.gpxHeader(name: name).utf8) + footer)
+        if !FileManager.default.fileExists(atPath: file.path) {
+            FileManager.default.createFile(atPath: file.path, contents: Data(Bridge.shared.gpxHeader(name: name).utf8) + footer)
+        }
         let made = try FileHandle(forUpdating: file)
         handle = made
         Self.prune()

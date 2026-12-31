@@ -3,7 +3,7 @@ package zenith.core
 import kotlin.math.roundToInt
 
 /**
- * Why a sound was just heard, in a few words on screen, when the voice does not say it (turned off).
+ * Why a sound was just heard, in a few words on screen, with or without speech.
  * Only for the sounds nothing on screen explains yet: a radar ahead, "Ralentis", a section or a pass
  * already have the alert island ([Island]), a lost position has its chip. [warn]: the driver goes too fast.
  */

@@ -45,6 +45,10 @@ enum Cockpit {
         var fullActions: Bool { Bridge.shared.sceneFullActions(scene: Int32(rawValue)) }
     }
 
+    static func zoneDistance(_ metres: Double) -> String { Bridge.shared.zoneDistance(metres: metres) }
+
+    static func dockTile(_ height: CGFloat) -> CGFloat { CGFloat(Bridge.shared.dockTile(height: Float(height))) }
+
     /** Lying down: the width free for the alert island, on the left of a panel of this [size]. */
     static func mapRoomAcross(_ size: CGSize) -> CGFloat {
         CGFloat(Bridge.shared.mapRoomAcross(width: Float(size.width), height: Float(size.height)))

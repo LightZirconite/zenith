@@ -203,17 +203,16 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 - Urgent (`Announcement.urgent` : ralentis, limite, flash) : passe devant, les annonces plus vieilles en attente sautent.
 - Parler seulement quand c'est vraiment utile : des conducteurs se sont plaints que « ça parle alors qu'on est à peine au-dessus ».
 
-## Un son sans la voix (`SoundNote`)
+## Explication des bips (`SoundNote`)
 
-- Voix coupée, un son dont rien à l'écran ne dit la raison s'explique 4 s (`SHOWN_MS`) dans l'île d'alerte et la petite fenêtre : « Trop vite : limite 80 », « Itinéraire de contrôle sur 12 km », « Voiture radar possible ici », « Fin du tronçon : 87 de moyenne », pluie, GPS retrouvé ; pendant un tronçon, aussi un danger de la route ou un radar passé trop vite (l'île montre alors la moyenne). Rouge quand c'est la vitesse.
+- Avec ou sans la voix, un son dont rien à l'écran ne dit la raison s'explique 4 s (`SHOWN_MS`) dans l'île d'alerte et la petite fenêtre : « Trop vite : limite 80 », « Itinéraire de contrôle sur 12 km », « Voiture radar possible ici », « Fin du tronçon : 87 de moyenne », pluie, GPS retrouvé ; pendant un tronçon, aussi un danger de la route ou un radar passé trop vite (l'île montre alors la moyenne). Rouge quand c'est la vitesse.
 - Pas de texte de plus pour un radar, « Ralentis », un début de tronçon ou le GPS perdu : l'île ou une puce le disent déjà. Un radar annoncé passe toujours devant.
 - Un nouveau son a sa phrase dans `SoundNote`, 35 lettres au plus (`SoundNoteTest` rejoue la démo : aucun son sans explication).
 
 ## Bips de danger (`DangerBeeps`)
 
-- Trop vite près d'un radar : plus il est près, plus les bips sont rapprochés (de 1,6 s à 0,38 s, en continu) et nets (trois couleurs : au-delà de 190 m, de 100 m, dessous). Les trois premiers d'une série arrivent en douceur (−6, −4, −2 dB) : ils préviennent sans faire sursauter.
-- Le rythme a sa propre horloge (`next` demandé toutes les 100 ms, `TICK_MS`) : décidé une fois par point GPS, il ne dépassait jamais un bip par seconde. Entre deux points, le radar se rapproche à la vitesse de la voiture.
-- Plus de bips si l'alerte n'a pas été revue depuis 3 s (`STALE_MS`).
+- À chaque vitesse affichée, même entre deux calculs de route, vérifier le seuil du radar déjà annoncé. Le rythme suit la distance depuis **l’heure du point GPS**, en déduisant la route parcourue pendant le calcul. Pas de nouveau bip si la distance estimée tombe à zéro, si le point a plus de 3 s ou si la vitesse est repassée sous le seuil.
+- De 1,2 à 0,38 s entre les bips, horloge de 100 ms. Trois timbres, plus nets sous 190 puis 100 m. Plein niveau dès 70 km/h, les deux premiers à −2 puis −1 dB sauf à 100 m ou moins. Ne pas revenir au départ à −6 dB ajouté à la baisse selon la vitesse, trop discret à 80 devant un radar à 70. Préférer une fausse alerte à un radar manqué.
 
 ## Démo (`DemoDrive.kt`)
 

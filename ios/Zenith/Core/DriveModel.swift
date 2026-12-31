@@ -94,6 +94,14 @@ struct FirstSight: Equatable {
 final class DriveModel {
     static let shared = DriveModel()
 
+    private static let pauseKey = "drive_pause"
+    private(set) var paused = Bridge.shared.readPause(value: UserDefaults.standard.string(forKey: DriveModel.pauseKey) ?? "")
+
+    func savePause(_ value: String?) {
+        UserDefaults.standard.set(value, forKey: Self.pauseKey)
+        paused = Bridge.shared.readPause(value: value ?? "")
+    }
+
     private(set) var running = false
     private(set) var snapshot: Snapshot?
     private(set) var gps = GpsInfo()
@@ -115,7 +123,7 @@ final class DriveModel {
     private(set) var liveSpeed: Int?
     /** The position is missing during the drive (nil while fixes come): no speed is shown then. */
     private(set) var gpsOutage: GpsOutage?
-    /** Why a sound was just heard, the voice being off; nil again a few seconds later. */
+    /** Why a sound was just heard; nil again a few seconds later. */
     private(set) var note: SoundNote?
     @ObservationIgnored private var noteEnd: DispatchWorkItem?
     /** The running drive is a simulated one (the hidden demo, or the practice's). */

@@ -19,7 +19,7 @@ class IslandTest {
     }
 
     @Test
-    fun `a sound without the voice is explained, after the radars`() {
+    fun `a sound is explained, after the radars`() {
         assertEquals(Island.State.NOTE, Island.state(alert = false, overLimit = false, section = true, passedAgoMs = 100, hazard = true, note = true))
         assertEquals(Island.State.APPROACH, Island.state(alert = true, overLimit = false, section = false, passedAgoMs = -1, note = true))
         assertEquals(Island.State.IGNORED, Island.state(alert = false, overLimit = false, section = false, passedAgoMs = -1, ignored = true, note = true))

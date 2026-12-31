@@ -22,6 +22,14 @@ class SpeechTest {
     }
 
     @Test
+    fun `every recording decodes to audible samples without the device codec`() {
+        for (clip in recorded) {
+            val pcm = VoiceClip.decode(File("../sounds/voice/$clip.ogg").readBytes())
+            assertTrue(pcm.size > VoiceClip.RATE / 10 && pcm.any { it > 1000 || it < -1000 }, clip)
+        }
+    }
+
+    @Test
     fun `names of recordings`() {
         assertEquals(listOf("radar-fixe-dans-1-5-kilometre", "limite-a-80"), Speech.clips("Radar fixe dans 1,5 kilomètre, limité à 80"))
     }

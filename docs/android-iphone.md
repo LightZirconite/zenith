@@ -6,6 +6,7 @@ La colonne iPhone décrit Zenith installé avec BariStore. Dans LiveContainer, [
 
 | | Android | iPhone |
 |---|---|---|
+| « Pause » en paysage | ferme l’écran et retire Zenith des applications récentes | demande à iOS de fermer la fenêtre. Si elle reste ouverte, elle affiche seulement « Reprendre » |
 | Petite fenêtre au-dessus de Waze | fenêtre libre, carte complète | fenêtre image dans l'image, carte des routes autour de toi dessinée par Zenith (mêmes infos) |
 | Écran verrouillé | notification avec la vitesse, « Arrêter », et « Ignorer » pendant une alerte | Activité en direct et Dynamic Island, avec les mêmes boutons |
 | « Ignorer » un radar avec Waze devant | touche la petite fenêtre : il est dans son menu ; ou dans la notification | garde le doigt sur la Dynamic Island, ou sur l'écran verrouillé (iOS n'accepte pas ce bouton dans la petite fenêtre) |
@@ -14,7 +15,7 @@ La colonne iPhone décrit Zenith installé avec BariStore. Dans LiveContainer, [
 | Musique en pause pendant une alerte | tous les lecteurs ; relancés s'ils ne repartent pas seuls (accès aux notifications) | tous, sauf si iOS refuse avec Waze ou Maps devant : alors Spotify (compte connecté) et Apple Music, les autres baissent seulement |
 | Sortie des alertes en Bluetooth | la voiture si le téléphone y joue la musique, sinon le haut-parleur du téléphone ; tu peux forcer l'un ou l'autre | là où l'iPhone joue le son : iOS ne laisse pas une appli choisir |
 | Contrôle de Spotify | toujours avec l'accès aux notifications ; par compte connecté, avec Premium | précédent / pause / suivant avec Spotify Premium (règle de Spotify) |
-| Démarrage automatique (un seul interrupteur) | en roulant, et à la connexion de ta voiture (réglage « Seulement avec ma voiture » si tu ne veux que celle-là ; iOS ne permet pas de le savoir) | en roulant ; à la connexion de la voiture, par une automatisation Raccourcis ([voir le guide](baristore.md#démarrer-à-la-connexion-de-la-voiture)) qui démarre toujours, même l'interrupteur désactivé |
+| Démarrage automatique (un seul interrupteur) | en roulant, et à la connexion de ta voiture (réglage « Seulement avec ma voiture » si tu ne veux que celle-là ; iOS ne permet pas de le savoir) | en roulant ; à la connexion de la voiture, par une automatisation Raccourcis ([voir le guide](baristore.md#démarrer-à-la-connexion-de-la-voiture)) qui démarre même l’interrupteur désactivé, sauf pendant une pause |
 | Conduite lancée par la voiture | s'arrête quand elle se déconnecte | s'arrête seule une fois garé |
 | Mises à jour | une fenêtre les propose et les installe seule au bout de 10 secondes ; Android demande une confirmation avant Android 12 | la même fenêtre, sans compte à rebours : un appui, puis une confirmation dans BariStore |
 | Volume monté pendant la conduite | oui | oui (glissière de volume du système) |

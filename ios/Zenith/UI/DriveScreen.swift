@@ -520,7 +520,7 @@ struct DriveScreen: View {
         let driving = running && f.landed
         let full = CGSize(width: size.width + safe.leading + safe.trailing, height: size.height + safe.top + safe.bottom)
         let panel = panelRect(size, safe)
-        let tile = min(max((full.height - 200) / 3.6, 44), 64)
+        let tile = Cockpit.dockTile(full.height)
         let ring = f.moment.ringAcross(panel.size)
         let room = panel.width * f.moment.roomAcross
         let across = Cockpit.homeAcross(size)
@@ -550,13 +550,25 @@ struct DriveScreen: View {
                 .animation(Moves.glide, value: musicPage)
                 .opacity(aside)
                 .allowsHitTesting(false)
-            dock(tile: tile, driving: driving)
-                .opacity(aside)
-                .padding(.top, max(safe.top, 6))
-                // Its foot is Stop's ([ActionBar]).
-                .padding(.bottom, max(safe.bottom, Self.panelGap + 4) + 60)
-                .frame(width: Self.dockWidth, height: full.height)
-                .offset(x: safe.leading)
+            ScrollView(.vertical) {
+                dock(tile: tile, driving: driving).frame(width: Self.dockWidth)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .allowsHitTesting(driving)
+            .opacity(aside)
+            .padding(.top, max(safe.top, 6))
+            .padding(.bottom, max(safe.bottom, Self.panelGap + 4) + 112)
+            .frame(width: Self.dockWidth, height: full.height)
+            .offset(x: safe.leading)
+            if driving {
+                DrivePauseButton(label: "Pause", width: Self.dockWidth - 16) { DriveEngine.shared.pauseDrive() }
+                    .opacity(aside)
+                    .padding(.leading, safe.leading + 8)
+                    .padding(.bottom, max(safe.bottom, Self.panelGap + 4) + 60)
+                    .frame(width: full.width, height: full.height, alignment: .bottomLeading)
+                    .transition(Moves.appear(delay: Moves.turn(1), from: Self.dockFrom))
+            }
             // Start and the settings at home, wide, at the bottom of its column; driving, the same bar
             // draws in to the foot of the dock and holds Stop.
             ActionBar(
@@ -960,7 +972,7 @@ struct DriveScreen: View {
         let before = heardPhase
         heardPhase = cue.phase
         // The driving-test practice has its own screen and no sound: this one, leaving, stays quiet.
-        guard !model.practicing else { return }
+        guard !model.practicing, model.paused == nil else { return }
         if cue.phase == .search && !cue.flightOver {
             if before == .idle {
                 sound.musicAway()
@@ -1692,9 +1704,30 @@ extension DriveScreen {
                 if patrolChip {
                     Chip(text: "Voiture radar possible", dot: Ink.orange).transition(Moves.appear())
                 }
-                if zoneChip {
-                    let km = max(1, Int(((zone?.remainingM ?? 0) / 1_000).rounded()))
-                    Chip(text: "Itinéraire de contrôle · \(km) km", dot: Ink.orange).transition(Moves.appear())
+                if zoneChip, let zone {
+                    HStack(spacing: 7) {
+                        Canvas { ctx, _ in
+                            var edges = Path()
+                            edges.move(to: CGPoint(x: 4, y: 2))
+                            edges.addLine(to: CGPoint(x: 1.5, y: 12))
+                            edges.move(to: CGPoint(x: 10, y: 2))
+                            edges.addLine(to: CGPoint(x: 12.5, y: 12))
+                            ctx.stroke(edges, with: .color(Ink.orange), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                            var middle = Path()
+                            for y: CGFloat in [3, 9] {
+                                middle.move(to: CGPoint(x: 7, y: y))
+                                middle.addLine(to: CGPoint(x: 7, y: y + 2))
+                            }
+                            ctx.stroke(middle, with: .color(Ink.orange), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                        }.frame(width: 14, height: 14)
+                        Text("Zone radar").font(.system(size: 13, weight: .medium))
+                        Rectangle().fill(Zen.text.opacity(0.22)).frame(width: 1, height: 12)
+                        Text(Cockpit.zoneDistance(zone.remainingM ?? zone.lengthM)).font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundStyle(Zen.text)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .glass(Capsule())
+                    .transition(Moves.appear())
                 }
                 if gpsChip {
                     Chip(text: gpsText(good: gpsGood), dot: gpsGood ? Ink.green : Ink.orange).transition(Moves.appear())
@@ -2339,6 +2372,21 @@ struct PrecipBadge: View {
 }
 
 // MARK: - Landscape dock
+
+struct DrivePauseButton: View {
+    let label: String
+    let width: CGFloat
+    let action: () -> Void
+
+    var body: some View {
+        Text(label)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Zen.text)
+            .frame(width: width, height: 44)
+            .glass(Capsule())
+            .tap(shape: Capsule(), sound: .silent, action: action)
+    }
+}
 
 /** Under a tile of the landscape dock: its name in small, as under an app on CarPlay. */
 private struct TileLabel: View {

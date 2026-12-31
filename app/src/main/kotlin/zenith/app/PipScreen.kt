@@ -135,7 +135,7 @@ fun PipScreen(
         // Next radar: pill at the top, red while too fast for it. No position: why, in its place.
         val next = alert?.let { Triple(it.radar, it.limitKmh, it.distanceM) }
             ?: s?.upcoming?.let { Triple(it.radar, it.limitKmh, it.distanceM) }
-        // Why a sound was just heard without the voice; a radar announced speaks for itself.
+        // Why a sound was just heard; a radar announced speaks for itself.
         val note by DriveState.note.collectAsState()
         val noted = note.takeIf { alert == null && outage == null }
         var noteShown by remember { mutableStateOf(noted) }

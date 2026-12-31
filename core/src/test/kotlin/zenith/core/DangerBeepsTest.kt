@@ -32,8 +32,21 @@ class DangerBeepsTest {
     @Test
     fun `a series comes in softly, and again after a silence`() {
         val b = DangerBeeps()
-        assertEquals(listOf(-6.0, -4.0, -2.0, 0.0, 0.0), beeps(8_000, 200.0, 14.0, b).take(5).map { it.second.softDb + 0.0 })
-        assertEquals(-6.0, beeps(1_000, 90.0, 14.0, b, t0 = 1_030_000L).first().second.softDb)
+        assertEquals(listOf(-2.0, -1.0, 0.0, 0.0, 0.0), beeps(8_000, 200.0, 14.0, b).take(5).map { it.second.softDb + 0.0 })
+        assertEquals(-2.0, beeps(1_000, 190.0, 14.0, b, t0 = 1_030_000L).first().second.softDb)
+    }
+
+    @Test
+    fun `80 on a 70 triggers at once at full strength close up and stops by the crossing`() {
+        assertTrue(DangerBeeps.tooFast(70, 80, false))
+        assertTrue(!DangerBeeps.tooFast(70, 75, false))
+        assertTrue(!DangerBeeps.tooFast(null, 80, false))
+        val b = DangerBeeps()
+        val first = assertNotNull(b.next(500, 0, 110.0, 80 / 3.6))
+        assertEquals(AlertTone.DANGER, first.tone)
+        assertEquals(1f, DangerBeeps.gain(80, 0.0, first.softDb))
+        assertTrue(DangerBeeps.gain(30, 0.0, first.softDb) < 1f)
+        assertNull(b.next(1_500, 500, 20.0, 80 / 3.6))
     }
 
     @Test

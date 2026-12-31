@@ -93,7 +93,7 @@ class CoreNote(val text: String, val warn: Boolean) {
  * limitChanged, zoneEntered, zoneLeft, hazard, patrolEntered. [cue]: tone played,
  * nil when nothing is heard; [text]: what the voice says then, nil for none;
  * both as the driver chose (AnnouncePrefs). [urgent]: said first, older queued texts dropped.
- * [level]: overspeed level name (NONE, OVER, WARN). [note]: on screen when the voice is off, nil when the island already says it.
+ * [level]: overspeed level name (NONE, OVER, WARN). [note]: on screen, nil when the island already says it.
  */
 class CoreEvent(
     val kind: String,

@@ -20,19 +20,26 @@ import kotlin.math.abs
  * file is always a complete GPX (a crash loses at most that much) and a long drive never rewrites
  * it whole. Keeps the last [KEEP] trips.
  */
-class TripRecorder(context: Context, private val flushEvery: Int = 30) {
+class TripRecorder(context: Context, private val flushEvery: Int = 30, resume: String = "") {
     private val dir = dir(context).apply { mkdirs() }
 
+    val name = resume.ifEmpty { LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")) }
+    private val file = File(dir, "$name.gpx")
+
     init {
-        dir.listFiles { f -> f.extension == "gpx" }?.sortedByDescending { it.name }?.drop(KEEP - 1)?.forEach { it.delete() }
+        dir.listFiles { f -> f.extension == "gpx" && f != file }?.sortedByDescending { it.name }?.drop(KEEP - 1)?.forEach { it.delete() }
     }
 
-    private val file = File(dir, LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")) + ".gpx")
+    private var started = resume.isNotEmpty() && file.length() >= FOOTER_BYTES.size
     private val pending = StringBuilder()
     private var count = 0
-    private var started = false
+    private var segment = started
 
     fun add(fix: GpsFix) {
+        if (segment) {
+            pending.append(Gpx.SEGMENT)
+            segment = false
+        }
         pending.append(Gpx.point(fix))
         if (++count % flushEvery == 0) flush()
     }

@@ -106,7 +106,7 @@ struct LimitAheadInfo: Equatable {
     let limitKmh: Int
 }
 
-/** Why a sound was just heard, in a few words, the voice being off (core SoundNote); [warn]: too fast. */
+/** Why a sound was just heard, in a few words (core SoundNote); [warn]: too fast. */
 struct SoundNote: Equatable {
     let text: String
     let warn: Bool
@@ -144,7 +144,7 @@ struct DriveEvent: Equatable {
     let cue: CoreTone?
     /** Said first, dropping older announcements still queued. */
     let urgent: Bool
-    /** On screen when the voice is off; nil when the island already says it. */
+    /** On screen; nil when the island already says it. */
     let note: SoundNote?
 }
 

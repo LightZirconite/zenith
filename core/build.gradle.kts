@@ -27,6 +27,7 @@ sourceSets {
 
 dependencies {
     api(libs.kotlinx.serialization.json)
+    implementation(libs.concentus)
     testImplementation(kotlin("test"))
 }
 

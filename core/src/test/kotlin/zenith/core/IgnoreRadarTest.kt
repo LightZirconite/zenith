@@ -45,6 +45,23 @@ class IgnoreRadarTest {
     }
 
     @Test
+    fun `pausing does not cancel ignore or silence the next radar`() {
+        val cameras = listOf(radar("A", 600.0), radar("B", 1_800.0))
+        val trip = TripStats()
+        val before = DrivingSession(road(), cameras)
+        before.keepIgnores(trip)
+        val fixes = Sim.drive(listOf(0.0 to 0.0, 0.0 to 2_500.0), 25.0, noiseM = 2.0, seed = 1)
+        fixes.take(10).forEach { before.process(it) }
+        assertNotNull(before.ignore("A"))
+        val pause = assertNotNull(TripStats.readPause(trip.pause("hand", "", 0)))
+        val after = DrivingSession(road(), emptyList())
+        after.keepIgnores(pause.trip)
+        after.setRadars(cameras)
+        val events = fixes.drop(10).mapNotNull { after.process(it) }.flatMap { it.events }
+        assertEquals(listOf("B"), events.filterIsInstance<AlertEvent.Approach>().map { it.radar.id })
+    }
+
+    @Test
     fun `an ignored radar is neither said nor shown again, the next one is`() {
         val radars = listOf(radar("A", 1_500.0), radar("B", 3_200.0))
         for (net in listOf(road(), null)) for (seed in seeds) {

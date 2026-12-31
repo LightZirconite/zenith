@@ -30,7 +30,7 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 | « Ignorer » dans la petite fenêtre | dans son menu (un appui dessus) | impossible : iOS n'y met aucun bouton à nous ; c'est l'Activité en direct qui le porte |
 | Musique lue | tous les lecteurs (accès aux notifications), sinon compte Spotify | Spotify (compte connecté) et Apple Music seulement |
 | Commandes de Spotify | toujours avec l'accès aux notifications | seulement avec Spotify Premium |
-| Démarrage à la voiture | Bluetooth, par l'écran compagnon d'Android ; s'arrête à la déconnexion | automatisation de l'app Raccourcis, qui démarre toujours ; s'arrête seule une fois garé |
+| Démarrage à la voiture | Bluetooth, par l'écran compagnon d'Android ; s'arrête à la déconnexion | automatisation de l'app Raccourcis, qui démarre sauf pendant une pause ; s'arrête seule une fois garé |
 | « Seulement avec ma voiture » | oui | sans objet : iOS ne dit pas quelle voiture |
 | Démarrage à l'allumage (autoradio) | oui | sans objet : iOS ne lance aucune appli au démarrage |
 | Mises à jour | la fenêtre installe seule au bout de 10 s ; sans confirmation dès Android 12 | la même fenêtre, sans compte à rebours (BariStore est une autre appli : elle ne s'ouvre que d'un appui), puis une confirmation dans BariStore ; la notification à l'arrivée ouvre BariStore |
@@ -117,6 +117,8 @@ Décision de l'auteur : Zenith y marche le plus possible, ne bloque jamais, dit 
 - **Invitation unique « Démarrage automatique »** : `AutoStartInviteWindow` dans `RootView`, `SettingsStore.autoStartInvite` (clé `auto_start_invite`), mêmes règles qu'Android (voir `docs/agents/conduite.md`).
 
 ## Conduite
+
+- « Pause » en paysage retire aussitôt la petite fenêtre, les notifications, l’Activité en direct et le son. Elle demande à iOS de fermer la fenêtre (`requestSceneSessionDestruction`). Si le système la garde, seul « Reprendre » reste visible. Aucun raccourci ni mouvement ne relance la conduite pendant la pause.
 
 - **Position** : `kCLLocationAccuracyBestForNavigation`, en arrière-plan avec « Toujours ». Une position mémorisée par iOS de plus de 10 s n'est pas un point de la conduite (sinon « Position verrouillée » trop tôt).
 - **Satellites** : iOS ne donne pas leur nombre ; le décollage en compte un par palier de précision atteint (150, 65, 25, 10 m) (`DriveEngine.satellites`).
