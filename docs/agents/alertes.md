@@ -81,6 +81,7 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 - « Limite X » (loin de tout radar) n'est dit que : sur une limite sûre ; route reconnue à 25 m au plus (`spokenMatchM`) ; 6 s après un changement de limite (`overspeedGraceMs`) ; sur 2 points de suite ; jamais dans les 60 m (ou 2 s) avant une limite plus haute (fin de zone 30). Sans ces règles, le banc `:core:limits` comptait environ un « Limite X » faux par trajet de 6 km en roulant pile à la limite.
 - Répétition : une nouvelle annonce attend 30 s, ou 10 s repassé sous la limite (sinon « Limite 80 » en boucle quand la vitesse oscille autour du seuil).
 - « Ralentis, 80 » près d'un radar : seulement à partir de `warnAt` (même seuil que l'île), quand le freinage nécessaire dépasse le confortable, calculé 1,5 s plus tôt (`reactionS` : le temps d'entendre et de freiner).
+- « Résultat au passage » : deux notes descendantes (`PASSED`) confirment que le point annoncé est derrière la voiture, même à la bonne vitesse, sans phrase supplémentaire. Ce son ne confirme ni la présence de la cabine ni un flash. Les bornes de tronçon ont leurs propres annonces, un seul son accompagne la moyenne.
 - Au passage : vitesse retenue (`SpeedRules.retainedSpeed` : 5 km/h sous 100, 5 % au-dessus), « Radar passé à 92, flash probable, 1 point » avec les points en jeu (`pointsLost` : aucun sous 5 km/h de dépassement retenu, seule l'amende reste depuis le 1er janvier 2024, article R413-14 du Code de la route).
 
 ### Limite d'un radar
@@ -108,7 +109,8 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 ### Passé, tourné avant, relâché
 
 - « Passé » (flash probable, vague, compte du résumé) seulement si la distance par la route était presque nulle quand elle a disparu (30 m, `REACHED_M`, ou deux points) ; sinon la voiture a tourné avant : sortie silencieuse.
-- Distance presque nulle puis qui bondit de plus de 100 m (`JUMP_M`) = passé : un radar juste avant un carrefour redevenait « devant » par le tour du pâté de maisons.
+- Une distance presque nulle qui bondit de plus de 100 m (`JUMP_M`) peut indiquer le détour par le pâté de maisons après le radar. Garder la distance précédente en attendant la confirmation.
+- Pour un radar ponctuel, confirmer quand le point est derrière la voiture dans le sens de marche, ou quand elle s’en éloigne après un virage. Marge de 20 à 40 m selon la précision GPS. Garder la vitesse au plus près. Si une copie de la même caméra est encore suivie plus loin, attendre avant de confirmer une seule fois. La mesure d’un tronçon conserve ses bornes.
 - Un radar frôlé à moins de 40 m puis quitté compte comme passé (`PASSED_NEAR_M` : sinon les feux rouges étaient réannoncés après le carrefour).
 - Relâché : un radar suivi dont la distance par la route remonte de plus de 200 m au-dessus de son minimum (`GROWING_M`), et au-delà de la distance d'alerte. Cas type : annoncé par une route de côté plus courte, la voiture prend le long chemin.
 - Relâché puis repris dans les 2 min (`Dropped`, `DROPPED_MS`) : muet seulement si sa distance colle avec ce qui a été roulé depuis (attendue = minimum − roulé, à 150 m près ; sans route, moins de 150 m roulés) ; sinon il est annoncé de nouveau.
@@ -191,7 +193,7 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 | Excès de vitesse (« Limite X ») | `say_speeding` | activé |
 | Prévenir dès 3 km/h au-dessus | `early_speeding` | désactivé |
 | Bips de danger | `danger_beeps` | activé |
-| Résultat au passage (flash probable, moyenne) | `say_pass` | activé |
+| Résultat au passage (deux notes, flash probable, moyenne) | `say_pass` | activé |
 | Itinéraires de contrôle | `say_zones` | activé |
 | Dangers de la route | `say_hazards` | activé |
 | Radars autonomes possibles | `say_possible` | activé |
@@ -203,17 +205,17 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 - Urgent (`Announcement.urgent` : ralentis, limite, flash) : passe devant, les annonces plus vieilles en attente sautent.
 - Parler seulement quand c'est vraiment utile : des conducteurs se sont plaints que « ça parle alors qu'on est à peine au-dessus ».
 
-## Un son sans la voix (`SoundNote`)
+## Explication des bips (`SoundNote`)
 
-- Voix coupée, un son dont rien à l'écran ne dit la raison s'explique 4 s (`SHOWN_MS`) dans l'île d'alerte et la petite fenêtre : « Trop vite : limite 80 », « Itinéraire de contrôle sur 12 km », « Voiture radar possible ici », « Fin du tronçon : 87 de moyenne », pluie, GPS retrouvé ; pendant un tronçon, aussi un danger de la route ou un radar passé trop vite (l'île montre alors la moyenne). Rouge quand c'est la vitesse.
+- Avec ou sans la voix, un son dont rien à l'écran ne dit la raison s'explique 4 s (`SHOWN_MS`) dans l'île d'alerte et la petite fenêtre : « Trop vite : limite 80 », « Itinéraire de contrôle sur 12 km », « Voiture radar possible ici », « Fin du tronçon : 87 de moyenne », pluie, GPS retrouvé ; pendant un tronçon, aussi un danger de la route ou un radar passé (l'île montre alors la moyenne). Rouge quand c'est la vitesse.
 - Pas de texte de plus pour un radar, « Ralentis », un début de tronçon ou le GPS perdu : l'île ou une puce le disent déjà. Un radar annoncé passe toujours devant.
 - Un nouveau son a sa phrase dans `SoundNote`, 35 lettres au plus (`SoundNoteTest` rejoue la démo : aucun son sans explication).
 
 ## Bips de danger (`DangerBeeps`)
 
-- Trop vite près d'un radar : plus il est près, plus les bips sont rapprochés (de 1,6 s à 0,38 s, en continu) et nets (trois couleurs : au-delà de 190 m, de 100 m, dessous). Les trois premiers d'une série arrivent en douceur (−6, −4, −2 dB) : ils préviennent sans faire sursauter.
-- Le rythme a sa propre horloge (`next` demandé toutes les 100 ms, `TICK_MS`) : décidé une fois par point GPS, il ne dépassait jamais un bip par seconde. Entre deux points, le radar se rapproche à la vitesse de la voiture.
-- Plus de bips si l'alerte n'a pas été revue depuis 3 s (`STALE_MS`).
+- À chaque vitesse affichée, même entre deux calculs de route, vérifier le seuil du radar déjà annoncé. Le rythme suit la distance depuis **l’heure du point GPS**, en déduisant la route parcourue pendant le calcul. Pas de nouveau bip si la distance estimée tombe à zéro, si le point a plus de 3 s ou si la vitesse est repassée sous le seuil.
+- Pas de bip au retour sous le seuil. Pour le même radar, après moins de 5 s sous le seuil, attendre 1,5 s de dépassement continu avant de relancer la série. Exception dans les 3 dernières secondes avant le point si aucun bip depuis 2 s. La première alerte et un autre radar gardent le rythme normal. La confirmation de passage dépend uniquement de la position.
+- De 1,2 à 0,38 s entre les bips, horloge de 100 ms. Trois timbres, plus nets sous 190 puis 100 m. Plein niveau dès 70 km/h, les deux premiers à −2 puis −1 dB sauf à 100 m ou moins. Ne pas revenir au départ à −6 dB ajouté à la baisse selon la vitesse, trop discret à 80 devant un radar à 70. Préférer une fausse alerte à un radar manqué.
 
 ## Démo (`DemoDrive.kt`)
 

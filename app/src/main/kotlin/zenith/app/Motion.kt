@@ -75,7 +75,7 @@ object Motion {
         rest(context)
     }
 
-    private fun wanted(context: Context) = UserSettings.state.value.motionWanted && hasActivity(context) && hasBackgroundLocation(context)
+    private fun wanted(context: Context) = UserSettings.paused.value == null && UserSettings.state.value.motionWanted && hasActivity(context) && hasBackgroundLocation(context)
 
     /** The phone rests here until told otherwise: the fence goes around its last known place (a drive just over, Zenith opened, the phone switched on). */
     @SuppressLint("MissingPermission")

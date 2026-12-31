@@ -7,6 +7,15 @@ import kotlin.test.assertTrue
 
 class CockpitTest {
     @Test
+    fun `control zone shrinks to metres and never sticks at one kilometre`() {
+        assertEquals("12 km", Cockpit.zoneDistance(12_100.0))
+        assertEquals("1,7 km", Cockpit.zoneDistance(1_700.0))
+        assertEquals("1 km", Cockpit.zoneDistance(990.0))
+        assertEquals("350 m", Cockpit.zoneDistance(340.0))
+        assertEquals("< 50 m", Cockpit.zoneDistance(5.0))
+    }
+
+    @Test
     fun `map first, music grows when slow and the map takes over from town speeds`() {
         assertEquals(1f, Cockpit.musicBySpeed(0, canvasFirst = false))
         assertEquals(1f, Cockpit.musicBySpeed(8, canvasFirst = false))

@@ -11,7 +11,7 @@ Les règles de décision sont dans `core/` et valent pour Android et iOS ; ce qu
 - **Un démarrage en roulant reste caché tant que le GPS n'a pas prouvé que la voiture roule** (`core/DriveConfirm`). Rien à l'écran, aucun son, ni volume, ni musique, ni petite fenêtre avant la confirmation. Ne jamais revenir à un démarrage qui se montre tout de suite : Zenith s'ouvrait seul sur un canapé et des conducteurs ont coupé le démarrage automatique.
 - **Une conduite ne s'arrête jamais en silence** : si Zenith est coupé en route et ne peut pas reprendre, une notification le dit (« Zenith s'est arrêté, plus d'alertes »). Le conducteur croirait sinon les alertes actives.
 - **« Arrêter » vaut pour tout le trajet** : une conduite démarrée seule puis arrêtée à la main ne redémarre pas avant la fin du trajet (`core/AutoStartPause`).
-- **Android : une conduite lancée par la voiture ne s'arrête qu'à sa déconnexion**, jamais par `ParkDetector` (sinon : arrêt en attendant dans la voiture, puis aucun redémarrage puisque le Bluetooth reste connecté).
+- **Android : une conduite lancée par la voiture ne s'arrête qu'à sa déconnexion**, jamais par `ParkDetector` (sinon pas de redémarrage en restant connecté).
 - **Toutes les autorisations sont obligatoires sur Android, la musique comprise** (accès aux notifications **ou** compte Spotify). Toute nouvelle autorisation va dans l'écran de bienvenue, pas seulement dans les réglages.
 - **Ne jamais contourner une protection du système** : paramètres restreints d'Android 13+, Blocage automatique de Samsung. On explique au conducteur quoi toucher, c'est tout.
 - **Android 10 doit marcher** (autoradio de l'auteur) : chaque API plus récente est derrière un test de version (la CI refuse sinon, lint `NewApi`) ; `LocationListener` garde ses trois méthodes vides ; MapLibre reste `android-sdk-opengl`.
@@ -104,6 +104,10 @@ Les règles de décision sont dans `core/` et valent pour Android et iOS ; ce qu
 
 - Une conduite lancée en roulant (une fois confirmée), par la voiture ou par l'allumage ouvre Zenith directement en petite fenêtre (`MainActivity.openSmallWindow` → `onResume` → `enterPictureInPictureMode`), si aucune activité de Zenith n'est déjà visible.
 - Android n'autorise une appli en arrière-plan à ouvrir une activité qu'avec « superposition » (`SYSTEM_ALERT_WINDOW`, exemption documentée depuis Android 10). Étape « Petite fenêtre automatique » de l'accueil, demandée seulement si un démarrage auto est possible (`Permissions.overlayNeeded`). **Rien n'est dessiné par-dessus les autres applis** : pas de bulle, la permission sert seulement à ouvrir la petite fenêtre. Sans elle, la conduite démarre en fond.
+
+## Pause en paysage
+
+« Pause » ferme la conduite à l’écran, coupe GPS, alertes et démarrages automatiques jusqu’à « Reprendre ». `drive_pause` garde les totaux, le GPX à poursuivre, l’origine, les radars ignorés et le point de démo, sans position.
 
 ## Arrêt automatique
 

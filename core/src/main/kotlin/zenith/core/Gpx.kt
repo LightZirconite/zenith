@@ -21,6 +21,9 @@ object Gpx {
         append("</trkpt>\n")
     }
 
+    /** A pause leaves a gap, never a straight line between the two positions. */
+    const val SEGMENT = "</trkseg>\n<trkseg>\n"
+
     const val FOOTER = "</trkseg></trk>\n</gpx>\n"
 
     /**

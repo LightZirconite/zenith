@@ -31,7 +31,7 @@ extension DriveScreen {
         let passedAgoMs: Int64
         /** That radar would have flashed. */
         let passFlash: Bool
-        /** Why a sound was just heard, the voice being off. */
+        /** Why a sound was just heard. */
         let note: SoundNote?
         /** The whole screen's width, safe area included. */
         let screenWidth: CGFloat
@@ -236,7 +236,7 @@ extension DriveScreen {
             return speed > limit ? Ink.red : speed >= limit - 3 ? Ink.orange : .white
         }
 
-        /** Why a sound was just heard, the voice being off: a bell, a few words; on two lines rather than cut. */
+        /** Why a sound was just heard: a bell, a few words; on two lines rather than cut. */
         private func noteView(_ note: SoundNote) -> some View {
             HStack(spacing: 9) {
                 ZStack {

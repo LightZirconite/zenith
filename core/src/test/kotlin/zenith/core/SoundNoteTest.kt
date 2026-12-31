@@ -9,7 +9,10 @@ import kotlin.test.assertTrue
 class SoundNoteTest {
     @Test
     fun `too fast away from a radar says so`() {
-        val note = assertNotNull(Announcer.plan(AlertEvent.Overspeed(0, OverspeedLevel.WARN, 95, 80))?.note)
+        val plan = assertNotNull(Announcer.plan(AlertEvent.Overspeed(0, OverspeedLevel.WARN, 95, 80)))
+        assertNotNull(plan.text)
+        assertEquals(4_000L, SoundNote.SHOWN_MS)
+        val note = assertNotNull(plan.note)
         assertEquals("Trop vite : limite 80", note.text)
         assertTrue(note.warn)
     }

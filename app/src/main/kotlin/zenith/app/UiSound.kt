@@ -119,9 +119,13 @@ object UiSound {
         if (Build.VERSION.SDK_INT >= 30) view?.let { runCatching { it.performHapticFeedback(HapticFeedbackConstants.REJECT) } }
     }
 
+    fun hush() {
+        runCatching { pool?.autoPause() }
+    }
+
     fun play(kind: Kind, view: View? = null, long: Boolean = false) {
         view?.let { runCatching { it.performHapticFeedback(if (long) HapticFeedbackConstants.LONG_PRESS else haptic(kind)) } }
-        if (!UserSettings.state.value.uiSounds) return
+        if (!UserSettings.state.value.uiSounds || UserSettings.paused.value != null) return
         // The driving-test practice cuts every sound, the buttons' too (the touch's tick stays).
         if (DriveState.running.value && DriveState.origin.value == DriveOrigin.PRACTICE) return
         val id = ids.get(kind.ordinal)

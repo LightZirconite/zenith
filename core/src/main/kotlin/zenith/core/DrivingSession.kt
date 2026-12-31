@@ -94,9 +94,16 @@ class DrivingSession(
     private val patrols = PatrolWatch()
     private val practiceWatch = PracticeWatch()
 
+    /** Bind before processing any fixes. The demo already has its cameras, a live drive loads them later. */
+    fun keepIgnores(trip: TripStats, radars: List<Radar> = emptyList()) {
+        engine.trip = trip
+        engine.rememberIgnored(radars)
+    }
+
     /** Swaps in a newer radar list (e.g. after a pack download) without resetting the drive. */
     fun setRadars(radars: List<Radar>) {
         engine.radars = RadarIndex(radars)
+        engine.rememberIgnored(radars)
     }
 
     /** Swaps in newer control zones; the zone being driven is picked up again after a few fixes. */
@@ -196,7 +203,7 @@ class DrivingSession(
         val practicing = practice
         engine.earlySpeeding = profile.earlySpeeding || practicing
         engine.possibleRadars = profile.possibleRadars
-        val out = engine.step(state, road, net, motion = moving, shownKmh = shown, estimated = estimated)
+        val out = engine.step(state, road, net, motion = moving, shownKmh = shown, estimated = estimated, accuracyM = fix.accuracyM)
         // A phone at home next to a control itinerary must not enter it either.
         val zone = if (moving == Motion.MOVING) zoneTracker.step(state) else zoneTracker.idle()
         val radars = engine.radars

@@ -74,6 +74,7 @@ import zenith.core.StrainWatch
 import zenith.core.TileCache
 import zenith.core.TilePack
 import zenith.core.TripStats
+import zenith.core.DrivePause
 import zenith.core.UpdateReminder
 import zenith.core.UpdateStep
 import zenith.core.VehicleExit
@@ -347,7 +348,7 @@ object Bridge {
     fun gpsVoice(lost: Boolean, off: Boolean, never: Boolean, nowMs: Long): String =
         runCatching { gpsVoice.step(lost, off, nowMs, never)?.text }.getOrNull() ?: ""
 
-    /** On screen instead of [text] (what [gpsVoice] says) when the voice is off; nil when a chip already says it. */
+    /** On screen alongside [text] (what [gpsVoice] says); nil when a chip already says it. */
     fun gpsNote(text: String): CoreNote? =
         GpsLossVoice.Say.entries.firstOrNull { it.text == text }?.let(SoundNote::of)?.let(CoreNote::of)
 
@@ -358,12 +359,18 @@ object Bridge {
 
     fun dangerBeeps() = DangerBeeps()
 
+    fun dangerSpeed(limit: Int, speed: Int, early: Boolean): Boolean =
+        DangerBeeps.tooFast(limit.takeIf { it > 0 }, speed.takeIf { it >= 0 }, early)
+
+    fun dangerGain(speed: Int, volume: Double, softDb: Double): Float =
+        DangerBeeps.gain(speed.takeIf { it >= 0 }, Loudness.streamDb(volume), softDb)
+
     /** Seconds between two asks of [dangerNext]. */
     fun dangerTickS(): Double = DangerBeeps.TICK_MS / 1000.0
 
     /** The danger beep due now, if any: the radar was [distanceM] away at [seenMs], the car at [speedMps]. */
-    fun dangerNext(beeps: DangerBeeps, nowMs: Long, seenMs: Long, distanceM: Double, speedMps: Double): CoreBeep? =
-        beeps.next(nowMs, seenMs, distanceM, speedMps)?.let { CoreBeep(CoreTone.of(it.tone), it.softDb) }
+    fun dangerNext(beeps: DangerBeeps, nowMs: Long, seenMs: Long, distanceM: Double, speedMps: Double, radarId: String): CoreBeep? =
+        beeps.next(nowMs, seenMs, distanceM, speedMps, radarId)?.let { CoreBeep(CoreTone.of(it.tone), it.softDb) }
 
     /** Longest wait between two danger beeps, in milliseconds: the music stays down in between. */
     fun dangerMaxMs(): Int = DangerBeeps.MAX_INTERVAL_MS.toInt()
@@ -419,6 +426,10 @@ object Bridge {
     fun sceneRoomAcross(scene: Int): Float = Cockpit.Scene.entries[scene].roomAcross
 
     /** Lying down: the width free for the alert island, on the left of the panel. */
+    fun zoneDistance(metres: Double): String = Cockpit.zoneDistance(metres)
+
+    fun dockTile(height: Float): Float = Cockpit.dockTile(height)
+
     fun mapRoomAcross(width: Float, height: Float): Float = Cockpit.mapRoomAcross(width, height)
 
     /** How much of the music player shows in that moment (Cockpit.Player, by its ordinal). */
@@ -530,7 +541,18 @@ object Bridge {
 
     fun nightDim(): Float = Daylight.NIGHT_DIM
 
+    fun keepIgnores(session: DrivingSession, trip: TripStats, data: RadarData?) {
+        session.keepIgnores(trip, data?.radars.orEmpty())
+    }
+
     fun tripStats(): TripStats = TripStats()
+
+    fun pauseDrive(trip: TripStats, origin: String, recording: String, demoNext: Int): String =
+        trip.pause(origin, recording, demoNext)
+
+    fun readPause(value: String): DrivePause? = TripStats.readPause(value)
+
+    fun gpxSegment(): String = Gpx.SEGMENT
 
     /** [speedKmh] -1 when unknown; [lat] / [lon] NaN when no position. */
     fun tripAdd(trip: TripStats, timeMs: Long, lat: Double, lon: Double, speedKmh: Int, radarsPassed: Int) {

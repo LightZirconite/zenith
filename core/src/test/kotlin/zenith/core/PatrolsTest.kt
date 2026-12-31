@@ -123,7 +123,10 @@ class PatrolsTest {
         val passed = events.filterIsInstance<AlertEvent.Passed>().single()
         assertEquals(false, passed.wouldFlash)
         assertEquals(0, passed.points)
-        assertNull(Announcer.plan(passed))
+        val result = requireNotNull(Announcer.plan(passed))
+        assertEquals(AlertTone.PASSED, result.cue)
+        assertNull(result.text)
+        assertEquals(false, result.urgent)
     }
 
     @Test

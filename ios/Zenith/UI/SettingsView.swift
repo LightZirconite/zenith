@@ -354,7 +354,7 @@ struct SettingsView: View {
             SettingsToggleRow(
                 icon: .passResult,
                 title: "Résultat au passage",
-                text: "« Flash probable » si tu étais trop vite, et ta moyenne en fin de tronçon",
+                text: "Deux notes quand tu passes le radar, « Flash probable » si tu étais trop vite et ta moyenne en fin de tronçon",
                 on: settings.passResult
             ) { settings.passResult = $0 }
         }
@@ -392,7 +392,7 @@ struct SettingsView: View {
             SettingsToggleRow(
                 icon: .voice,
                 title: "Annonces vocales",
-                text: "Une voix dit les alertes. Désactivé : des bips, et quelques mots à l'écran",
+                text: "La voix accompagne les bips. Même sans la voix, l’écran explique les alertes.",
                 on: settings.voice
             ) { settings.voice = $0 }
             if settings.voice {

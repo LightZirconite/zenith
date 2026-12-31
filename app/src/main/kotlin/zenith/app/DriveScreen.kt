@@ -68,6 +68,8 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -310,6 +312,7 @@ fun DriveScreen(
     canInstall: Boolean,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onPauseDrive: () -> Unit,
     onInstallUpdate: () -> Unit,
     navApps: List<NavApp> = emptyList(),
     onOpenNavApp: (NavApp) -> Unit = {},
@@ -1003,7 +1006,7 @@ fun DriveScreen(
             // the map by the dock melting into the music's video under the speed, as upright the
             // map melts into it under the speed. Fast or near a radar, the apps fold away
             // and Stop shrinks, as upright.
-            val tile = ((screen.screenHeightDp - 200) / 3.6f).coerceIn(44f, 64f).dp
+            val tile = Cockpit.dockTile(screen.screenHeightDp.toFloat()).dp
             val drivingUi = running && landed
             val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
             // Home has the whole screen: no dock, its words and its buttons at the bottom left.
@@ -1060,10 +1063,11 @@ fun DriveScreen(
             )
             // The dock.
             Column(
-                Modifier.align(Alignment.TopStart).width(DOCK_WIDTH).fillMaxHeight()
+                Modifier.align(Alignment.TopStart)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Bottom))
-                    // Its foot is Stop's ([ActionBar]).
-                    .padding(bottom = PANEL_GAP + 64.dp)
+                    .width(DOCK_WIDTH).fillMaxHeight()
+                    .padding(bottom = PANEL_GAP + 116.dp)
+                    .verticalScroll(rememberScrollState(), enabled = drivingUi)
                     .then(aside),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -1092,6 +1096,18 @@ fun DriveScreen(
                         onLaunch = onMusicLaunch,
                         onNext = onMediaNext,
                     )
+                }
+            }
+            Box(
+                Modifier.align(Alignment.BottomStart)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Bottom))
+                    .padding(start = 8.dp, bottom = PANEL_GAP + 64.dp).then(aside),
+            ) {
+                Appear(drivingUi, delayMs = Moves.turnMs(1), from = DOCK_FROM) {
+                    DrivePauseButton("Pause", 80.dp) {
+                        sound.release()
+                        onPauseDrive()
+                    }
                 }
             }
             // Start and the settings at home, wide, at the bottom of its column; driving, the same bar
@@ -1230,10 +1246,24 @@ private fun StatusChips(
         // Control itinerary: a movable radar may be anywhere along it.
         val zone = snapshot?.zone
         // The last distance kept, so the chip leaves with its own words.
-        var zoneKm by remember { mutableIntStateOf(1) }
-        if (zone != null) zoneKm = (zone.remainingM / 1_000).roundToInt().coerceAtLeast(1)
+        val distance = heldWhile(zone != null, zone?.let { Cockpit.zoneDistance(it.remainingM) })
         Appear(running && zone != null && !patrol && !estimated && !lost, room = true) {
-            Chip("Itinéraire de contrôle · $zoneKm km", Orange)
+            Row(
+                Modifier.padding(bottom = 6.dp).glass(CircleShape).padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Canvas(Modifier.size(14.dp)) {
+                    for (x in listOf(4f, 10f)) {
+                        val foot = if (x < 7f) 1.5f else 12.5f
+                        drawLine(Orange, Offset(x.dp.toPx(), 2.dp.toPx()), Offset(foot.dp.toPx(), 12.dp.toPx()), 2.dp.toPx(), StrokeCap.Round)
+                    }
+                    for (y in listOf(3, 9)) drawLine(Orange, Offset(7.dp.toPx(), y.dp.toPx()), Offset(7.dp.toPx(), (y + 2).dp.toPx()), 1.5.dp.toPx(), StrokeCap.Round)
+                }
+                Text("Zone radar", color = zen.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Box(Modifier.size(1.dp, 12.dp).background(zen.text.copy(alpha = 0.22f)))
+                Text(distance.orEmpty(), color = zen.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
         Appear(running && !demo && !estimated && !lost && zone == null && !patrol && showGps, room = true) {
             val text = when {
@@ -1595,6 +1625,24 @@ private fun NavAppButton(app: NavApp, onOpen: (NavApp) -> Unit, modifier: Modifi
             Spacer(Modifier.width(8.dp))
         }
         Text(app.label, color = zen.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+    }
+}
+
+/** No map, alert or music while waiting for the driver's explicit return. */
+@Composable
+fun ResumeDrive(location: Boolean, resume: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(zen.bg), contentAlignment = Alignment.Center) {
+        DrivePauseButton(if (location) "Reprendre" else "Autoriser la position", 200.dp, resume)
+    }
+}
+
+@Composable
+private fun DrivePauseButton(label: String, width: Dp, action: () -> Unit) {
+    Box(
+        Modifier.size(width, 44.dp).tap(shape = CircleShape, sound = UiSound.Kind.SILENT, onClick = action).glass(CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = zen.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

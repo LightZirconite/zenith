@@ -3,7 +3,7 @@ package zenith.core
 import kotlin.math.roundToInt
 
 /**
- * Why a sound was just heard, in a few words on screen, when the voice does not say it (turned off).
+ * Why a sound was just heard, in a few words on screen, with or without speech.
  * Only for the sounds nothing on screen explains yet: a radar ahead, "Ralentis", a section or a pass
  * already have the alert island ([Island]), a lost position has its chip. [warn]: the driver goes too fast.
  */
@@ -19,7 +19,11 @@ data class SoundNote(val text: String, val warn: Boolean = false) {
             is AlertEvent.PatrolEntered -> SoundNote("Voiture radar possible ici")
             is AlertEvent.SectionEnded -> SoundNote("Fin du tronçon : ${event.averageKmh.roundToInt()} de moyenne", warn = event.wouldFlash)
             is AlertEvent.Hazard -> SoundNote("${event.kind.label} dans ${distance(event.distanceM)}").takeIf { inSection }
-            is AlertEvent.Passed -> SoundNote("Trop vite au radar", warn = true).takeIf { inSection && event.wouldFlash }
+            is AlertEvent.Passed -> when {
+                !inSection -> null
+                event.wouldFlash -> SoundNote("Trop vite au radar", warn = true)
+                else -> SoundNote("Radar passé")
+            }
             is AlertEvent.Approach, is AlertEvent.Brake, is AlertEvent.SectionStarted, is AlertEvent.LimitChanged, is AlertEvent.ZoneLeft -> null
         }
 

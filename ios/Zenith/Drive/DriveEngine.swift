@@ -38,7 +38,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private var lastPipelineFixMs: Int64 = 0
     private var dangerBeeps = Bridge.shared.dangerBeeps()
     /** The radar the driver is too fast for, as last seen: wall time (ms), distance, speed (m/s). Nil: none. */
-    private var danger: (seenMs: Int64, distanceM: Double, speedMps: Double)? {
+    private var danger: (id: String, seenMs: Int64, distanceM: Double, speedMps: Double)? {
         didSet { beat(danger != nil) }
     }
     private var dangerTimer: Timer?
@@ -74,7 +74,9 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     /** A newer version waits, and this drive tells it ([remindUpdate]). */
     private var updateWaits = false
     private var appliedProfile: (Bool, Bool, Bool, Bool)?
-    /** The drive added up (distance, time, top speed, radars passed), for its summary back home. */
+    /** The local GPX or the next simulated fix to continue after a pause. */
+    private var recording = ""
+    private var demoNext = 0
     private var trip: TripStats?
 
     // Drive queue.
@@ -132,7 +134,9 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
      * [resuming]: [asked] is the drive iOS cut a moment ago ([resumeCut]).
      * [seenFromAfar]: riding known by the way done only (core RideWatch), so asked for a car's speed.
      */
-    func start(origin asked: DriveOrigin = .hand, simulated practiceDemo: Bool = false, resuming: Bool = false, seenFromAfar: Bool = false) {
+    func start(origin asked: DriveOrigin = .hand, simulated practiceDemo: Bool = false, resuming: Bool = false, seenFromAfar: Bool = false, fromPause: Bool = false) {
+        let pause = model.paused
+        guard (pause != nil) == fromPause else { return }
         guard !running else {
             // "Démarrer", or the car connecting, while a drive started by itself waits for the road: it shows now.
             if hidden && (asked == .hand || asked == .car) { reveal(by: asked) }
@@ -148,7 +152,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         // Started by hand (the practice too): a pause of the automatic start (stop by hand earlier) is over.
         if asked == .hand || (asked == .practice && !simulated) { settings.autoPauseSince = 0 }
         // iOS killed the app during a drive, which starts again by itself: the same drive goes on.
-        let resumed = resuming ? asked : (asked == .motion || asked == .car ? Self.cutDrive : nil)
+        let resumed = resuming || (fromPause && !simulated) ? asked : (asked == .motion || asked == .car ? Self.cutDrive : nil)
         putAway()
         running = true
         self.origin = resumed ?? asked
@@ -171,7 +175,9 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         danger = nil
         appliedProfile = nil
         liveSpeed = Bridge.shared.speedStabilizer()
-        trip = Bridge.shared.tripStats()
+        trip = pause?.trip ?? Bridge.shared.tripStats()
+        recording = pause?.recording ?? ""
+        demoNext = Int(pause?.demoNext ?? 0)
         // The origin of the drive, the one picked up again included.
         let origin = self.origin
         if !hidden {
@@ -191,6 +197,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         if demo { startDemo(gen) } else { startLive(gen) }
         // The demo tile missing stops the drive at once: nothing more to set up.
         guard running, generation == gen else { return }
+        if fromPause { model.savePause(nil) }
         if !demo && !hidden { markAlive(force: true) }
         MotionStarter.shared.sync()
         // After the session is on the drive queue: the demo too follows the settings.
@@ -226,6 +233,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
      * iOS then refuses is said, or the driver would believe the alerts on.
      */
     func startFromShortcut() {
+        guard model.paused == nil else { return }
         settings.autoPauseSince = 0
         start(origin: .car)
         guard !running else { return }
@@ -351,7 +359,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
      */
     @discardableResult
     func resumeCut() -> Bool {
-        guard !running, let was = Self.cutDrive, !CrashGuard.shared.crashedRecently else { return false }
+        guard !running, model.paused == nil, let was = Self.cutDrive, !CrashGuard.shared.crashedRecently else { return false }
         start(origin: was, resuming: true)
         return running
     }
@@ -454,7 +462,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         UIApplication.shared.isIdleTimerDisabled = false
         UIDevice.current.isProximityMonitoringEnabled = false
         // The summary of the drive, read before it goes: home shows it a moment (nil when too short).
-        let recap: TripRecap? = trip.flatMap { t in
+        let recap: TripRecap? = (model.paused == nil ? trip : nil).flatMap { t in
             Bridge.shared.tripHeadline(trip: t).map { TripRecap(headline: $0, details: Bridge.shared.tripDetails(trip: t) ?? "", at: Date()) }
         }
         trip = nil
@@ -463,13 +471,37 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         // put Zenith to sleep as soon as the GPS stops.
         leftovers = true
         let over = generation
-        if UIApplication.shared.applicationState == .active {
+        if model.paused == nil && UIApplication.shared.applicationState == .active {
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleS) { [weak self] in
                 guard let self, self.generation == over else { return }
                 self.putAway()
             }
         } else {
             putAway()
+        }
+    }
+
+    /** The explicit pause outlives the process. Nothing wakes this drive except Resume. */
+    func pauseDrive() {
+        guard running, !hidden, !practice, let trip else { return }
+        model.savePause(Bridge.shared.pauseDrive(trip: trip, origin: origin.rawValue, recording: recording, demoNext: Int32(demoNext)))
+        PipController.shared.stop()
+        UiSound.hush()
+        WarpSound.shared.release()
+        stop(stillRiding: true)
+        AudioFocus.shared.shutdown()
+        // The system can decline to dismiss the only window. Its content is already just Resume.
+        if let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) {
+            UIApplication.shared.requestSceneSessionDestruction(scene.session, options: nil, errorHandler: { _ in })
+        }
+    }
+
+    func resumeDrive() {
+        guard let pause = model.paused, let origin = DriveOrigin(rawValue: pause.origin) else { return }
+        if Self.mayLocate(origin, simulated: origin == .demo) {
+            start(origin: origin, fromPause: true)
+        } else {
+            Permissions.shared.openSettings()
         }
     }
 
@@ -547,9 +579,11 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         live.onStatus = { [weak self] s in self?.model.setData(s) }
         let sess = Bridge.shared.liveSession { [weak live] in live?.network }
         Bridge.shared.setPractice(session: sess, on: practice)
+        if let trip { Bridge.shared.keepIgnores(session: sess, trip: trip, data: nil) }
         let park = Bridge.shared.parkDetector(startMs: Self.nowMs())
         if hidden { confirm = Bridge.shared.driveConfirm(startMs: Self.nowMs(), seenFromAfar: seenFromAfar) }
-        let rec = TripRecorder()
+        let rec = TripRecorder(resume: recording)
+        recording = rec.name
         let exit = Bridge.shared.vehicleExit()
         queue.async { [self] in
             queueGeneration = gen
@@ -737,6 +771,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         // The big number first, from this very fix: no wait for the road horizon on the drive queue.
         let shown = Bridge.shared.liveSpeed(stabilizer: liveSpeed, fix: fix, filteredMps: Double(model.snapshot?.speedKmh ?? 0) / 3.6)
         model.setLiveSpeed(shown >= 0 ? Int(shown) : nil)
+        if let snapshot = model.snapshot { updateDanger(snapshot) }
         lastSignalKmh = shown
         // The receiver may give several fixes a second: the rest keeps its pace of about one a second.
         // A clock that jumped back restarts the pace rather than blocking it.
@@ -825,7 +860,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private var lastShown: Snapshot?
 
     /** Drive queue: hands a snapshot to the screens and the sounds. */
-    private func show(_ s: Snapshot, _ gen: Int) {
+    private func show(_ s: Snapshot, _ gen: Int, next: Int? = nil) {
         lastShown = s
         var nearby: ([RadarInfo], [ZoneInfo])?
         var roads: [RoadLine]?
@@ -849,6 +884,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         DispatchQueue.main.async { [weak self] in
             // Hidden (started by itself, not driving yet): nothing shown, nothing said.
             guard let self, self.generation == gen, self.running, !self.hidden else { return }
+            if let next { self.demoNext = next }
             self.model.update(s)
             self.applyProfile()
             if let trip = self.trip {
@@ -863,7 +899,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             if let patrols { self.model.setPatrols(patrols) }
             s.events.forEach(self.announce)
             s.practice?.buzzes.forEach { Buzzer.shared.play(pulses: $0, strength: self.settings.buzzStrength) }
-            self.danger = s.alerts.first(where: { $0.overLimit }).map { (seenMs: Self.nowMs(), distanceM: $0.distanceM, speedMps: Double(s.speedKmh ?? 0) / 3.6) }
+            self.updateDanger(s)
             if self.settings.liveActivity && !self.practice { LiveActivityManager.shared.update(s) }
         }
     }
@@ -906,10 +942,20 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         explain(e.note)
     }
 
-    /** With the voice off, a sound alone does not say why it rang: the screen does, for a moment (core SoundNote). Main thread. */
+    /** Briefly explain a cue even when the voice is on (core SoundNote). Main thread. */
     private func explain(_ note: SoundNote?) {
-        guard let note, !settings.voice else { return }
+        guard let note else { return }
         model.setNote(note)
+    }
+
+    private func updateDanger(_ s: Snapshot) {
+        guard !hidden, !practice else { return }
+        let speed = model.liveSpeed ?? s.speedKmh
+        let radar = s.alerts.first {
+            Bridge.shared.dangerSpeed(limit: Int32($0.limitKmh ?? -1), speed: Int32(speed ?? -1), early: settings.earlySpeeding)
+        }
+        danger = radar.map { (id: $0.radar.id, seenMs: min(Self.nowMs(), s.timeMs), distanceM: $0.distanceM, speedMps: Double(speed ?? 0) / 3.6) }
+        if radar == nil { sounds?.stopBeep() }
     }
 
     /**
@@ -921,7 +967,10 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         guard on != (dangerTimer != nil) else { return }
         dangerTimer?.invalidate()
         dangerTimer = nil
-        guard on else { return }
+        guard on else {
+            dangerBeeps.belowThreshold(nowMs: Self.nowMs())
+            return
+        }
         let beeps = Timer(timeInterval: Bridge.shared.dangerTickS(), repeats: true) { [weak self] _ in self?.dangerBeep() }
         RunLoop.main.add(beeps, forMode: .common)
         dangerTimer = beeps
@@ -938,7 +987,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private func dangerBeep() {
         guard running, !practice, settings.dangerBeeps, let danger, let sounds else { return }
         if sounds.speaking { return } // never over the voice
-        if let beep = Bridge.shared.dangerNext(beeps: dangerBeeps, nowMs: Self.nowMs(), seenMs: danger.seenMs, distanceM: danger.distanceM, speedMps: danger.speedMps) {
+        if let beep = Bridge.shared.dangerNext(beeps: dangerBeeps, nowMs: Self.nowMs(), seenMs: danger.seenMs, distanceM: danger.distanceM, speedMps: danger.speedMps, radarId: danger.id) {
             sounds.beep(beep)
         }
     }
@@ -1021,10 +1070,17 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         Bridge.shared.setPractice(session: sess, on: practice)
         let pack = Bridge.shared.demoData(s: scenario)
         let fixes = Bridge.shared.demoFixes(s: scenario)
+        if let trip { Bridge.shared.keepIgnores(session: sess, trip: trip, data: pack) }
+        let next = demoNext
+        let elapsed = Int64(next) * 1_000
         let t0 = Self.nowMs()
         queue.async { [self] in
             queueGeneration = gen
             session = sess
+            for fix in fixes.prefix(next) {
+                let at = Bridge.shared.retime(fix: fix, timeMs: t0 - elapsed + Bridge.shared.fixTimeMs(fix: fix))
+                _ = Bridge.shared.process(session: sess, fix: at)
+            }
             radarData = pack
             radarIndex = Bridge.shared.radarIndex(data: pack)
             let network = Bridge.shared.demoNetwork(s: scenario)
@@ -1032,13 +1088,13 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             lastNearbyMs = 0
         }
         var lastAt: Int64 = 0
-        for fix in fixes {
-            let offset = Bridge.shared.fixTimeMs(fix: fix)
+        for (index, fix) in fixes.enumerated().dropFirst(next) {
+            let offset = Bridge.shared.fixTimeMs(fix: fix) - elapsed
             lastAt = max(lastAt, offset)
             queue.asyncAfter(deadline: .now() + Double(offset) / 1000) { [weak self] in
                 guard let self, self.queueGeneration == gen, let session = self.session else { return }
                 let at = Bridge.shared.retime(fix: fix, timeMs: t0 + offset)
-                if let core = Bridge.shared.process(session: session, fix: at) { self.show(Snapshot(core), gen) }
+                if let core = Bridge.shared.process(session: session, fix: at) { self.show(Snapshot(core), gen, next: index + 1) }
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + Double(lastAt) / 1000 + 3) { [weak self] in

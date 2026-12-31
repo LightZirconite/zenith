@@ -80,6 +80,7 @@ class DriveService : Service(), LocationListener {
     private val driveExecutor = Executors.newSingleThreadExecutor { Thread(it, "zenith-drive") }
     private val drive = driveExecutor.asCoroutineDispatcher()
     private lateinit var session: DrivingSession
+    private lateinit var tripStats: zenith.core.TripStats
     private lateinit var ducker: AudioDucker
     private lateinit var sounds: AlertSounds
 
@@ -96,6 +97,8 @@ class DriveService : Service(), LocationListener {
     private var gpsStatus: GpsStatusWatcher? = null
     private var parking: ParkDetector? = null
     private var ending = false
+    @Volatile
+    private var demoNext = 0
     private var started = false
     private var origin = DriveOrigin.HAND
 
@@ -120,6 +123,9 @@ class DriveService : Service(), LocationListener {
     private var seenFromAfar = false
     // Durations use the time since boot (SystemClock.elapsedRealtime): a head unit without a clock
     // battery sets its wall clock hours forward once the network comes, mid-drive.
+    /** Map the receiver's timestamps to elapsed time, even on a head unit with a wrong wall clock. */
+    @Volatile
+    private var fixClockOffsetMs = 0L
     private var lastFixTimeMs = 0L
     /** When the drive thread last took up a fix (time since boot); 0 before the first one. */
     private var lastFixElapsedMs = 0L
@@ -190,7 +196,8 @@ class DriveService : Service(), LocationListener {
     private var lastButton: Pair<String?, String?>? = null
     private val dangerBeeps = DangerBeeps()
     /** The radar the driver is too fast for, as last seen: time since boot, distance, speed (m/s). Null: none. */
-    private val danger = MutableStateFlow<Triple<Long, Double, Double>?>(null)
+    private data class Danger(val id: String, val seenMs: Long, val distanceM: Double, val speedMps: Double)
+    private val danger = MutableStateFlow<Danger?>(null)
     /** The drive is over: a step still running on the drive thread must not show or say anything. */
     @Volatile
     private var destroyed = false
@@ -216,6 +223,12 @@ class DriveService : Service(), LocationListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        UserSettings.init(this)
+        val pause = UserSettings.paused.value
+        if ((pause != null) != (intent?.action == ACTION_RESUME)) {
+            if (!started) stopSelf()
+            return if (started && !destroyed) START_STICKY else START_NOT_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
             // "Arrêter" in the notification.
             if (started && !demo) UserSettings.stoppedByHand(this, origin)
@@ -281,6 +294,7 @@ class DriveService : Service(), LocationListener {
             return START_NOT_STICKY
         }
         origin = when (intent?.action) {
+            ACTION_RESUME -> DriveOrigin.valueOf(checkNotNull(pause).origin.uppercase())
             ACTION_DEMO -> DriveOrigin.DEMO
             ACTION_AUTO -> DriveOrigin.CAR
             ACTION_MOTION -> DriveOrigin.MOTION
@@ -291,7 +305,7 @@ class DriveService : Service(), LocationListener {
         }
         demo = origin == DriveOrigin.DEMO || intent?.action == ACTION_PRACTICE_DEMO
         // Picked up again by Android, a drive that did drive shows at once: it may stand in a jam now.
-        hidden = origin == DriveOrigin.MOTION && (intent != null || UserSettings.rememberedHidden(this))
+        hidden = pause == null && origin == DriveOrigin.MOTION && (intent != null || UserSettings.rememberedHidden(this))
         seenFromAfar = intent?.getBooleanExtra(EXTRA_AFAR, false) == true
         createChannel()
         val foreground = runCatching {
@@ -302,6 +316,7 @@ class DriveService : Service(), LocationListener {
             // a drive it had killed itself).
             Log.w("Zenith", "foreground start", foreground.exceptionOrNull())
             when {
+                pause != null -> Unit
                 intent == null -> sayStopped()
                 origin == DriveOrigin.CAR -> CarLink.notifyTapToStart(this)
                 origin == DriveOrigin.MOTION -> CarLink.notifyTapToStart(this, "En voiture ?")
@@ -311,8 +326,9 @@ class DriveService : Service(), LocationListener {
             return START_NOT_STICKY
         }
         started = true
+        tripStats = pause?.trip ?: zenith.core.TripStats()
+        current = this
         CarLink.cancelTapToStart(this)
-        UserSettings.init(this)
         Fluid.init(this, opening = false)
         // A simulated drive is never picked up again by Android: nothing to remember.
         UserSettings.rememberOrigin(this, origin.takeIf { !demo }, hidden)
@@ -326,24 +342,29 @@ class DriveService : Service(), LocationListener {
         } else {
             shownSinceMs = SystemClock.elapsedRealtime()
             Fluid.driveStarted()
-            DriveState.started(origin, demo)
+            DriveState.started(origin, demo, tripStats)
             // The practice: no volume raised, no music bar (nor its Canvas).
             if (!practice) {
                 volumes.raise(AudioManager.STREAM_MUSIC)
                 NowPlaying.start(this)
             }
         }
-        if (demo) startDemo() else startLive()
+        if (demo) startDemo(pause?.demoNext ?: 0) else startLive(pause?.recording.orEmpty())
+        if (pause != null) {
+            UserSettings.savePause(this, null)
+            Motion.sync(this)
+        }
         session.practice = practice
         // Started by the car (or a drive picked up again): the small window opens at once over
         // whatever is in front. Started by the riding: once the GPS confirms it ([reveal]).
-        if (!hidden && (origin == DriveOrigin.MOTION || origin == DriveOrigin.CAR)) MainActivity.openSmallWindow(this)
+        if (pause == null && !hidden && (origin == DriveOrigin.MOTION || origin == DriveOrigin.CAR)) MainActivity.openSmallWindow(this)
         if (!hidden) remindUpdate()
         scope.launch { UserSettings.state.collect { session.profile = it.profile } }
         // Too fast near a radar: asked ten times a second, so the rhythm does not hang on the GPS rate;
         // the rest of the time, nothing wakes the phone for it.
         scope.launch {
             danger.collectLatest { radar ->
+                if (radar == null) dangerBeeps.belowThreshold(SystemClock.elapsedRealtime())
                 while (radar != null) {
                     dangerBeep(radar)
                     delay(DangerBeeps.TICK_MS)
@@ -382,7 +403,7 @@ class DriveService : Service(), LocationListener {
         UserSettings.rememberOrigin(this, origin)
         shownSinceMs = SystemClock.elapsedRealtime()
         Fluid.driveStarted()
-        DriveState.started(origin, demo)
+        DriveState.started(origin, demo, tripStats)
         volumes.raise(AudioManager.STREAM_MUSIC)
         NowPlaying.start(this)
         repostNotification()
@@ -411,7 +432,7 @@ class DriveService : Service(), LocationListener {
         }
     }
 
-    private fun startLive() {
+    private fun startLive(recording: String) {
         awake = runCatching {
             getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "zenith:drive").apply {
                 setReferenceCounted(false)
@@ -423,7 +444,8 @@ class DriveService : Service(), LocationListener {
         roads = { live.network }
         DriveState.roads = roads
         session = DrivingSession({ live.network }, emptyList())
-        recorder = TripRecorder(this)
+        session.keepIgnores(tripStats)
+        recorder = TripRecorder(this, resume = recording)
         parking = ParkDetector(SystemClock.elapsedRealtime())
         if (hidden) {
             val from = SystemClock.elapsedRealtime()
@@ -596,20 +618,28 @@ class DriveService : Service(), LocationListener {
     }
 
     /** Hidden demo: replays [DemoDrive] in real time through the same pipeline, then stops. */
-    private fun startDemo() {
+    private fun startDemo(next: Int) {
         val scenario = DemoDrive.load()
         SkyWatch.demo(true)
         roads = { scenario.network }
         DriveState.roads = roads
         session = DrivingSession(scenario.network, scenario.radars, zones = scenario.zones)
+        session.keepIgnores(tripStats, scenario.radars)
         radarIndex = RadarIndex(scenario.radars)
         zoneBoxes = scenario.zones.map { it to BBox.of(it.points) }
         scope.launch(drive) {
-            val t0 = System.currentTimeMillis()
-            for (fix in scenario.fixes) {
+            val t0 = System.currentTimeMillis() - next * 1_000L
+            demoNext = next
+            for ((index, fix) in scenario.fixes.withIndex()) {
                 val at = t0 + fix.timeMs
+                if (index < next) {
+                    // Rebuild the road and active alerts off screen without replaying old sounds.
+                    session.process(fix.copy(timeMs = at))
+                    continue
+                }
                 delay((at - System.currentTimeMillis()).coerceAtLeast(0))
                 process(fix.copy(timeMs = at))
+                demoNext = index + 1
             }
             delay(3_000)
             stopSelf()
@@ -636,7 +666,9 @@ class DriveService : Service(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
+        if (destroyed) return
         val fix = location.toFix()
+        fixClockOffsetMs = location.elapsedRealtimeNanos / 1_000_000L - fix.timeMs
         lastSignalMs = SystemClock.elapsedRealtime()
         locationOff = false
         if (roughOn) listenRough(false)
@@ -650,6 +682,7 @@ class DriveService : Service(), LocationListener {
         val shown = liveSpeed.update(fix, (DriveState.snapshot.value?.speedKmh ?: 0) / 3.6)
         lastSignalKmh = shown
         DriveState.liveSpeed(shown)
+        DriveState.snapshot.value?.let(::updateDanger)
         // The receiver may give several fixes a second: the rest of the drive (map matching, alerts,
         // GPX, parking) keeps its pace of about one a second, which its rules are tuned for.
         // A clock that jumped back (receiver reset) restarts the pace rather than blocking it.
@@ -726,9 +759,20 @@ class DriveService : Service(), LocationListener {
         }
         snapshot.events.forEach { announce(it, snapshot.section != null) }
         snapshot.practice?.buzzes?.forEach { Buzzer.play(this, it, UserSettings.state.value.buzzStrength) }
-        danger.value = snapshot.alerts.firstOrNull { it.overLimit }
-            ?.let { Triple(SystemClock.elapsedRealtime(), it.distanceM, (snapshot.speedKmh ?: 0) / 3.6) }
+        updateDanger(snapshot)
         refreshNotification(snapshot)
+    }
+
+    private fun updateDanger(snapshot: DriveSnapshot) {
+        if (destroyed || hidden || practice) return
+        val speed = DriveState.liveSpeed.value ?: snapshot.speedKmh
+        val early = UserSettings.state.value.earlySpeeding
+        val radar = snapshot.alerts.firstOrNull { DangerBeeps.tooFast(it.limitKmh, speed, early) }
+        danger.value = radar?.let {
+            val offset = if (demo) SystemClock.elapsedRealtime() - System.currentTimeMillis() else fixClockOffsetMs
+            Danger(it.radar.id, snapshot.timeMs + offset, it.distanceM, (speed ?: 0) / 3.6)
+        }
+        if (radar == null) sounds.stopBeep()
     }
 
     /** Tone first, then the spoken text right after it; what is heard is the driver's choice (core [Announcer.plan]). */
@@ -741,9 +785,9 @@ class DriveService : Service(), LocationListener {
         explain(plan.note)
     }
 
-    /** With the voice off, a sound alone does not say why it rang: the screen does, for a moment ([SoundNote]). Any thread. */
+    /** Briefly explain a cue even when the voice is on ([SoundNote]). Any thread. */
     private fun explain(note: SoundNote?) {
-        if (note == null || UserSettings.state.value.voice) return
+        if (note == null) return
         noteJob?.cancel()
         DriveState.note(note)
         noteJob = scope.launch {
@@ -753,14 +797,25 @@ class DriveService : Service(), LocationListener {
     }
 
     /** Like Coyote: while over the limit near a radar, beeps get faster and clearer as it gets closer ([DangerBeeps]). */
-    private fun dangerBeep(radar: Triple<Long, Double, Double>) {
-        val (seenMs, distanceM, speedMps) = radar
-        if (hidden || practice) return
+    private fun dangerBeep(radar: Danger) {
+        if (destroyed || hidden || practice) return
         if (!UserSettings.state.value.dangerBeeps || sounds.speaking) return // never over the voice
-        dangerBeeps.next(SystemClock.elapsedRealtime(), seenMs, distanceM, speedMps)?.let(sounds::beep)
+        dangerBeeps.next(SystemClock.elapsedRealtime(), radar.seenMs, radar.distanceM, radar.speedMps, radar.id)?.let(sounds::beep)
+    }
+
+    /** Main thread. Silence even a beep already playing before the activity goes away. */
+    private fun pauseDrive() {
+        destroyed = true
+        UiSound.hush()
+        sounds.shutdown()
+        ducker.shutdown()
+        UserSettings.savePause(this, DriveState.pause(recorder?.name.orEmpty(), demoNext))
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     override fun onDestroy() {
+        if (current === this) current = null
         destroyed = true
         runCatching { awake?.release() }
         awake = null
@@ -779,7 +834,9 @@ class DriveService : Service(), LocationListener {
             // already past its checks may have posted the notification again: it goes with the drive.
             driveExecutor.execute {
                 trip?.close()
-                runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID) }
+                if (current == null) {
+                    runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID) }
+                }
             }
             AlertSounds.drive = null
             sounds.shutdown()
@@ -787,7 +844,7 @@ class DriveService : Service(), LocationListener {
             NowPlaying.stop()
             if (practice && !demo) PracticeSilence.restore(this)
             // In front, its window says it.
-            if (updateWaits && !MainActivity.inFront) {
+            if (updateWaits && UserSettings.paused.value == null && !MainActivity.inFront) {
                 UpdateNotice.told(this)
                 UpdateNotice.post(this)
             }
@@ -799,7 +856,9 @@ class DriveService : Service(), LocationListener {
         if (demo) SkyWatch.demo(false)
         DriveState.stopped()
         // The phone rests here now: the next ride is seen from this place.
-        if (started) Motion.rest(this)
+        if (started) {
+            if (UserSettings.paused.value != null) Motion.sync(this) else Motion.rest(this)
+        }
         super.onDestroy()
     }
 
@@ -927,9 +986,9 @@ class DriveService : Service(), LocationListener {
         "Tronçon : moyenne ${it.averageKmh.toInt()}, limite ${it.limitKmh} · encore ${"%.1f".format(it.remainingM / 1_000).replace('.', ',')} km"
     }
 
-    /** "Itinéraire de contrôle · 12 km", whole kilometers so it changes rarely. */
+    /** Same compact distance as on the drive screen. */
     private fun zoneText(s: DriveSnapshot): String? =
-        s.zone?.let { "Itinéraire de contrôle · ${(it.remainingM / 1_000).toInt().coerceAtLeast(1)} km" }
+        s.zone?.let { "Zone radar · ${zenith.core.Cockpit.zoneDistance(it.remainingM)}" }
 
     private fun createChannel() {
         val channel = NotificationChannel(CHANNEL_ID, "Conduite", NotificationManager.IMPORTANCE_LOW)
@@ -937,6 +996,22 @@ class DriveService : Service(), LocationListener {
     }
 
     companion object {
+        // Set and cleared on the main thread. The old recorder also checks it before removing a notice.
+        @Volatile
+        private var current: DriveService? = null
+        private const val ACTION_RESUME = "zenith.app.RESUME"
+
+        fun pause(): Boolean {
+            val service = current?.takeIf { !it.destroyed && !it.practice && !it.hidden } ?: return false
+            service.pauseDrive()
+            return true
+        }
+
+        fun resume(context: Context) {
+            if (UserSettings.paused.value == null || DriveState.running.value || !canLocate(context)) return
+            ContextCompat.startForegroundService(context, Intent(context, DriveService::class.java).setAction(ACTION_RESUME))
+        }
+
         private const val CHANNEL_ID = "drive"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "zenith.app.STOP"
@@ -994,6 +1069,7 @@ class DriveService : Service(), LocationListener {
          * would give the drive no location; the caller then asks for a tap instead.
          */
         fun startAuto(context: Context) {
+            if (UserSettings.paused.value != null) return
             if (DriveState.running.value || !canLocate(context)) return
             check(locatesInBackground(context)) { "no background location" }
             context.startForegroundService(Intent(context, DriveService::class.java).setAction(ACTION_AUTO))
@@ -1001,6 +1077,7 @@ class DriveService : Service(), LocationListener {
 
         /** Phone riding in a vehicle ([Motion]): throws when Android forbids the start. */
         fun startMotion(context: Context, seenFromAfar: Boolean) {
+            if (UserSettings.paused.value != null) return
             if (DriveState.running.value || DriveState.waiting.value || !canLocate(context)) return
             context.startForegroundService(Intent(context, DriveService::class.java).setAction(ACTION_MOTION).putExtra(EXTRA_AFAR, seenFromAfar))
         }

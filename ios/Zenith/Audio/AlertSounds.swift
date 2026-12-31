@@ -42,6 +42,7 @@ final class AlertSounds {
 
     /** The one sounding first, then those that wait. */
     private var alerts: [Alert] = []
+    private var currentBeep: AVAudioPlayer?
     /** The alerts' players by sound and silence before it, made once. */
     private var players: [String: AVAudioPlayer] = [:]
     /** When Zenith's last sound ended on Bluetooth: the link is still awake for a moment. */
@@ -76,6 +77,7 @@ final class AlertSounds {
         let settings = SettingsStore.shared
         let said = settings.voice ? text : nil
         guard tone != nil || said != nil else { return }
+        stopBeep()
         let focus = AudioFocus.shared
         let bluetooth = focus.bluetooth
         let alert = Alert(tone: tone, text: said, pause: settings.pauseMusic, leadMs: leadMs(bluetooth), bluetooth: bluetooth)
@@ -111,15 +113,22 @@ final class AlertSounds {
         let lead = leadMs(bluetooth)
         let lengthMs = Int(beep.tone.lengthMs) + lead
         focus.duckFor(durationMs: lengthMs, holdMs: Int(Bridge.shared.dangerMaxMs()) + 1_000, pause: SettingsStore.shared.pauseMusic)
-        sound(player(beep.tone, leadMs: lead), gain: beepGain(softDb: beep.softDb))
+        currentBeep = player(beep.tone, leadMs: lead)
+        sound(currentBeep, gain: Bridge.shared.dangerGain(speed: speed, volume: volume, softDb: beep.softDb))
         if bluetooth { bluetoothUntil = Date().addingTimeInterval(Double(lengthMs) / 1000) }
     }
 
     /** The driver ignored a radar: the alert under way and those waiting stop now. */
     func hush() {
+        stopBeep()
         let all = alerts
         alerts = []
         all.forEach(stop)
+    }
+
+    func stopBeep() {
+        currentBeep?.stop()
+        currentBeep = nil
     }
 
     func shutdown() {
@@ -199,7 +208,7 @@ final class AlertSounds {
         player?.play()
     }
 
-    private var speed: Int32 { Int32(DriveModel.shared.snapshot?.speedKmh ?? -1) }
+    private var speed: Int32 { Int32(DriveModel.shared.shownSpeed ?? -1) }
 
     private var volume: Double { Double(AVAudioSession.sharedInstance().outputVolume) }
 

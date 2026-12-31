@@ -103,7 +103,7 @@ Ce qu'il a refusé (ne pas y revenir) :
 
 Le portrait couché, sur le modèle de CarPlay. Constantes dans `DriveScreen.kt`, mêmes valeurs en Swift.
 
-- **Dock à gauche**, 96 dp/pt (`DOCK_WIDTH` / `dockWidth`). En conduite, de haut en bas : l'heure, la batterie dessous, des **tuiles** carrées (Waze et Maps : leur vraie icône, leur nom dessous ; musique : la pochette, et dessous une petite capsule « titre suivant », `DockNext`), et **Arrêter en bas** : c'est la barre de l'accueil (`ActionBar`, `docked`), qui se resserre jusqu'au pied du dock. À l'accueil, pas de dock. Tuiles de 44 à 64 selon la hauteur ; elles arrivent une à une après l'atterrissage. Vite ou en alerte, Waze et Maps se replient, la pochette remonte et « Arrêter » se resserre (42 de haut).
+- **Dock à gauche**, 96 dp/pt (`DOCK_WIDTH` / `dockWidth`). En conduite, de haut en bas : l'heure, la batterie dessous, des **tuiles** carrées (Waze et Maps : leur vraie icône, leur nom dessous ; musique : la pochette, et dessous une petite capsule « titre suivant », `DockNext`), puis **Pause** et **Arrêter** fixes. Seul le haut défile si nécessaire. Pas de dock à l’accueil. Vite ou en alerte, Waze et Maps se replient, la pochette remonte et « Arrêter » se resserre (42 de haut).
 - **Pas de lecteur sur la scène : la musique a sa page** (`MusicPage`). Un appui sur la pochette du dock l'ouvre (anneau blanc autour de la tuile) : le Canvas prend tout le panneau (`whole`), la carte, la météo, l'anneau et les puces s'effacent ; par-dessus, « ‹ Carte » en haut à gauche, la vitesse et le panneau de limite en petit en haut à droite, et en bas le titre (28), l'artiste, le cœur, la barre de lecture et précédent / lecture (64) / suivant. « ‹ Carte » ou un second appui sur la pochette revient à la carte. Elle se ferme seule dès qu'une alerte arrive, sans musique, à l'arrêt de la conduite ou si l'écran passe en portrait. Pendant une alerte la pochette ne l'ouvre pas (bouton muet, petite vibration « non »). Rien ne joue : tuile « Musique » à note, qui ouvre l'appli de musique.
 - **La scène dans un panneau** aux coins arrondis (rayon 28, à 8 des bords, liseré fin ; `PANEL_RADIUS`, `PANEL_GAP`). Dedans : **la carte près du dock** (66 % du panneau, `LAND_MAP_WIDTH` ; voiture à 30 % de la largeur, `LAND_CAR_X`), fondue dans **le Canvas à droite** (62 % du panneau, 85 % en mode musique : `LAND_CANVAS_WIDTH`, `LAND_CANVAS_WIDE`), et **la vitesse par-dessus le Canvas** (voir ci-dessous). Puces en haut à gauche du panneau.
 - **Le paysage suit le moment comme le portrait** (mêmes seuils, `Cockpit.Scene.ringAcross` et `roomAcross`) : l'anneau fait 55 % de la plus grande taille possible à l'arrêt, 76 % sur la route, 90 % en alerte (avec l'ombre douce), 100 % vite (400 au plus), et glisse du bord droit vers le milieu en grandissant. À l'arrêt, la carte et le Canvas ont donc la place.
@@ -119,7 +119,7 @@ Le portrait couché, sur le modèle de CarPlay. Constantes dans `DriveScreen.kt`
 
 ## Île d'alerte (`AlertIsland`, règles dans `core/Island.kt`)
 
-- **Voix coupée** : l'île dit 4 s pourquoi un son vient de sonner (`NOTE`, une cloche et une phrase courte), voir `alertes.md`, « Un son sans la voix ».
+- Avec ou sans voix, l'île explique le bip 4 s (`NOTE`, voir `alertes.md`).
 - Une île noire sort de la caméra et dit ce qui compte : approche (genre, distance, barre orange, petit panneau ; « sens non vérifié » s'il n'est pas connu), « Ralentis » (grand, rouge, « 18 km/h au-dessus »), tronçon (moyenne, reste), « Radar passé » 2,5 s (vert, rouge si flash probable), danger de la route (`HAZARD`, jaune, compacte, après les radars).
 - **« Ignorer »** : pastille noire de 136 × 48 juste sous l'île d'un radar, sur la carte. Touchée, l'île devient « Radar ignoré » avec « Annuler » 5 s (`IGNORED`). Règles : `alertes.md`, « Ignorer un radar ».
 - **Au repos, toujours là** (portrait) : vitesse à gauche de la caméra ; à droite le prochain radar, sinon la limite. Comme la Dynamic Island devant Waze ; heure et batterie restent à côté. Seulement autour d'une caméra au milieu.
@@ -127,7 +127,7 @@ Le portrait couché, sur le modèle de CarPlay. Constantes dans `DriveScreen.kt`
 - Finition Android : noir pur, sans trait, reflet ni lumière dessous (ils trahissaient le trou de la caméra). Grandie, ses coins restent dans ceux de l'écran (`cornerSafeTop` ; rayon supposé de 32 dp avant Android 12).
 - **Trop vite près d'un radar** : en plus de « Ralentis », une lumière rouge douce respire depuis l'île (`DangerGlow`, dégradé radial, 0,9 s par battement), sans trait.
 - **Radar passé** (`RadarPassWave`) : une bande de lumière balaie l'écran de haut en bas, comme sous un portique, verte (rouge si le radar aurait flashé) ; pareil en fin de tronçon.
-- Le prochain radar reste visible sur la carte (épingle). Les itinéraires de contrôle n'ont pas d'île : puce « Itinéraire de contrôle · 12 km ».
+- Le prochain radar reste visible sur la carte (épingle). L’itinéraire de contrôle a sa puce « Zone radar » avec route orange et distance restante.
 
 ## Carte (`DriveMap`)
 

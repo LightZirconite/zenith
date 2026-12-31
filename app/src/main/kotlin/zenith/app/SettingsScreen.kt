@@ -173,7 +173,7 @@ fun SettingsScreen(
                 Section("Voix") {
                     ToggleRow(
                         "Annonces vocales",
-                        "Une voix dit les alertes. Désactivé : des bips, et quelques mots à l'écran",
+                        "La voix accompagne les bips. Même sans la voix, l’écran explique les alertes.",
                         settings.voice,
                         icon = Glyphs.voice,
                         tint = Color(0xFF5E5CE6),
@@ -221,7 +221,7 @@ fun SettingsScreen(
                         onChange { it.copy(dangerBeeps = on) }
                     }
                     Divider()
-                    ToggleRow("Résultat au passage", "« Flash probable » si tu étais trop vite, et ta moyenne en fin de tronçon", settings.passResult, icon = Glyphs.check, tint = Color(0xFF30D158)) { on ->
+                    ToggleRow("Résultat au passage", "Deux notes quand tu passes le radar, « Flash probable » si tu étais trop vite et ta moyenne en fin de tronçon", settings.passResult, icon = Glyphs.check, tint = Color(0xFF30D158)) { on ->
                         onChange { it.copy(passResult = on) }
                     }
                 }

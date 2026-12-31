@@ -42,7 +42,7 @@ struct PipScreen: View {
     var weather: SkyLook = .clear
     /** "GPS perdu" / "Localisation désactivée": no speed, and this in the radar's pill. */
     var outage: String? = nil
-    /** Why a sound was just heard without the voice, in the radar's pill for a moment. */
+    /** Why a sound was just heard, in the radar's pill for a moment. */
     var note: SoundNote? = nil
 
     var body: some View {

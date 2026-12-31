@@ -10,6 +10,31 @@ class DemoDriveTest {
     private val events = snaps.flatMap { it.events }
 
     @Test
+    fun `pause keeps the next demo fix and the totals but no movement or time during the gap`() {
+        val trip = TripStats()
+        val a = LatLon(45.0, 5.0)
+        val b = LatLon(45.002, 5.0)
+        trip.add(0, a, 80, 1)
+        trip.add(10_000, b, 60, 0)
+        val pause = requireNotNull(TripStats.readPause(trip.pause("DEMO", "", 11)))
+        assertEquals("demo", pause.origin)
+        assertEquals(11_000L, demo.fixes[pause.demoNext].timeMs)
+        pause.trip.add(100_000, a, 70, 0)
+        pause.trip.add(120_000, LatLon(45.003, 5.0), 70, 1)
+        val again = requireNotNull(TripStats.readPause(pause.trip.pause("car", "2026-12-30_10-20-00", 0)))
+        val recap = requireNotNull(again.trip.summary())
+        assertEquals(556.0, recap.distanceM, 2.0)
+        assertEquals(30_000L, recap.durationMs)
+        assertEquals(80, recap.maxKmh)
+        assertEquals(2, recap.radarsPassed)
+        assertEquals("2026-12-30_10-20-00", again.recording)
+        assertEquals(null, TripStats.readPause(trip.pause("hand", "../other", 0)))
+        assertEquals(null, TripStats.readPause("broken"))
+        assertEquals(44f, Cockpit.dockTile(320f))
+        assertEquals(64f, Cockpit.dockTile(600f))
+    }
+
+    @Test
     fun `lasts about three minutes on the D 107`() {
         assertTrue(demo.fixes.size in 150..270, "${demo.fixes.size} s")
         val onRoad = snaps.drop(5).count { it.road?.segment?.name == "D 107" }
@@ -25,6 +50,19 @@ class DemoDriveTest {
         assertEquals(mapOf("demo-1" to true, "demo-2" to false, "demo-3>start" to false, "demo-3" to false), passed)
         assertTrue(events.any { it is AlertEvent.LimitChanged && it.fromKmh == 70 && it.toKmh == 50 })
         assertTrue(snaps.any { it.limitAhead?.limitKmh == 50 })
+    }
+
+    @Test
+    fun `one confirmation per radar including the clean one and only one at the end of the section`() {
+        val confirmations = events.filter { Announcer.plan(it)?.cue == AlertTone.PASSED }
+        assertEquals(listOf("demo-1", "demo-2", "end"), confirmations.map {
+            when (it) {
+                is AlertEvent.Passed -> it.radar.id
+                is AlertEvent.SectionEnded -> "end"
+                else -> error("Unexpected confirmation: $it")
+            }
+        })
+        assertTrue(confirmations.none { Announcer.plan(it, AnnouncePrefs(passResult = false)) != null })
     }
 
     @Test

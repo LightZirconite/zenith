@@ -122,12 +122,18 @@ enum UiSound {
         }
     }
 
+    /** Stop even the tail of a button sound already queued before Pause. */
+    static func hush() {
+        let players = pools.values.flatMap { $0 }
+        voice.async { players.forEach { $0.stop() } }
+    }
+
     /** Plays [kind] (if the setting allows) and gives a haptic tick; [long]: a long press. */
     static func play(_ kind: Kind, long: Bool = false) {
         touch(kind, long: long)
         guard SettingsStore.shared.uiSounds, let data = wavs[kind] else { return }
         // The driving-test practice cuts every sound, the buttons' too (the touch's tick stays).
-        if DriveModel.shared.practicing { return }
+        if DriveModel.shared.practicing || DriveModel.shared.paused != nil { return }
         var pool = pools[kind] ?? []
         let player: AVAudioPlayer
         if let free = pool.first(where: { !$0.isPlaying }) {

@@ -585,7 +585,7 @@ private fun RestRow(s: DriveSnapshot?, side: Dp) {
     }
 }
 
-/** Why a sound was just heard, the voice being off: a bell, a few words, under the camera; on two lines rather than cut. */
+/** Why a sound was just heard: a bell, a few words, under the camera; on two lines rather than cut. */
 @Composable
 private fun NoteRow(note: SoundNote) = UnderCamera(NOTE_ROW) {
     Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
