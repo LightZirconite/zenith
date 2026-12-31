@@ -4,7 +4,7 @@
     release_notes.py [PREVIOUS_COMMIT_OR_TAG] > notes.md
 
 Only what the driver notices goes in: `feat:` (Nouveautés), `fix:` (Corrections), `perf:`
-(Améliorations), and only commits that touch the apps (`app/`, `ios/`, `core/`, `core-ios/`): the
+(Améliorations), and only commits that touch the apps (`app/`, `ios/`, `core/`, `core-ios/`, `web/`): the
 data pipeline and the CI stay out, like `docs:`, `chore:`, `refactor:`, `test:` and merges. The
 scope `feat(ios):` is dropped. Without a usable previous commit (the first iPhone build with this
 script), the last Android version's tag stands in; without one either, only the last commit counts. The app reads the result with `core/ReleaseNotes` (the "what's new"
@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 SECTIONS = (("feat", "Nouveautés"), ("fix", "Corrections"), ("perf", "Améliorations"))
-APPS = ("app", "ios", "core", "core-ios")
+APPS = ("app", "ios", "core", "core-ios", "web")
 TITLE = re.compile(r"^(?P<type>[a-z]+)(\([^)]*\))?!?:\s*(?P<text>.+)$")
 
 
@@ -46,6 +46,11 @@ def main() -> int:
         titles = git("log", "--no-merges", "--format=%s", span, "--", *APPS).splitlines()
     except subprocess.CalledProcessError:
         titles = git("log", "-1", "--format=%s").splitlines()
+    sys.stdout.write(sections(titles))
+    return 0
+
+
+def sections(titles: list[str]) -> str:
     found: dict[str, list[str]] = {}
     for title in reversed(titles):  # oldest first
         m = TITLE.match(title.strip())
@@ -63,8 +68,7 @@ def main() -> int:
             lines += [f"## {section}"] + [f"- {item}" for item in items] + [""]
     if not lines:
         lines = ["## Améliorations", "- Petites améliorations et corrections", ""]
-    sys.stdout.write("\n".join(lines))
-    return 0
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":

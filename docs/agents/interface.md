@@ -6,10 +6,10 @@ Fichiers : Android `app/src/main/kotlin/zenith/app/` ; iPhone `ios/Zenith/UI/` (
 
 ## À ne pas casser
 
-- **Android et iPhone identiques** : mêmes noms, mêmes durées, mêmes couleurs, mêmes sons, mêmes textes. Toute retouche d'écran se fait des deux côtés dans le même travail.
+- **Android, iPhone et Web identiques** : mêmes noms, mêmes durées, mêmes couleurs, mêmes sons, mêmes textes. Toute retouche d'écran se fait sur les trois versions dans le même travail.
 - **Rien d'interactif n'est figé** : chaque bouton passe par `tap` (pression liquide, vibration légère).
 - **Les règles d'écran vont dans `core`** (`Cockpit`, `Island`, `Sky`…) avec des tests, et valent pareil sur l'écran de conduite et dans la petite fenêtre. Ne pas les réécrire en Compose ni en Swift.
-- **Couleurs par le thème** : tout écran passe par `zen` (Android) / `Zen` (iPhone), jamais un blanc ou un noir écrit en dur, sauf ce qui reste sombre exprès (voir « Thème »).
+- **Couleurs par le thème** : tout écran passe par `zen` (Android) / `Zen` (iPhone) ou les variables de `style.css` (Web), jamais un blanc ou un noir écrit en dur, sauf ce qui reste sombre exprès (voir « Thème »).
 - **Paysage = dock à gauche et scène dans un panneau** (façon CarPlay). Ne pas revenir à une colonne ou un rail de boutons, ni à des boutons au milieu, ni à un lecteur posé sur la scène ou tiré du dock (« dégueulasse ») : la musique a sa page.
 - **Tout l'écran suit le moment** (`Cockpit.Scene`) : ne pas figer la taille de la vitesse, du lecteur ou des boutons.
 - **Aucune carte de radar dans l'écran de conduite** : c'est l'île d'alerte qui parle. **Aucun cadre le long des bords de l'écran** (les coins changent d'un téléphone à l'autre).

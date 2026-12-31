@@ -4,12 +4,12 @@ Fiche pour les agents : modules, workflows GitHub, fichiers publiés et leurs fo
 
 ## À ne pas casser
 
-- **Deux applis natives, un seul cœur** : Android en Kotlin + Compose (`app/`), iPhone en Swift + SwiftUI (`ios/`), logique commune dans `core/` (Kotlin), compilée pour iOS par Kotlin/Native (`core-ios/`). Pas de PWA, pas de Flutter, pas de Compose Multiplatform.
+- **Trois versions, un seul cœur**. Android en Kotlin et Compose, iPhone en SwiftUI avec Kotlin/Native, Web installable en HTML, CSS et Kotlin/JS. Les trois compilent `core/src/main`. Voir [Web](web.md) pour le site statique, les essais et la synchronisation des données.
 - **`core/src/main` est du Kotlin pur** : aucun `java.*`, `javax.*`, `String.format`, `synchronized`, `System.*`. Ce qui exige la JVM va dans `core/src/jvm`.
 - **Aucun serveur.** Les données sont de simples fichiers de la release GitHub `data`, fabriqués par la CI. Supabase, Firebase, Cloudflare D1, VPS : écartés.
 - **La release `data` (et la release `ios`) est prerelease et jamais latest** : sinon `releases/latest/download/zenith.apk` casse.
 - **Seul `main` publie** : `release.yml`, `data.yml` et `radars.yml` lancés sur une autre branche s'arrêtent à leur première étape. Pour compiler une branche : `build-apk.yml` (lancement manuel) et `ios.yml`.
-- **Publication Android seule, sans Mac**, si l’auteur préfère regrouper les changements iPhone pour plus tard. Garder les deux applis à jour dans le code. Mettre `[skip ci]` dans le corps du dernier commit envoyé sur la branche et dans le message de fusion sur `main`. Lancer manuellement `build-apk.yml` sur la branche, puis après validation et fusion, `release.yml` sur `main`. Vérifier qu’aucun `ios.yml` ne démarre. La prochaine publication iPhone reprendra les changements depuis le dernier build de sa source.
+- **Publication Android seule, sans Mac**, si l’auteur préfère regrouper les changements iPhone pour plus tard. Garder les trois versions à jour dans le code. Mettre `[skip ci]` dans le corps du dernier commit envoyé sur la branche et dans le message de fusion sur `main`. Lancer manuellement `build-apk.yml` sur la branche, puis après validation et fusion, `release.yml` sur `main`. Vérifier qu’aucun `ios.yml` ne démarre. La prochaine publication iPhone reprendra les changements depuis le dernier build de sa source.
 - **Formats partagés à garder identiques des deux côtés** : indices de classe de route (`CLASSES` dans `pipeline/build_roads.py` et `core/DataPacks.kt`), genres de danger (`core/HazardKind` et `build_roads.py`), créneaux des voitures radar (`core/PatrolSlots` et `build_patrols.py`).
 - **Une nouvelle clé dans un fichier publié doit être ignorée par les anciennes versions de l'app** (ajout à la fin, jamais de changement de sens d'un champ existant).
 - **`versionCode` = numéro d'exécution de `release.yml`** (`ZENITH_BUILD_NUMBER`). Ne jamais le coder en dur.
@@ -21,10 +21,10 @@ Fiche pour les agents : modules, workflows GitHub, fichiers publiés et leurs fo
 ## Modules et dossiers
 
 ```
-core/      Kotlin pur, testé (66 fichiers de tests) : géo, Kalman, map-matching, horizon routier,
+core/      Kotlin pur, testé : géo, Kalman, map-matching, horizon routier,
            moteur d'alertes, règles FR, lecture des packs et des tuiles, GPX, DrivingSession
            (pipeline déterministe : replay = direct), règles d'écran (Cockpit, Island), démo.
-  src/main   compilé pour Android ET iOS.
+  src/main   compilé pour Android, iOS et Web.
   src/jvm    ce qui exige la JVM : Replay, FieldAudit, LimitAudit, RadarSweep, GpxJvm (relecture GPX),
              Phrases (`./gradlew -q :core:phrases` : tout ce que la voix peut dire), CanvasFinder (cache Canvas), DemoDriveJvm (ressource de la démo).
   src/main/resources/demo/roads_85_19.json   tuile de Corse de la démo, embarquée.
@@ -35,14 +35,15 @@ app/       Android, Compose (app/src/main/kotlin/zenith/app) : couche mince. Dri
            DriveScreen, DriveMap (MapLibre), Welcome, AlertSounds, TripRecorder, Updater…
 ios/       iPhone, SwiftUI : project.yml (XcodeGen), Zenith/ (App, Audio, Core, Drive, Music, Pip, UI),
            ZenithWidget/ (Activité en direct), Shared/ (commun à l'app et au widget).
-sounds/    Les sons des deux applis : tones/ (alertes), ui/ (boutons), voice/ (la voix, un fichier par morceau de phrase).
+web/       Interface Web et adaptateur Kotlin/JS. Assemblage du site statique par package.py.
+sounds/    Les sons des trois versions : tones/ (alertes), ui/ (boutons), voice/ (la voix, un fichier par morceau de phrase).
 pipeline/  Python : build_roads.py, build_radars.py (osm | merge), check_data.py (dernier contrôle avant
            publication), build_patrols.py, harvest_lufop.py, lufop_db.sh ; tests/ (unittest).
 scripts/   release_assets.sh (liste des fichiers d'une release), release_upload.sh (envoi vérifié),
            sounds.py et voice.py (fabriquent sounds/, à la main), voice_caf.py et check_voice.swift (la voix pour iOS),
            release_notes.py (texte « Nouveautés »), baristore_source.py (source de l'iPhone),
            setup-signing.sh (clé de signature, une seule fois).
-.github/workflows/   release, build-apk, ios, data, radars, pipeline.
+.github/workflows/   release, build-apk, ios, web, data, radars, wake, pipeline.
 ```
 
 - `ios/` suit le découpage de `app/` : `DriveEngine` = `DriveService`, `DriveModel` = `DriveState`, etc. Chaque fichier Swift dit en tête de quel fichier Android il est le portage.
@@ -51,13 +52,14 @@ scripts/   release_assets.sh (liste des fichiers d'une release), release_upload.
 - Android : `namespace` et `applicationId` `zenith.app`, `minSdk` 26, `targetSdk` 36, `compileSdk` 37. iOS : identifiant `io.github.lightzirconite.zenith` (extension `.LiveActivity`), iOS 26 minimum, Swift 5.
 - Google Play Services seulement pour la détection de conduite (`play-services-location`) et pour savoir si Play Protect est activé (`play-services-safetynet`, mêmes bibliothèques de base), facultatif.
 
-## Les six workflows
+## Les workflows
 
 | Workflow | Se lance | Fait | Publie |
 |---|---|---|---|
 | `release.yml` | push sur `main` touchant `app/**`, `core/**`, `sounds/**`, `gradle/**`, `*.gradle.kts`, `gradle.properties` ou lui-même ; lancement manuel (refusé hors de `main`) | `:core:test`, lint Android 10, APK signé | release `v0.1.N` marquée latest, avec `zenith.apk` et le texte des nouveautés |
 | `build-apk.yml` | chaque pull request ; lancement manuel sur n'importe quelle branche | `:core:test`, lint Android 10, APK debug | rien : l'APK est un artefact (`zenith-debug-apk`) |
 | `ios.yml` | push (toute branche) ou pull request touchant `ios/**`, `core/src/main/**`, `core-ios/**`, `sounds/**`, `gradle/**`, `*.gradle.kts`, `gradle.properties`, `scripts/baristore_source.py`, les scripts de la voix ou lui-même ; lancement manuel | `:core:test`, framework Kotlin/Native, XcodeGen, IPA non signée | sur un push sur `main` seulement : release `ios` (`zenith-N.ipa`, `zenith.ipa`, `baristore.json`) ; ailleurs un artefact (`zenith-ipa`) |
+| `web.yml` | push sur une des trois versions ou lancement manuel. Après les mises à jour des données si le site est activé | cœur, compilation Kotlin/JS, parité, démo et navigateur | GitHub Pages depuis `main` uniquement après activation explicite. Voir [Web](web.md). |
 | `data.yml` | lancé par la chaîne `radars` quand le manifeste a plus de 7 jours, et le lundi par `wake.yml` ; lancement manuel (refusé hors de `main`) | extrait OSM France → tuiles, `osm_radars.json`, routes des voitures radar, puis fusion des radars ; une fois par mois, caméras OSM des pays voisins | fichiers de la release `data` |
 | `radars.yml` | chaîne qui se relance seule toutes les 3 à 5 h ; `wake.yml` ; push de ce fichier sur `main` ; lancement manuel (refusé hors de `main`) | récolte Lufop (150 requêtes au plus sur 24 h glissantes) puis fusion | `radars.json`, `radars_abroad.json`, `official.json`, `lufop.json.enc` (+ `.bak`) |
 | `wake.yml` | 6 crons par jour et un le lundi ; lancement manuel (sans effet hors de `main`) | lance `radars.yml` ou `data.yml` ; une fois par jour, échoue si leur dernier passage a échoué, pour que GitHub prévienne l'auteur | rien |
@@ -67,7 +69,7 @@ scripts/   release_assets.sh (liste des fichiers d'une release), release_upload.
 - **Numéros de version** : `0.1.N`, où N est le numéro d'exécution du workflow qui publie. Android (`release.yml`) et iPhone (`ios.yml`) ont donc chacun leur compteur : le même commit n'a pas le même numéro sur les deux.
 - **Lint Android 10** (`:app:lintDebug`, dans `release.yml` et `build-apk.yml`) : `NewApi` en erreur sur `app` et sur `core` (`checkDependencies`, plugin `com.android.lint` sur `core`). Tout appel à une API plus récente sans test de version fait échouer la compilation. Le rapport est affiché dans le journal.
 - **`ios.yml`** : runner `xcode-27` (macOS, Xcode 27, SDK d'iOS 27), aucune signature (`CODE_SIGNING_ALLOWED=NO`), projet Xcode généré par XcodeGen (jamais de `.xcodeproj` dans git). Les erreurs de compilation Swift sont regroupées dans l'étape « Build errors » ; l'étape « Core as Swift sees it » affiche ce que Swift voit du pont. Groupe `ios-<branche>` : sur une branche, un nouveau push annule la compilation en cours ; jamais sur `main`.
-- **Identifiant Spotify** : variable de dépôt `SPOTIFY_CLIENT_ID`, donnée par la CI aux deux applis (`BuildConfig` sur Android, `Info.plist` sur iOS). Une PR venue d'un fork ne reçoit ni secrets ni variables : l'appli compilée n'a pas l'identifiant, c'est normal.
+- **Identifiant Spotify** : variable de dépôt `SPOTIFY_CLIENT_ID`, donnée par la CI aux trois versions (`BuildConfig` sur Android, `Info.plist` sur iOS, `config.js` sur le Web). Une PR venue d'un fork ne reçoit ni secrets ni variables : l'appli compilée n'a pas l'identifiant, c'est normal.
 - **Texte des nouveautés** (`scripts/release_notes.py`) : titres des commits `feat:`, `fix:`, `perf:` qui touchent `app/`, `ios/`, `core/`, `core-ios/`, depuis la version précédente (tag `v0.1.*` sur Android, champ `commit` du premier build de la source sur iPhone ; les textes passés y restent dans `history`). Le titre d'un tel commit est donc lu par les conducteurs.
 - **Source de l'iPhone** (`baristore.json`, format AltStore, lue par BariStore et LiveContainer ; `scripts/baristore_source.py`) : les 5 derniers builds y sont listés ; la CI retire de la release les IPA qui n'y sont plus. La source précédente doit se relire avant de publier, sinon le job s'arrête (les anciennes IPA seraient supprimées).
 

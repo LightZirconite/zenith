@@ -2,6 +2,8 @@
 
 [← Documentation](README.md)
 
+**Web** — [Raccourci et différences avec les applis](web.md). La page doit rester visible. Le navigateur ne fournit ni service GPS permanent, ni réveil Bluetooth, ni accès aux lecteurs des autres applis ou au volume système. Les notifications, la boussole, les vibrations et la petite fenêtre dépendent du navigateur.
+
 La colonne iPhone décrit Zenith installé avec BariStore. Dans LiveContainer, [certaines fonctions manquent](livecontainer.md).
 
 | | Android | iPhone |

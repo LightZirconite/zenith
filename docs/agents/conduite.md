@@ -24,7 +24,7 @@ Les règles de décision sont dans `core/` et valent pour Android et iOS ; ce qu
 - Service de premier plan (type `location`). Il traite chaque point sur son propre fil (`zenith-drive`, un point après l'autre) : l'horizon routier et l'écriture du GPX n'encombrent pas l'interface.
 - **GPS aussi vite que le récepteur le permet, écran allumé** (`minTime` 0 : 1 Hz sur la plupart des téléphones, plus sur certains) ; écran éteint, une position par seconde (`SCREEN_OFF_EVERY_MS`), le rythme des alertes. GPS absent de l'appareil : repli sur le réseau, sans planter.
 - **Vitesse réactive** : le grand chiffre (écran et petite fenêtre) vient de `DriveState.liveSpeed`, calculé sur le fil principal dès le point reçu, sans attendre l'horizon routier. Un Doppler précis est affiché tel quel (`core/SpeedStabilizer`, voir `docs/agents/alertes.md`).
-- **Le moteur ne reçoit qu'un point toutes les 900 ms au plus** (`PIPELINE_EVERY_MS`) : `MotionGate`, `ParkDetector`, le GPX et les alertes supposent environ une seconde entre deux points. Si le fil de conduite prend du retard, un point plus ancien est sauté pour le plus récent (`queuedFixes`).
+- **Un point toutes les 900 ms au plus** pour le moteur et le GPX (`SpeedStabilizer.pipelineDue` partagé). La vitesse suit chaque point. Android et iOS sautent les anciens points en retard (`queuedFixes`).
 - **Téléphone gardé éveillé** : `PARTIAL_WAKE_LOCK` (`zenith:drive`, permission `WAKE_LOCK`) pris au départ d'une vraie conduite, rendu à l'arrêt, 12 h au plus si le service est tué sans prévenir. Certains téléphones (Samsung, Xiaomi) laissent un service de premier plan s'assoupir entre deux positions, écran éteint. Aucune preuve mesurée que ça manquait.
 - **Durées sur l'horloge depuis le démarrage** (`elapsedRealtime`) : un autoradio sans pile d'horloge avance de plusieurs heures quand le réseau arrive, en pleine conduite (arrêt automatique, bips, pluie seraient faussés).
 - **Date d'un point** : un module GPS qui donne une date fausse (compteur de semaines GPS : des années d'écart) est daté par l'horloge du système s'il s'en écarte de plus d'une heure (`Location.fixTimeMs`).
@@ -126,6 +126,8 @@ La mise en page est dans `docs/agents/interface.md`.
 - Certains autoradios n'ont pas le picture-in-picture : tous les appels sont protégés, l'ouverture automatique repasse en plein écran.
 
 ## Données sur le téléphone (`DriveData`)
+
+Pour le navigateur, voir [Web](web.md).
 
 - **`radars.json`** : demandé compressé (`radars.json.gz`, quatre fois plus petit), sinon en clair si la release n'a pas la copie ; gardé en clair sur le téléphone. Rafraîchi s'il a plus de 4 h. Pendant une conduite, réessayé chaque minute tant qu'il manque ou qu'il a plus de 4 h, regardé toutes les 10 min ensuite (sans réseau au départ : parking souterrain, autoradio qui démarre avant le partage de connexion).
 - **`radars_abroad.json`** : téléchargé seulement si la voiture roule dans une tuile absente du manifeste (hors de France), une fois par conduite, rafraîchi après 7 jours, mêmes reprises que `radars.json` après la frontière ; ses radars s'ajoutent à ceux de France.

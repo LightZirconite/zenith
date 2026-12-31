@@ -1,0 +1,370 @@
+import assert from 'node:assert/strict'
+import {once} from 'node:events'
+import {readdir, readFile} from 'node:fs/promises'
+import {createServer} from 'node:http'
+import {createRequire} from 'node:module'
+import {extname, join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+
+const {chromium} = createRequire(import.meta.url)('playwright-core')
+const site = fileURLToPath(new URL('../build/site/', import.meta.url))
+const scope = '/zenith/'
+const mime = {
+    '.html':'text/html; charset=utf-8', '.css':'text/css', '.js':'text/javascript',
+    '.mjs':'text/javascript', '.json':'application/json', '.webmanifest':'application/manifest+json',
+    '.png':'image/png', '.ttf':'font/ttf', '.gz':'application/gzip', '.txt':'text/plain',
+}
+
+// Keep the deployment prefix, including for the worker and its offline cache.
+let updateAvailable = false
+const server = createServer(async (req, res) => {
+    try {
+        const path = new URL(req.url, 'http://127.0.0.1').pathname
+        if (!path.startsWith(scope)) return res.writeHead(404).end()
+        const file = path.slice(scope.length) || 'index.html'
+        let body = await readFile(join(site, file))
+        if (updateAvailable && file === 'sw.js') {
+            body = body.toString().replace('zenith-shell-', 'zenith-shell-new-')
+        }
+        res.writeHead(200, {'Content-Type':mime[extname(file)] || 'application/octet-stream'}).end(body)
+    } catch (error) {
+        res.writeHead(error.code === 'ENOENT' ? 404 : 500).end()
+    }
+})
+
+// The sample tile changes with each data release. Stay away from adjacent tiles.
+const files = await readdir(join(site, 'data'))
+const tile = files.map(name => /^roads_(-?\d+)_(-?\d+)\.json\.gz$/.exec(name)).find(Boolean)
+assert.ok(tile, 'Une tuile de routes est nécessaire au test GPS.')
+const geolocation = {latitude:Number(tile[1])/2 + .25, longitude:Number(tile[2])/2 + .25, accuracy:4}
+const portrait = {width:390, height:844}
+const errors = []
+
+// Listen alongside the app, including for errors caught and reported as messages.
+// Never log coordinates, GPX records, request URLs or other message payloads.
+function observeWorker() {
+    window.driveEvents = new Set()
+    window.voiceStarted = false
+    const play = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function(...args) {
+        const result = play.apply(this,args)
+        // Hugo's introduction is one recording. Exclude short UI sounds.
+        if (this.buffer?.duration > 1 && this.context.state === 'running') window.voiceStarted = true
+        return result
+    }
+    window.Worker = class extends Worker {
+        constructor(...args) {
+            super(...args)
+            const fail = () => console.error('Erreur du moteur de conduite')
+            this.addEventListener('error', fail)
+            this.addEventListener('messageerror', fail)
+            this.addEventListener('message', ({data}) => {
+                if (data.failed || ['failed', 'warning', 'dataError'].includes(data.type)) fail()
+                if (['point','read','suspended'].includes(data.type)) window.driveEvents.add(data.type)
+                if (data.type === 'state' && data.state.roadsReady) window.driveEvents.add('roads')
+            })
+        }
+    }
+}
+
+function button(page, name) {
+    return page.getByRole('button', {name, exact:true})
+}
+
+async function home(page) {
+    await button(page, 'Démarrer').waitFor()
+    await page.locator('.radars').filter({hasText:/[1-9][\d\s]* radars/}).waitFor()
+}
+
+async function welcome(page, context, origin) {
+    const heading = name => page.getByRole('heading', {name, exact:true}).waitFor()
+    await heading('Bienvenue')
+    await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated')
+    await button(page, 'Continuer').click()
+    await heading('Ta position')
+    await button(page, 'Continuer').click()
+    await button(page, 'Réessayer').waitFor()
+    await page.getByText(/^Autorise la position/).waitFor()
+    await context.grantPermissions(['geolocation'], {origin})
+    await heading('Les notifications')
+    await button(page, 'Continuer').click()
+    await button(page, 'Réessayer').waitFor()
+    await page.getByText(/^Autorise les notifications/).waitFor()
+    await context.grantPermissions(['geolocation', 'notifications'], {origin})
+    if (await page.evaluate(() => typeof window.DeviceOrientationEvent?.requestPermission === 'function')) {
+        await heading('La boussole')
+        await context.grantPermissions(['geolocation', 'notifications', 'accelerometer', 'gyroscope', 'magnetometer'], {origin})
+    }
+    await heading('Zenith sur ton écran d’accueil')
+    // Chromium can offer installation while this screen is already visible.
+    await button(page, /^(Plus tard|Continuer)$/).click()
+    await heading('Tout est prêt')
+    await button(page, "C'est parti").click()
+    await home(page)
+    assert.equal(await button(page,/Mise à jour ·/).count(),0,'La première installation n’est pas une mise à jour.')
+}
+
+async function flight(page) {
+    await page.emulateMedia({reducedMotion:'no-preference'})
+    await button(page, 'Réglages').click()
+    await button(page, 'Écran').click()
+    await button(page, /^Fluidité/).click()
+    await button(page, /^Complète/).click()
+    await button(page.locator('.panel:not([inert])'), 'Retour').click()
+    await page.getByRole('switch',{name:/Animations de départ/}).click()
+    await page.reload()
+    await home(page)
+    await button(page,'Trajet de démo').click({delay:660})
+    await page.locator('#drive.flying').waitFor({state:'attached'})
+    await page.locator('#drive:not(.flying)').waitFor()
+    await localMap(page)
+    await page.setViewportSize({width:1060,height:730})
+    await button(page.locator('.d-dock'), 'Arrêter').click()
+    await page.locator('#drive.returning').waitFor({state:'attached'})
+    await home(page)
+    await page.locator('#drive').waitFor({state:'hidden'})
+    await page.setViewportSize(portrait)
+    await page.emulateMedia({reducedMotion:'reduce'})
+}
+
+async function preferences(page) {
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark')
+    await button(page, 'Réglages').click()
+    await button(page, /^Son et voix/).click()
+    await page.evaluate(() => { window.voiceStarted = false })
+    await button(page, /Écouter/).click()
+    await page.waitForFunction(() => window.voiceStarted)
+    await button(page.locator('.panel:not([inert])'), 'Retour').click()
+    await button(page, /^Apparence/).click()
+    await button(page, /^Clair/).click()
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'light')
+    await button(page.locator('.panel:not([inert])'), 'Retour').click()
+    await button(page, 'Écran').click()
+    await button(page, /^Fluidité/).click()
+    await button(page, /^Minimale/).click()
+    await page.reload()
+    await home(page)
+    await page.locator('html[data-theme=light][data-level=minimal]').waitFor({state:'attached'})
+}
+
+async function localMap(page) {
+    // Wait for paint, not just for the canvas created before the first frame.
+    await page.waitForFunction(() => [...document.querySelectorAll('.d-map canvas')].some(canvas =>
+        canvas.width && canvas.height && canvas.getContext('2d')?.getImageData(
+            canvas.width / 2, canvas.height / 2, 1, 1).data[3] > 0))
+}
+
+async function smallWindow(page) {
+    if (await page.evaluate(() => !!window.documentPictureInPicture)) {
+        await button(page, 'Petite fenêtre').click()
+        await page.waitForFunction(() => {
+            const doc = documentPictureInPicture.window?.document
+            return doc && /^\d+$/.test(doc.querySelector('#reading strong')?.textContent) &&
+                [...doc.querySelectorAll('#map canvas')].some(canvas => canvas.width && canvas.height &&
+                    canvas.getContext('2d')?.getImageData(canvas.width/2, canvas.height/2, 1, 1).data[3])
+        })
+        return true
+    }
+    return false
+}
+async function closeSmallWindow(page) {
+    await page.evaluate(() => documentPictureInPicture.window.close())
+    await page.waitForFunction(() => !documentPictureInPicture.window)
+    await localMap(page)
+}
+
+async function demo(page) {
+    const chip = page.getByText('Démo · trajet simulé', {exact:true})
+    const speed = page.locator('.d-reading b').filter({hasText:/^\d+$/})
+    await button(page, 'Trajet de démo').click()
+    await button(page, 'Démarrer').waitFor()
+    await button(page, 'Trajet de démo').click({delay:650})
+    await chip.waitFor()
+    await speed.waitFor()
+    await localMap(page)
+    await page.waitForFunction(()=>[...document.querySelectorAll('.d-nav img')].filter(i=>i.naturalWidth).length===4)
+    if (await smallWindow(page)) await closeSmallWindow(page)
+    assert.equal(await page.evaluate(() => driveEvents.has('point')), false, 'La démo a enregistré un trajet.')
+    await button(page, 'Suspendre').click()
+    await button(page, 'Reprendre').waitFor()
+    await page.reload()
+    await button(page, 'Reprendre').click()
+    await chip.waitFor()
+    await speed.waitFor()
+    await page.setViewportSize({width:portrait.height, height:portrait.width})
+    await button(page.locator('.d-dock'), 'Suspendre').waitFor()
+    await localMap(page)
+    await button(page.locator('.d-dock'), 'Arrêter').click()
+    await home(page)
+    await page.setViewportSize(portrait)
+}
+
+async function gps(page, offerUpdate = false) {
+    assert.equal(await page.evaluate(() => driveEvents.has('point')), false, 'La démo a enregistré un trajet.')
+    await page.context().setGeolocation(geolocation)
+    await button(page, 'Démarrer').click()
+    await button(page, 'Suspendre').waitFor()
+    await page.waitForFunction(() => driveEvents.has('point') && driveEvents.has('read') && driveEvents.has('roads'))
+    await page.getByText('Recherche du GPS…', {exact:true}).waitFor({state:'hidden'})
+    await localMap(page)
+    const pip = !offerUpdate && await smallWindow(page)
+    if (!offerUpdate) await page.waitForFunction(()=>document.querySelector('.d-nav img')?.naturalWidth)
+    if (offerUpdate) {
+        updateAvailable = true
+        await page.evaluate(async () => (await navigator.serviceWorker.ready).update())
+        await page.waitForFunction(async () => !!(await navigator.serviceWorker.ready).waiting)
+        assert.equal(await page.getByRole('dialog').count(),0,'La mise à jour interrompt la conduite.')
+    }
+    // Simulate a hidden tab without depending on the window manager of the CI runner.
+    await page.evaluate(() => {
+        driveEvents.clear()
+        Object.defineProperty(document,'hidden',{value:true,configurable:true})
+        document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await page.waitForFunction(() => driveEvents.has('suspended') && !!localStorage.getItem('zenith.paused'))
+    if (pip) {
+        assert.ok(await page.evaluate(() => {
+            const doc = documentPictureInPicture.window.document
+            return doc.querySelector('#reading strong').textContent === '--' &&
+                doc.querySelector('#label').textContent.includes('GPS suspendu')
+        }))
+    }
+    await page.evaluate(() => {
+        delete document.hidden
+        document.dispatchEvent(new Event('visibilitychange'))
+    })
+    // Chromium retains the timestamp of the last simulated fix until the position changes.
+    await page.context().setGeolocation({...geolocation,latitude:geolocation.latitude+.0001})
+    await page.waitForFunction(() => driveEvents.has('point') && driveEvents.has('roads'))
+    if (pip) {
+        await page.waitForFunction(()=>documentPictureInPicture.window.document.querySelector('#reading strong').textContent !== '--')
+        await closeSmallWindow(page)
+    }
+    await button(page, 'Arrêter').click()
+    await home(page)
+    await page.waitForFunction(() => !!localStorage.getItem('zenith.trips') && !localStorage.getItem('zenith.paused'))
+    if (offerUpdate) {
+        await page.getByRole('dialog',{name:'Mise à jour prête'}).waitFor()
+        await Promise.all([page.waitForEvent('load'),button(page,'Mettre à jour').click()])
+        await home(page)
+        assert.equal(await button(page,/Mise à jour ·/).count(),0)
+    }
+}
+
+async function automatic(page) {
+    // A real watchPosition subscription, with successive positions in the same road tile.
+    await page.evaluate(() => driveEvents.clear())
+    for (let i=0;i<9;i++) {
+        await page.context().setGeolocation({...geolocation,latitude:geolocation.latitude+i*.00022})
+        await page.waitForTimeout(1050)
+    }
+    await button(page,'Suspendre').waitFor()
+    await page.waitForFunction(() => driveEvents.has('point'))
+    await page.waitForFunction(() => Number(document.querySelector('.d-reading b')?.textContent)>50)
+    await button(page,'Arrêter').click()
+    await home(page)
+    assert.ok(await page.evaluate(() => Number(localStorage.getItem('zenith.stop')) > 0))
+    for (let i=0;i<5;i++) {
+        await page.context().setGeolocation({...geolocation,latitude:geolocation.latitude-i*.00025})
+        await page.waitForTimeout(150)
+    }
+    assert.ok(await button(page,'Démarrer').isVisible())
+}
+
+async function diagnostics(page) {
+    await page.evaluate(() => window.dispatchEvent(new ErrorEvent('error',{
+        error:new TypeError('private-test'), filename:location.href+'private-test/app.js', lineno:9,
+    })))
+    const report = await page.evaluate(() => localStorage.getItem('zenith.crash'))
+    assert.ok(report.includes('TypeError') && report.includes('app.js ligne 9'))
+    assert.ok(!report.includes('private-test'))
+    await button(page,'Masquer le rapport de plantage').click()
+    assert.equal(await page.evaluate(() => localStorage.getItem('zenith.crash')),null)
+}
+
+const browser = await chromium.launch({executablePath:process.env.CHROME_BIN || '/usr/bin/chromium'})
+try {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const origin = 'http://127.0.0.1:' + server.address().port
+    const url = origin + scope
+    const context = await browser.newContext({
+        locale:'fr-FR', colorScheme:'dark', reducedMotion:'reduce', viewport:portrait, geolocation,
+    })
+    context.setDefaultTimeout(15000)
+    context.on('weberror', () => errors.push('Exception JavaScript'))
+    context.on('console', message => {
+        if (message.type() === 'error') errors.push(message.text() === 'Erreur du moteur de conduite'
+            ? 'Erreur du moteur de conduite' : 'Erreur de console à la ligne ' + message.location().lineNumber)
+    })
+    await context.addInitScript(observeWorker)
+    await context.route(target => target.origin !== origin, route => {
+        const request = new URL(route.request().url())
+        if (request.origin === 'https://itunes.apple.com' && request.pathname === '/lookup' &&
+                ['323229106','585027354'].includes(request.searchParams.get('id'))) {
+            return route.fulfill({json:{results:[{artworkUrl512:'https://test.mzstatic.com/image.png'}]},
+                headers:{'Access-Control-Allow-Origin':'*'}})
+        }
+        if (request.href === 'https://test.mzstatic.com/image.png') {
+            return route.fulfill({path:join(site,'icon.png'),contentType:'image/png',headers:{'Access-Control-Allow-Origin':'*'}})
+        }
+        if (request.origin === 'https://tiles.openfreemap.org') {
+            // An empty online style must keep the actual local roads on screen.
+            return route.fulfill({json:{version:8,sources:{},layers:[{id:'background',type:'background',
+                paint:{'background-color':'#333333'}}]},headers:{'Access-Control-Allow-Origin':'*'}})
+        }
+        if (request.origin === 'https://api.open-meteo.com') {
+            return route.fulfill({json:{current:{precipitation:0, weather_code:0}}, headers:{'Access-Control-Allow-Origin':'*'}})
+        }
+        errors.push('Requête externe inattendue')
+        return route.abort()
+    })
+    await context.grantPermissions([], {origin})
+    const page = await context.newPage()
+    await page.goto(url)
+    await welcome(page, context, origin)
+    await flight(page)
+    await preferences(page)
+    await demo(page)
+    await gps(page,true)
+
+    // A fresh tab with the server shut down rules out both an in-memory page and a network fallback.
+    await page.close()
+    server.close()
+    server.closeAllConnections()
+    await context.setOffline(true)
+    const offline = await context.newPage()
+    const response = await offline.goto(url)
+    assert.ok(response.fromServiceWorker(), 'La page doit provenir du service worker.')
+    await home(offline)
+    await offline.locator('html[data-theme=light][data-level=minimal]').waitFor({state:'attached'})
+    await context.setGeolocation(geolocation)
+    await gps(offline)
+    await button(offline, 'Réglages').click()
+    await button(offline, /^Application/).click()
+    const [download] = await Promise.all([
+        offline.waitForEvent('download'),button(offline,/Dernier trajet/).click(),
+    ])
+    const trip = await readFile(await download.path(),'utf8')
+    assert.ok(download.suggestedFilename().endsWith('.gpx'))
+    assert.ok(trip.includes('</gpx>') && (trip.match(/<trkseg>/g) ?? []).length === 2)
+    assert.equal((trip.match(/<trkpt /g) ?? []).length,2)
+    await download.delete()
+    await button(offline, 'Entraînement au permis').click()
+    await button(offline, 'Essayer sur un trajet simulé').click()
+    await offline.getByText('Entraînement au permis · trajet simulé',{exact:true}).waitFor()
+    await localMap(offline)
+    await button(offline, "Arrêter l'entraînement").click()
+    await home(offline)
+    await automatic(offline)
+    await diagnostics(offline)
+    await context.close()
+    assert.deepEqual(errors, [])
+    console.log('Zenith Web · autorisations, réglages, voix, démo, reprise, rotation, GPS, retour au premier plan, mise à jour, conduite hors ligne, GPX, entraînement, départ automatique et diagnostic vérifiés.')
+} catch (error) {
+    if (errors.length) console.error([...new Set(errors)])
+    throw error
+} finally {
+    if (server.listening) server.close()
+    await browser.close()
+}

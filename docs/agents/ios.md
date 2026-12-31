@@ -6,6 +6,8 @@ La règle commune d'une fonction (alertes, musique, écran…) est dans la fiche
 
 ## À ne pas casser
 
+- Le son du décollage et du retour vient de `core/FlightAudio` via `Bridge.flightAudio`, comme sur Android et le Web. Swift commande les pistes et leur synchronisation.
+
 - **Même appli, autres moyens.** Chaque fichier Swift dit en tête de quel fichier Android il est le portage : mêmes noms, minutages, couleurs, sons et textes. Une modification se fait sur les deux applis dans le même push.
 - **Aucune règle réécrite en Swift.** Règles d'écran (`Cockpit`), moteur d'alertes, textes dits, démo, météo, GPX, choix du lecteur et Canvas viennent du cœur Kotlin par `Bridge`.
 - **Aucune exception Kotlin ne remonte dans Swift** : elle tue l'appli. Tout appel qui peut lever passe par `Bridge`, qui l'attrape.

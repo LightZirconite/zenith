@@ -1,0 +1,36 @@
+@font-face { font-family: Digits; src: url(digits_semibold.ttf); font-weight: 600; font-display: swap }
+@font-face { font-family: Digits; src: url(digits_bold.ttf); font-weight: 700 900; font-display: swap }
+:root {
+    color-scheme: dark;
+    --bg: #07080d; --ink: #fff; --muted: #aaaab2; --blue: #409cff;
+    --green: #30d158; --red: #ff6961; --rim: #ffffff27; --glass: #262630bf;
+    background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, Roboto, "Segoe UI", "Liberation Sans", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent;
+}
+html[data-theme=light] {
+    color-scheme: light;
+    --bg: #f2f2f7; --ink: #111116; --muted: #62626b; --blue: #0069d9;
+    --green: #248a3d; --red: #da3229; --rim: #12122018; --glass: #ffffffc9;
+}
+* { box-sizing: border-box }
+body { margin: 0; overflow: hidden; overscroll-behavior: none; user-select: none; -webkit-user-select: none }
+#sky, #weather, #home, #drive { position: fixed; inset: 0; width: 100%; height: 100% }
+#sky, #weather { pointer-events: none }
+#splash { text-align:center; margin:40vh auto; font-size:42px; font-weight:700 }
+[hidden] { display: none !important }
+button, a { appearance:none; padding:0; border:none; background:none; text-decoration:none; font:inherit;
+    color:inherit; cursor:pointer; touch-action:manipulation; transition:scale .3s cubic-bezier(.2,1.4,.4,1),filter .24s }
+button:active, a:active { scale:1.05; filter:brightness(1.2) }
+button:disabled { opacity:.48; cursor:default }
+.glass, #toast {
+    background: linear-gradient(160deg,#ffffff0f,transparent 58%,#ffffff08),var(--glass);
+    box-shadow:inset 0 0 0 1px var(--rim), inset 0 1px 0 #ffffff31,0 6px 26px #0001;
+    -webkit-backdrop-filter:blur(20px) saturate(1.5); backdrop-filter:blur(20px) saturate(1.5)
+}
+html:not([data-level=full]) .glass { -webkit-backdrop-filter:none; backdrop-filter:none }
+#toast { position:fixed; bottom:calc(env(safe-area-inset-bottom) + 94px); left:50%; transform:translateX(-50%);
+    padding:12px 18px; width:max-content; max-width:90%; border-radius:24px; font-size:15px; font-weight:600;
+    pointer-events:none; text-align:center; z-index:999; background:var(--bg) }
+@media(prefers-reduced-motion:reduce) { button:active, a:active { scale:1 } }

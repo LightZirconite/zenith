@@ -4,6 +4,7 @@
 
 ## Installer
 
+- [Web dans le navigateur ou sur l’écran d’accueil](web.md)
 - [Android](installer-android.md) : Play Protect, Samsung, développeur non vérifié
 - [iPhone avec BariStore](baristore.md) : l'installation complète, où tout fonctionne
 - [iPhone dans LiveContainer](livecontainer.md) : ce qui marche, ce qui manque, et comment le remplacer
