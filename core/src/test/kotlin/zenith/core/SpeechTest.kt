@@ -1,6 +1,9 @@
 package zenith.core
 
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.log10
+import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -26,7 +29,35 @@ class SpeechTest {
         for (clip in recorded) {
             val pcm = VoiceClip.decode(File("../sounds/voice/$clip.ogg").readBytes())
             assertTrue(pcm.size > VoiceClip.RATE / 10 && pcm.any { it > 1000 || it < -1000 }, clip)
+            val level = rms(pcm)
+            VoiceTone.shape(pcm)
+            assertTrue(pcm.all { abs(it.toInt()) <= 32766 }, clip)
+            assertTrue(rms(pcm) / level in 0.95..1.001, clip)
         }
+    }
+
+    private fun rms(pcm: ShortArray, from: Int = 0, to: Int = pcm.size): Double {
+        var sum = 0.0
+        for (i in from until to) sum += pcm[i].toDouble() * pcm[i]
+        return sqrt(sum / (to - from))
+    }
+
+    @Test
+    fun `the s in soixante and ch in chaque soften while vowels stay clear`() {
+        fun checkWord(clip: String, consonantMs: Int, vowelMs: Int) {
+            val original = VoiceClip.decode(File("../sounds/voice/$clip.ogg").readBytes())
+            val voice = original.copyOf()
+            VoiceTone.shape(voice)
+            fun changeDb(ms: Int): Double {
+                val from = ms * VoiceClip.RATE / 1000
+                val to = from + VoiceClip.RATE / 25
+                return 20 * log10(rms(voice, from, to) / rms(original, from, to))
+            }
+            assertTrue(changeDb(consonantMs) in -9.0..-3.0, clip)
+            assertTrue(abs(changeDb(vowelMs)) < 1.5, clip)
+        }
+        checkWord("limite-a-60", 850, 200)
+        checkWord(Speech.clip(Speech.SAMPLE), 3170, 2950)
     }
 
     @Test

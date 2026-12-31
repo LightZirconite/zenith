@@ -32,7 +32,12 @@ enum SoundFiles {
         let parts = Bridge.shared.voiceClips(text: text).compactMap(clip)
         guard !parts.isEmpty else { return nil }
         let gap = [Int16](repeating: 0, count: Int(Bridge.shared.voiceGapMs()) * voiceRate / 1000)
-        return Pcm(samples: Array(parts.joined(separator: gap)), rate: voiceRate, channels: 1)
+        var samples = Array(parts.joined(separator: gap))
+        let shaped = samples.withUnsafeMutableBytes { bytes in
+            Bridge.shared.shapeVoice(buffer: bytes.baseAddress, byteCount: Int32(bytes.count))
+        }
+        if !shaped { NSLog("Zenith voice: playing the original recording") }
+        return Pcm(samples: samples, rate: voiceRate, channels: 1)
     }
 
     /** Opus is always 48 kHz. */

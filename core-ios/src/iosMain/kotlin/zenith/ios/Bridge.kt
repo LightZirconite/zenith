@@ -1,5 +1,11 @@
 package zenith.ios
 
+import kotlinx.cinterop.COpaquePointer
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ShortVar
+import kotlinx.cinterop.get
+import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.set
 import zenith.core.AlertTone
 import zenith.core.AnnouncePrefs
 import zenith.core.AutoStartPause
@@ -78,6 +84,7 @@ import zenith.core.DrivePause
 import zenith.core.UpdateReminder
 import zenith.core.UpdateStep
 import zenith.core.VehicleExit
+import zenith.core.VoiceTone
 import zenith.core.Weather
 import kotlin.math.roundToInt
 
@@ -596,6 +603,16 @@ object Bridge {
     fun voiceClips(text: String): List<String> = Speech.clips(text)
 
     fun voiceGapMs(): Int = Speech.GAP_MS
+
+    /** Borrow the joined Int16 samples only for the duration of this call. */
+    @OptIn(ExperimentalForeignApi::class)
+    fun shapeVoice(buffer: COpaquePointer?, byteCount: Int): Boolean {
+        if (buffer == null || byteCount <= 0 || byteCount % 2 != 0) return false
+        val pcm = buffer.reinterpret<ShortVar>()
+        return runCatching {
+            VoiceTone.shape(byteCount / 2, { pcm[it] }, { i, value -> pcm[i] = value })
+        }.isSuccess
+    }
 
     fun voiceSample(): String = Speech.SAMPLE
 
