@@ -14,11 +14,13 @@ internal fun json(vararg entries: Pair<String, Any?>): dynamic {
 }
 
 @JsExport
-fun layout(width: Float, height: Float, scene: String): dynamic {
+fun layout(width: Float, height: Float, scene: String, pip: Boolean = false): dynamic {
     val wide = width > height
     val home = if (wide) HomeLayout.across(width, height) else HomeLayout.upright(width, height)
     val state = Cockpit.Scene.valueOf(scene)
     val panel = width - 112
+    val pause = Cockpit.suspendWidth(wide, state.fullActions)
+    val bar = minOf(560f, width - 40f) - pause - 8f - (if (pip) 52f else 0f)
     return json(
         "logo" to home.logo, "title" to home.title, "column" to home.column,
         "margin" to home.margin, "bar" to home.bar, "low" to home.low,
@@ -26,7 +28,7 @@ fun layout(width: Float, height: Float, scene: String): dynamic {
         "roomAcross" to state.roomAcross, "mapRoomAcross" to Cockpit.mapRoomAcross(panel, height - 16),
         "fullActions" to state.fullActions, "player" to state.player.name,
         "dashboardInset" to Cockpit.dashboardInset(height), "dockTile" to Cockpit.dockTile(height),
-        "suspendWidth" to Cockpit.suspendWidth(width, wide),
+        "suspendWidth" to pause, "shortcutWidth" to Cockpit.shortcutWidth(bar),
     )
 }
 

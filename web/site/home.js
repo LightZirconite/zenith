@@ -198,7 +198,7 @@ function welcomeWords(page, returning, hint, autoStart) {
   return words
 }
 
-// One page per usable permission. The saved welcome flag only skips the introduction.
+// The welcome flag allows a fresh check on return. It is never proof of access.
 export function createHome(root, app) {
   const settings = () => app.settings
   const level = () => app.level || settings().fluidity
@@ -284,7 +284,37 @@ export function createHome(root, app) {
       registration = null
     }
   }
-  const inspected = inspect()
+  async function restoreAccess() {
+    await inspect()
+    if (!returning || app.paused || document.hidden) return
+    // WebKit can report "prompt" or omit a descriptor even while it supplies data.
+    // Check once per document, including a return from Spotify. Never save a fix.
+    if (!hasLocation() && navigator.geolocation && window.isSecureContext && geoStatus?.state !== 'denied') {
+      try {
+        await requestLocation(true)
+        located = geoStatus?.state !== 'denied' && !retryLocation
+      } catch (reason) {
+        if (reason?.code === 1) retryLocation = true
+      }
+    }
+    if (!hasLocation() || !asksOrientation || oriented || document.hidden ||
+        sensorStatus.some(state => state?.state === 'denied')) return
+    // An existing grant can resolve without a tap. When a gesture is required,
+    // leave the real request to the compass step, including after a revocation.
+    let timer
+    try {
+      const state = await Promise.race([
+        DeviceOrientationEvent.requestPermission(true),
+        new Promise(resolve => { timer = setTimeout(resolve, 900) }),
+      ])
+      if (state === 'granted' && !sensorStatus.some(s => s?.state === 'denied')) oriented = true
+    } catch {
+      // NotAllowedError is expected before the first user gesture.
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  const inspected = restoreAccess()
 
   function check() {
     if (!visible || asking || !pages) return
@@ -309,7 +339,8 @@ export function createHome(root, app) {
     if (needed) {
       if (!pages.includes(needed)) pages.splice(pages.length - 1, 0, needed)
       welcome(needed)
-    } else if (!returning && !shortcutPassed && !installed()) welcome('shortcut')
+    } else if (returning) enter()
+    else if (!shortcutPassed && !installed()) welcome('shortcut')
     else welcome('ready')
   }
 
@@ -327,16 +358,17 @@ export function createHome(root, app) {
     return (await prompt.userChoice).outcome === 'accepted'
   }
 
-  async function requestLocation() {
+  async function requestLocation(restoring = false) {
     // Permission and the first GPS reading can arrive in either order. The
     // browser's own position timeout does not cover waiting for the prompt.
     let timer
     try {
       await new Promise((resolve, reject) => {
         acceptLocation = resolve
-        timer = setTimeout(() => reject({code: 3}), 16000)
+        timer = setTimeout(() => reject({code: 3}), restoring ? 3000 : 16000)
         navigator.geolocation.getCurrentPosition(resolve, reject,
-          { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 })
+          restoring ? { enableHighAccuracy: false, timeout: 2800, maximumAge: 300000 }
+            : { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 })
       })
     } finally {
       clearTimeout(timer)
@@ -724,14 +756,17 @@ export function createHome(root, app) {
     return previous && version && previous !== String(version) && notes
   }
 
+  function idle() {
+    return visible && main && !dialog && !stack && !summary && !document.hidden && !app.paused && !changingSpotify
+  }
+
   function scheduleWindow() {
-    const idle = () => visible && main && !dialog && !stack && !summary && !document.hidden && !app.paused
-    if (windowTimer || !idle()) return
+    if (windowTimer || !idle() || app.updateAtHome()) return
     // Reserve room on first paint so Start never jumps under the driver's finger.
     if (!notesPending() && !app.status.update?.due) return offerSpotify()
     windowTimer = setTimeout(() => {
       windowTimer = null
-      if (!idle()) return
+      if (!idle() || app.updateAtHome()) return
       const { update } = app.status
       if (notesPending()) showNotes()
       else if (update?.due) {
@@ -1304,7 +1339,7 @@ Un appui long sur le logo de l’accueil lance un trajet de démo.`),
     const banners = main.querySelector('.banners')
     if (banners) {
       const next = el('div', 'banners')
-      if (app.status.update) next.append(button('glass', () => { app.haptic(); app.update() }, 'Mise à jour · toucher pour installer'))
+      if (app.status.update && idle() && !app.updateAtHome()) next.append(button('glass', () => { app.haptic(); app.update() }, 'Mise à jour · toucher pour installer'))
       if (app.status.crash) {
         const share = button('', () => { app.haptic(); app.shareCrash() },
           'Zenith s’est fermé la dernière fois · toucher pour partager le rapport')
@@ -1338,7 +1373,7 @@ Un appui long sur le logo de l’accueil lance un trajet de démo.`),
     page = pages = stack = dialog = main = null
     summary = trip
     if (app.status.version && !preference('version')) preference('version', app.status.version)
-    root.replaceChildren()
+    if (!root.querySelector('#splash')) root.replaceChildren()
     root.classList.toggle('still', !app.fluid.idleMoves)
     return inspected.then(() => {
       if (!visible || id !== revision) return
@@ -1410,6 +1445,7 @@ Un appui long sur le logo de l’accueil lance un trajet de démo.`),
 
   return {
     show, refresh, permissionLost, hide,
+    get canRefresh() { return idle() && !missing() },
     get active() {
       return visible && !!main && !app.paused && !stack && !dialog && !document.hidden && !missing()
     },

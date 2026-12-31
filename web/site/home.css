@@ -1,14 +1,21 @@
-/* SpaceBackdrop. Keep the two static glows out of the animation loop. */
-#sky {
+/* At night only SpaceBackdrop (welcome and settings) adds glows behind the stars. */
+#sky { background: #000; }
+#sky.backdrop {
   background:
-    radial-gradient(circle 60vmax at 15% 8%, #0a84ff1f, transparent),
-    radial-gradient(circle 50vmax at 90% 40%, #8e5cff14, transparent), var(--bg);
+    radial-gradient(circle 50vmax at 90% 40%, #8e5cff14, transparent),
+    radial-gradient(circle 60vmax at 15% 8%, var(--sky-blue, #0a84ff1f), transparent), #000;
 }
+html.ios #sky { --sky-blue: #3d8bff1f; }
 html[data-theme=light] #sky {
   background:
-    radial-gradient(circle 60vmax at 15% 8%, #0a84ff2e, transparent),
-    radial-gradient(circle 50vmax at 90% 40%, #8e5cff1a, transparent),
-    linear-gradient(#dde8fa, #eef1f7 45%, #f4f4f8);
+    radial-gradient(circle 50vmax at 90% 40%, var(--day-violet, #8e5cff1a), transparent),
+    radial-gradient(circle 60vmax at 15% 8%, var(--day-blue, #0a84ff2e), transparent),
+    linear-gradient(#dde8fa, #eef1f7 var(--day-mid, 45%), #f4f4f8);
+}
+html.ios[data-theme=light] #sky {
+  --day-violet: #8e5cff0f;
+  --day-blue: #3d8bff1a;
+  --day-mid: 55%;
 }
 #weather {
   -webkit-mask-image: linear-gradient(black, #000d 50%, #0006 75%, transparent 90%);
@@ -59,17 +66,19 @@ html[data-theme=light] #sky {
   margin: auto;
   text-align: center;
 }
+/* Both native columns reserve 32 above the banners and 12 before the trip or bar.
+   The Web-only notice shares the lower spacer and can grow on short screens. */
 #home .home-content {
   display: grid;
   width: 100%;
   justify-items: center;
-  grid-template: 1fr auto auto 1fr auto / minmax(0, 1fr);
+  grid-template: minmax(0, 32px) auto 1fr auto auto 1fr minmax(0, 12px) auto / minmax(0, 1fr);
   overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
 }
 #home .logo-place {
-  grid-area: 2 / 1;
+  grid-area: 4 / 1;
   width: 100%;
   height: calc(var(--home-logo) * .72);
   display: grid;
@@ -106,9 +115,9 @@ html[data-theme=light] #sky {
   animation: zh-glow 2.2s ease-in-out alternate infinite;
 }
 #home .home-logo::after { opacity: 0; animation: zh-bloom 1.6s .6s cubic-bezier(.4,0,.2,1) backwards; }
-#home .home-words { grid-area: 3 / 1; animation: zh-arrive var(--arrive) 40ms both; }
+#home .home-words { grid-area: 5 / 1; animation: zh-arrive var(--arrive) 40ms both; }
 #home .auto-notice {
-  grid-area: 4 / 1;
+  grid-area: 6 / 1;
   align-self: start;
   max-width: 420px;
   color: var(--muted);
@@ -120,11 +129,11 @@ html[data-theme=light] #sky {
 #home .home-words h1 { font-size: var(--home-title); line-height: 1.15; font-weight: 700; letter-spacing: -.023em; }
 #home .radars { font-size: 15px; line-height: 1.3; color: var(--muted); margin-top: 10px; }
 html[data-level=full] #home .radars { animation: zh-mist .16s ease-out 40ms both; }
-#home .radars i { display: inline-block; vertical-align: 2px; width: 7px; height: 7px; border-radius: 50%; margin-right: 8px; }
-#home .fresh { background: var(--green); }
-#home .old { background: #ff9f0a; }
+#home .radars i { display: inline-block; vertical-align: 2px; width: 7px; height: 7px; border-radius: 50%; margin-right: 8px; background: var(--dot); }
+#home .fresh { --dot: var(--green); }
+#home .old { --dot: #ff9f0a; }
 #home .banners {
-  grid-area: 1 / 1;
+  grid-area: 2 / 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -137,7 +146,7 @@ html[data-level=full] #home .radars { animation: zh-mist .16s ease-out 40ms both
 #home .crash { display: flex; align-items: center; border-radius: 12px; }
 #home .crash .dismiss { font-size: 22px; color: var(--muted); min-width: 44px; min-height: 44px; }
 #home .trip {
-  grid-area: 5 / 1;
+  grid-area: 8 / 1;
   width: min(100%, 560px);
   display: grid;
   gap: 2px;
@@ -183,37 +192,48 @@ html[data-level=full] #home .radars { animation: zh-mist .16s ease-out 40ms both
   animation: zh-pulse 2.6s cubic-bezier(.4,0,.2,1) infinite;
   pointer-events: none;
 }
-#home .credits { grid-area: 3 / 1; padding-top: 10px; color: var(--muted); opacity: .75; font-size: 11px; }
+#home .credits { grid-area: 3 / 1; padding-top: 14px; color: var(--muted); opacity: .75; font-size: 11px; line-height: 13px; }
+html.ios #home .credits { padding-top: 10px; color: var(--ink); opacity: .55; }
+html.ios #home .radars { color: color-mix(in srgb, var(--ink) 70%, transparent); line-height: 1.2; }
+html.ios #home .radars i { box-shadow: 0 0 4px var(--dot); }
+html.ios #home .fresh { --dot: #32d74b; }
+html.ios #home .start { color: #000; background: var(--ink); }
+html.ios[data-theme=light] #home .home-face { --ink: #000; color: var(--ink); }
+html.ios[data-theme=light] #home .home-logo { color: #1c1c1e; }
+html.ios[data-theme=light] #home .start { color: #fff; }
+html.ios #home .gear .glyph { width: 22px; height: 22px; }
+html.ios #home .trip { margin-bottom: 10px; }
 #home .across .home-room {
+  --foot: 36px;
   min-height: 100%;
   height: auto;
   overflow: clip;
   max-width: none;
   justify-items: start;
   text-align: left;
-  grid-template: 1fr auto auto auto / var(--home-column) minmax(0, 1fr);
-  padding: 12px 0 36px var(--home-margin);
+  grid-template: 1fr auto auto auto var(--foot) / var(--home-column) minmax(0, 1fr);
+  padding: 0 0 0 var(--home-margin);
 }
 #home .across .home-content { display: contents; }
-#home .across.low .home-room { padding-bottom: 12px; }
+#home .across .banners { grid-area: 1 / 1; }
+#home .across.low .home-room { --foot: 12px; }
 #home .across .logo-place { grid-area: 1 / 2 / -1 / -1; height: 100%; position: relative; }
 #home .across .home-logo { position: absolute; }
-#home .across .home-room:has(.auto-notice:not([hidden])) .logo-place { grid-row-end: 4; }
 #home .across .auto-notice {
   grid-area: 4 / 2;
   justify-self: end;
   align-self: end;
   text-align: right;
-  padding: 0 20px 20px 12px;
+  padding: 0 var(--home-margin) 20px 12px;
   line-height: 16px;
 }
 #home .across .home-words { grid-area: 2 / 1; margin-bottom: 14px; }
 #home .across .trip { grid-area: 3 / 1; }
 #home .across .home-room:has(.trip) .home-words { margin-bottom: 0; }
-#home .across .start-bar { grid-area: 4 / 1; }
+#home .across .start-bar { grid-area: 4 / 1; align-self: end; }
 #home .across .radars { margin: 4px 0 6px; }
 #home .across.low .home-room:has(.trip) .radars { display: none; }
-#home .across .credits { grid-area: 4 / 2; justify-self: end; align-self: end; text-align: right; margin-right: 20px; }
+#home .across .credits { grid-area: 4 / 2; justify-self: end; align-self: end; text-align: right; margin-right: var(--home-margin); }
 #home .arriving :is(.logo-place, .home-words, .auto-notice) { animation: zh-return var(--arrive) .4s both; }
 #home .arriving .start-bar { animation-delay: .55s; }
 #home .arriving .gear { animation: zh-arrive var(--arrive) .65s both; }
@@ -602,7 +622,6 @@ html[data-theme=light] #home.welcoming::before { opacity: .2; }
   #home .items { padding-inline: 12px; }
   #home .welcome-body { padding-inline: 18px; }
   #home .emblem { transform: scale(.9); }
-  #home .home-room { padding-inline: 14px; }
   #home .radars { font-size: 14px; }
   #home .value { font-size: 14px; }
 }
@@ -622,11 +641,12 @@ html[data-theme=light] #home.welcoming::before { opacity: .2; }
 }
 @media (max-height: 500px) and (orientation: portrait) {
   #home .home-room { padding-block: 4px; }
+  #home .home-face:has(.spotify-invite) .logo-place { --home-logo: min(20cqh, 60cqw); }
+  #home .home-face:has(.spotify-invite) h1 { font-size: clamp(28px, 12cqh, var(--home-title)); }
   #home .auto-notice { padding-block: 5px; font-size: 12px; line-height: 15px; }
   #home .trip { padding-block: 8px; margin-bottom: 6px; }
   #home .credits { padding-top: 4px; }
   #home .radars { margin-top: 3px; }
-  #home .home-content { grid-template-rows: auto auto auto auto auto; align-content: safe center; }
 }
 @media (orientation: landscape) and (max-height: 559px) {
   #home .welcome { max-width: 840px; }
@@ -641,6 +661,15 @@ html[data-theme=light] #home.welcoming::before { opacity: .2; }
   #home .welcome-actions .proceed { flex: 1; }
   #home .welcome-top { margin-top: 6px; }
 }
+@media (min-width: 541px) {
+  /* Centre the arc over the full height until its lower tip (19% below centre)
+     would meet the notice, including when Spotify leaves less room. */
+  #home .across .home-room:has(.auto-notice:not([hidden])) .logo-place {
+    grid-row-end: 4;
+    height: calc(100% + var(--home-bar) + var(--foot));
+    max-height: max(100%, 200% - var(--home-logo) * .4 - 16px);
+  }
+}
 @media (orientation: landscape) and (max-width: 640px) {
   #home .across .auto-notice { padding: 0 10px 24px 8px; font-size: 12px; line-height: 14px; }
   #home .across .credits { font-size: 10px; margin: 0 10px; padding-top: 0; }
@@ -650,7 +679,7 @@ html[data-theme=light] #home.welcoming::before { opacity: .2; }
 @media (orientation: landscape) and (max-width: 540px) {
   #home .across .home-room {
     padding-inline: 8px;
-    grid-template: 1fr auto auto auto auto auto / 57% minmax(0, 1fr);
+    grid-template: 1fr auto auto auto auto auto var(--foot) / 57% minmax(0, 1fr);
   }
   #home .across .logo-place { grid-row-end: 4; }
   #home .across .auto-notice { grid-area: 5 / 1 / 6 / -1; padding: 8px 0 4px; text-align: center; justify-self: center; }

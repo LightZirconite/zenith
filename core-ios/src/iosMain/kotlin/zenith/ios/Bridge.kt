@@ -438,7 +438,9 @@ object Bridge {
 
     fun sceneRoomAcross(scene: Int): Float = Cockpit.Scene.entries[scene].roomAcross
 
-    fun suspendWidth(width: Float, landscape: Boolean): Float = Cockpit.suspendWidth(width, landscape)
+    fun suspendWidth(landscape: Boolean, full: Boolean): Float = Cockpit.suspendWidth(landscape, full)
+
+    fun shortcutWidth(bar: Float): Float = Cockpit.shortcutWidth(bar)
 
     fun dashboardInset(height: Float): Float = Cockpit.dashboardInset(height)
 

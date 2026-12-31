@@ -2,7 +2,7 @@
 @font-face { font-family: Digits; src: url(digits_bold.ttf); font-weight: 700 900; font-display: swap }
 :root {
     color-scheme: dark;
-    --bg: #07080d; --ink: #fff; --muted: #aaaab2; --blue: #409cff;
+    --bg: #000000; --ink: #fff; --muted: #aaaab2; --blue: #409cff;
     --green: #30d158; --red: #ff6961; --rim: #ffffff27; --glass: #262630bf;
     background: var(--bg); color: var(--ink);
     font-family: -apple-system, BlinkMacSystemFont, Roboto, "Segoe UI", "Liberation Sans", system-ui, sans-serif;

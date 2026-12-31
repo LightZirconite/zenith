@@ -30,7 +30,7 @@ const battery = '<span class="d-battery" hidden><span></span><i></i></span>'
 const stop = button('stop', 'Arrêter', 'Arrêter', 'd-stop')
 const suspend = button('suspend', 'Suspendre', 'Suspendre', 'd-suspend glass')
 const nav = name => `<a href="${name === 'Waze' ? 'https://waze.com/ul' : 'https://www.google.com/maps/'}"
-  target="_blank" rel="noopener noreferrer" class="d-nav d-${name}"><span>${icon('arrow')}</span>${name}</a>`
+  target="_blank" rel="noopener noreferrer" class="d-nav d-${name}" aria-label="${name}"><span>${icon('arrow')}</span>${name}</a>`
 // As on iPhone, the artwork belongs to the navigation apps. Resolve only the
 // two public store IDs, never a location. Keep the labels and dock tiles on failure.
 async function navigationIcons(root) {
@@ -126,9 +126,11 @@ const screen = `
           <span class="d-swipe"></span>${player}
           ${button('open', 'Ouvrir l’appli de musique', `<i>${icon('music')}</i><span>Lance ta musique<small>Spotify · touche pour ouvrir</small></span>`, 'd-prompt')}
         </div>
-        <div class="d-pause-row d-aside">${suspend}
-          ${button('pip', 'Petite fenêtre', icon('pip'), 'd-pip glass')}</div>
-        <div class="d-actions d-aside glass">${nav('Waze')}${stop}${nav('Maps')}</div>
+        <div class="d-bottom d-aside">
+          ${button('pip', 'Petite fenêtre', icon('pip'), 'd-pip glass')}
+          <div class="d-actions glass">${nav('Waze')}${stop}${nav('Maps')}</div>
+          ${button('suspend', 'Suspendre', icon('pause'), 'd-suspend glass')}
+        </div>
       </div>
       <div class="d-page">
         ${button('back', 'Carte', '‹ Carte', 'd-back glass')}
@@ -1073,7 +1075,9 @@ export function createDrive(root, app) {
     property(root,'--ring-room',(layout.roomAcross || .56)*100+'%')
     property(root,'--map-room',(layout.mapRoomAcross || innerWidth*.4)+'px')
     property(root,'--tile',(layout.dockTile || 44)+'px')
-    property(root,'--suspend',(layout.suspendWidth || 140)+'px')
+    property(root,'--suspend',(layout.suspendWidth || 56)+'px')
+    property(root,'--shortcut',(layout.shortcutWidth || 92)+'px')
+    actions.classList.toggle('icons',layout.shortcutWidth < 92)
     root.dataset.level = level
     root.classList.toggle('compact',layout.fullActions === false)
     root.classList.toggle('alerting',alert)
@@ -1102,7 +1106,11 @@ export function createDrive(root, app) {
     weather(showWeather ? s.weather : null,app.fluid,s.speed,music ? focus || 0 : 0,alert)
   }
   function camera() {
-    root.classList.toggle('camera',!across.matches && innerWidth<640 && parseFloat(getComputedStyle(panel).paddingTop)>=54)
+    const top = parseFloat(getComputedStyle(panel).paddingTop)
+    // Safari can lay out the page below the status bar (zero inset) or behind it.
+    root.classList.toggle('system-bar',top>0 || /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+      (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1))
+    root.classList.toggle('camera',!across.matches && innerWidth<640 && top>=54)
   }
   function show(options = {}) {
     clearTimeout(closeTimer)

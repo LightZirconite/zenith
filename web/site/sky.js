@@ -4,8 +4,11 @@ export function createSky(canvas) {
     const home = document.querySelector('#home')
     const wide = matchMedia('(min-width: 840px)')
     const still = matchMedia('(prefers-reduced-motion: reduce)')
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    document.documentElement.classList.toggle('ios', ios)
     const nightInk = ['#ff6b5e', '#9cc8ff', '#fff']
-    const dayInk = ['#d9786e', '#6e8fc8', '#7c8494']
+    const dayInk = ios ? ['#d9a3ae', '#8fa9d6', '#9aa3b5'] : ['#d9786e', '#6e8fc8', '#7c8494']
     let raf, last, visible, fluid, width, height, day, backdrop, moving
     let time = 0
 
@@ -45,10 +48,12 @@ export function createSky(canvas) {
             if (x < -3 || x > width + 3 || y < -3 || y > height + 3) continue
             const near = 1 - item.depth / 1.2
             const shine = .65 + .35 * Math.sin(time * 2.2 + item.phase)
-            ctx.globalAlpha = Math.min(1, (.15 + near * near * 1.1) * shine * fade)
+            const alpha = Math.min(1, (.15 + near * near * 1.1) * shine * fade)
+            // FlightStars groups the iPhone's dots into 16 brightness levels.
+            ctx.globalAlpha = ios ? Math.round(alpha * 16) / 16 : alpha
             ctx.fillStyle = ink[item.ink]
             ctx.beginPath()
-            ctx.arc(x, y, .7 + near * 1.3, 0, Math.PI * 2)
+            ctx.arc(x, y, (ios ? .45 : .7) + near * 1.3, 0, Math.PI * 2)
             ctx.fill()
         }
         ctx.globalAlpha = 1
@@ -58,6 +63,7 @@ export function createSky(canvas) {
         if (!visible || document.hidden || home.classList.contains('resuming')) return
         const settings = home.classList.contains('settings-open')
         backdrop = settings || home.classList.contains('welcoming')
+        canvas.classList.toggle('backdrop', backdrop)
         moving = !still.matches && fluid.idleMoves && !(backdrop && fluid.level !== 'full') && !(settings && wide.matches)
         const ratio = Math.min(2, devicePixelRatio)
         width = innerWidth

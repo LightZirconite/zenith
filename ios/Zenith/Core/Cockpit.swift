@@ -47,8 +47,12 @@ enum Cockpit {
 
     static func zoneDistance(_ metres: Double) -> String { Bridge.shared.zoneDistance(metres: metres) }
 
-    static func suspendWidth(_ width: CGFloat, landscape: Bool) -> CGFloat {
-        CGFloat(Bridge.shared.suspendWidth(width: Float(width), landscape: landscape))
+    static func suspendWidth(landscape: Bool, full: Bool) -> CGFloat {
+        CGFloat(Bridge.shared.suspendWidth(landscape: landscape, full: full))
+    }
+
+    static func shortcutWidth(_ bar: CGFloat) -> CGFloat {
+        CGFloat(Bridge.shared.shortcutWidth(bar: Float(bar)))
     }
 
     static func dashboardInset(_ height: CGFloat) -> CGFloat {

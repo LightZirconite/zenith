@@ -100,6 +100,8 @@ html[data-theme="light"] #drive.resting .d-veil { opacity: .35 }
   text-shadow: 0 0 12px var(--bg);
 }
 #drive .alert-up .d-corner, #drive.on-page .d-corner { opacity: 0 }
+#drive.system-bar .d-corner :is(time,.d-battery) { display: none }
+#drive.camera .d-corner { top: calc(var(--safe-top) + var(--idle-height)) }
 #drive time { font: 600 16px/24px var(--digits); font-variant-numeric: tabular-nums }
 #drive .d-battery { display: inline-flex; gap: 5px; align-items: center; font: 600 14px var(--digits) }
 #drive .d-battery i { width: 23px; height: 12px; position: relative; border: 1px solid var(--dim); border-radius: 3.5px }
@@ -264,16 +266,20 @@ html[data-theme="light"] #drive.resting .d-veil { opacity: .35 }
 #drive .d-limit:not(.snow) .d-flake, #drive .d-limit.snow .d-drop { display: none }
 
 /* The row at the bottom, and its counterpart in the landscape dock. */
-#drive .d-pause-row, #drive .d-actions, #drive .d-strip { pointer-events: auto; flex: none }
-#drive .d-pause-row { display: flex; position: relative; margin-bottom: 8px; border-radius: 99px }
+#drive .d-bottom, #drive .d-strip { pointer-events: auto; flex: none }
+#drive .d-bottom {
+  display: flex; align-items: center; justify-content: center;
+  width: min(100%,560px); gap: 8px; --pip-room: 0px;
+}
+#drive .d-bottom:has(button.d-pip:not([hidden])) { --pip-room: 52px }
 #drive .d-suspend, #drive button.d-pip, #drive .d-stop, #drive .d-actions { border-radius: 99px; font-size: 15px }
 #drive .d-suspend { width: var(--suspend); height: 44px }
+#drive .d-bottom .d-suspend { height: var(--suspend); transition: width var(--glide), height var(--glide) }
 #drive button.d-pip { width: 44px; height: 44px }
-#drive .d-pause-row button.d-pip { position: absolute; left: calc(100% + 10px) }
 #drive .d-actions {
   display: flex;
-  width: 100%;
-  max-width: 560px;
+  width: calc(100% - var(--suspend) - 8px - var(--pip-room));
+  min-width: 0;
   height: 56px;
   align-items: center;
   transition: width var(--glide), height var(--glide), opacity var(--fade);
@@ -281,7 +287,9 @@ html[data-theme="light"] #drive.resting .d-veil { opacity: .35 }
 }
 #drive .d-stop { height: 100%; color: var(--stop); font-size: 18px; transition: opacity var(--fade), height var(--glide), transform var(--arrive) }
 #drive .d-actions .d-stop { flex: 1; min-width: 0 }
-#drive .d-actions .d-nav { width: min(32%,112px); height: 100%; font-size: 16px; gap: 8px; position: relative; overflow: hidden; transition: width var(--glide), opacity var(--fade), transform var(--arrive) }
+#drive .d-actions .d-nav { width: var(--shortcut); height: 100%; font-size: 16px; gap: 8px; position: relative; overflow: hidden; transition: width var(--glide), opacity var(--fade), transform var(--arrive) }
+#drive .d-actions.icons .d-nav { font-size: 14px }
+#drive .d-actions.icons .d-nav:has(.loaded) { font-size: 0; gap: 0 }
 #drive .d-actions .d-nav::after { position: absolute; content: ''; height: 22px; width: 1px; right: 0; background: var(--mild) }
 #drive .d-actions .d-Maps::after { left: 0 }
 #drive .d-actions .d-nav span { display: none }
@@ -291,7 +299,7 @@ html[data-theme="light"] #drive.resting .d-veil { opacity: .35 }
   #drive .d-actions .d-nav { font-size: 14px; gap: 4px }
   #drive .d-actions .d-nav span.loaded { width: 22px; height: 22px }
 }
-#drive.compact .d-actions { width: 42%; height: 42px }
+#drive.compact .d-actions { width: max(76px, (100% - var(--suspend) - 8px - var(--pip-room)) * .42); height: 42px }
 #drive.compact .d-actions .d-nav { width: 0; opacity: 0; pointer-events: none }
 #drive.compact .d-stop { opacity: .7; font-size: 15px }
 #drive .d-dock { display: none }
@@ -359,7 +367,7 @@ html[data-theme="light"] #drive.resting .d-veil { opacity: .35 }
 #drive .d-player .d-playback:enabled:active { scale: 1.12 }
 #drive .d-player .d-like { width: 19px; height: 19px }
 #drive .liked .d-like { color: #1ed760; fill: currentColor }
-#drive.playing .d-play, #drive:not(.playing) .d-pause, #drive:not(.has-music) .d-player, #drive.has-music .d-prompt,
+#drive.playing .d-playback .d-play, #drive:not(.playing) .d-playback .d-pause, #drive:not(.has-music) .d-player, #drive.has-music .d-prompt,
 #drive .d-strip:not([data-form="BIG"]) .d-heart, #drive [data-form="MINI"] [data-action="previous"],
 #drive [data-form="MINI"] .d-title span, #drive [data-form="MINI"] .d-progress { display: none }
 #drive [data-form="MINI"] .d-player { padding-right: 2px }
@@ -475,7 +483,7 @@ html[data-theme="light"] #drive.resting .d-veil { opacity: .35 }
   pointer-events: auto;
   animation: drive-appear var(--arrive) .08s backwards;
 }
-#drive .d-idle { display: none; height: 100%; padding: 0 12px; gap: 4px; font: 700 12px var(--digits) }
+#drive .d-idle { display: none; height: var(--idle-height); padding: 0 12px; gap: 4px; font: 700 12px var(--digits) }
 #drive .d-idle > b { font-size: 16px; color: var(--idle-speed,white) }
 #drive .d-idle i { width: 16px; height: 16px; background: var(--radar); border-radius: 5px; display: grid; place-items: center }
 #drive .d-idle i svg { width: 10px; height: 10px }
@@ -483,8 +491,38 @@ html[data-theme="light"] #drive.resting .d-veil { opacity: .35 }
 #drive .d-idle .d-limit { --sign: 24px }
 #drive [data-mode="NONE"] .d-island { width: 30px; height: 30px; border-radius: 15px; opacity: 0 }
 #drive [data-mode="NONE"] .d-alert { display: none }
-#drive.camera [data-mode="NONE"] { top: 11px }
-#drive.camera [data-mode="NONE"] .d-island { width: min(280px,100% - 136px); height: 37px; opacity: 1; border-radius: 19px }
+/* The hardware stays between the system clock and battery. Only black reaches
+   into that row, with the readings and touch targets below the safe inset. */
+#drive.camera { --idle-height: 37px }
+#drive.camera .d-island-room {
+  --anchor: 11px;
+  --clearance: calc(var(--safe-top) - var(--anchor));
+  top: var(--anchor);
+}
+#drive.camera .d-island {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(circle at top left,transparent 11px,black 12px) calc(50% - 69px) calc(var(--clearance) - 12px) / 12px 12px no-repeat,
+    radial-gradient(circle at top right,transparent 11px,black 12px) calc(50% + 69px) calc(var(--clearance) - 12px) / 12px 12px no-repeat;
+  padding-top: var(--clearance);
+  height: calc(var(--clearance) + var(--height));
+}
+#drive.camera .d-island::before, #drive.camera .d-island::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  background: black;
+}
+#drive.camera .d-island::before {
+  top: 0;
+  left: calc(50% - 63px);
+  width: 126px;
+  height: calc(var(--clearance) + 1px);
+  border-radius: 19px 19px 0 0;
+}
+#drive.camera .d-island::after { inset: var(--clearance) 0 0; border-radius: inherit }
+#drive.camera [data-mode="NONE"] .d-island { --height: var(--idle-height); width: 190px; opacity: 1; border-radius: 19px }
 #drive.camera [data-mode="NONE"] .d-idle { display: flex }
 #drive [data-mode="APPROACH"] .d-alert { padding-bottom: 8px }
 #drive [data-mode="APPROACH"] .d-body { display: flex; margin-top: 6px; min-height: 28px }
@@ -522,6 +560,7 @@ html[data-theme="light"] #drive.resting .d-veil { opacity: .35 }
 #drive :is([data-mode="NOTE"],[data-mode="HAZARD"],[data-mode="IGNORED"],[data-mode="PASSED"]) .d-alert { padding: 0 8px 0 12px }
 #drive :is([data-mode="NOTE"],[data-mode="HAZARD"],[data-mode="IGNORED"],[data-mode="PASSED"]) .d-row { font-size: clamp(11px,5.4cqw,14px) }
 #drive :is([data-mode="NOTE"],[data-mode="HAZARD"],[data-mode="IGNORED"],[data-mode="PASSED"]) .d-row i { width: 23px; height: 23px; border-radius: 50%; color: black }
+#drive [data-mode="IGNORED"] .d-alert { min-height: 48px }
 #drive [data-mode="IGNORED"] .d-row i { color: white; background: #ffffff29 }
 #drive [data-mode="IGNORED"] .d-row button { display: inline-flex }
 #drive [data-mode="IGNORED"] .d-row strong { display: none }
@@ -565,12 +604,18 @@ html[data-theme="light"] #drive.resting .d-veil { opacity: .35 }
     background: linear-gradient(var(--shade),transparent 14%,color-mix(in srgb,var(--bg) 20%,transparent));
   }
   #drive .d-corner { display: block; inset: 12px auto auto 14px; max-width: 56% }
-  #drive .d-corner time, #drive .d-corner .d-battery, #drive .d-strip, #drive .d-actions, #drive .d-pause-row { display: none }
+  #drive .d-corner time, #drive .d-corner .d-battery, #drive .d-strip, #drive .d-bottom { display: none }
   #drive .d-corner .d-chips { margin: 0 }
   #drive .d-column { align-items: end; padding: 0; max-width: none }
   #drive .d-room { width: var(--ring-room); padding: 0 }
   #drive .d-street, #drive .d-ahead { width: min(115%,38vw) }
-  #drive .d-island-room { width: clamp(200px,var(--map-room),100%); top: 8px }
+  #drive .alert-up .d-street { max-width: 100% }
+  /* The panel loses the lateral safe areas, unlike the viewport used by layout(). */
+  #drive .d-island-room {
+    --free: calc(100% - (var(--ring-room) + var(--diameter)) / 2);
+    width: clamp(200px,var(--map-room),var(--free));
+    top: max(8px,var(--safe-top));
+  }
   #drive :is([data-mode="APPROACH"],[data-mode="SLOW_DOWN"],[data-mode="SECTION"]) { --wide: 420px }
   #drive .danger .d-glow { --source: calc(var(--map-room) / 2) }
   #drive .d-dock {
@@ -701,7 +746,7 @@ html[data-theme="light"] #drive.resting .d-veil { opacity: .35 }
 #drive .d-practice button { width: min(460px,100%); color: var(--stop); font-size: 18px; height: 58px; border-radius: 18px; pointer-events: auto }
 
 /* Warp: only the arrival opens a portal. Home recedes without a closing ring. */
-#drive .d-scene { transform-origin: 50% 42% }
+#drive .d-scene { background: var(--bg); transform-origin: 50% 42% }
 #drive .d-flight { display: none; background: #02040b; color: white; isolation: isolate }
 #drive.flying .d-flight, #drive.returning .d-flight { display: block }
 #drive.flying:not(.landing) .d-scene { opacity: 0; pointer-events: none; animation: none }
@@ -734,7 +779,7 @@ html[data-theme="light"] #drive.resting .d-veil { opacity: .35 }
 #drive.landing .d-scene { animation: drive-portal .5s ease-out }
 #drive.landing .d-gauge { animation: drive-zoom var(--arrive) }
 #drive.landing .d-strip { animation: drive-appear var(--arrive) .2s backwards }
-#drive.landing .d-actions { animation: drive-appear var(--arrive) .35s backwards }
+#drive.landing .d-bottom { animation: drive-appear var(--arrive) .35s backwards }
 #drive.returning { pointer-events: none }
 #drive.returning .d-scene { z-index: 1; animation: drive-close .4s var(--flight-lag) ease-out forwards }
 #drive.returning .d-flight { animation: drive-fade .9s calc(.4s + var(--flight-lag)) ease-in-out forwards }
@@ -753,7 +798,7 @@ html[data-theme="light"] #drive.resting .d-veil { opacity: .35 }
   #drive .d-flight button { left: calc(8px + var(--left)); translate: none; width: 80px; height: 52px; font-size: 15px }
 }
 @media (max-width: 560px) and (orientation: landscape) {
-  #drive .d-island-room { width: max(162px,var(--map-room)); left: -4px }
+  #drive .d-island-room { width: clamp(162px,var(--map-room),var(--free)); left: -4px }
   #drive .d-island { width: min(var(--wide),100% - 6px); border-radius: 20px }
   #drive .alert-up .d-gauge { width: min(var(--diameter),max(90px,100cqw - 46px)) }
   #drive .d-page .d-player { padding: 10px 20px }

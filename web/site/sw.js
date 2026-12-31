@@ -1,5 +1,5 @@
 // The packager hashes every shell asset, including this script. An update waits until
-// the last old client closes, or someone accepts it from home outside a drive.
+// the last old client closes, or home applies it outside a drive.
 const version = 'zenith-shell-__HASH__'
 const files = __FILES__
 const root = new URL('./',self.location.href)
@@ -18,6 +18,13 @@ self.addEventListener('activate',event => {
 })
 self.addEventListener('message',event => {
     if (event.data === 'apply') event.waitUntil(self.skipWaiting())
+    if (event.data === 'applyIfAlone') event.waitUntil((async () => {
+        // A second tab may be driving, including one running an older shell.
+        const windows = await self.clients.matchAll({type:'window',includeUncontrolled:true})
+        if (windows.some(w => w.id !== event.source.id && w.url.startsWith(root.href))) {
+            event.source.postMessage({type:'otherWindow'})
+        } else await self.skipWaiting()
+    })())
 })
 self.addEventListener('fetch',event => {
     const url = new URL(event.request.url)

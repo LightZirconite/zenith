@@ -440,23 +440,30 @@ struct DriveScreen: View {
             Color.clear.frame(height: 12)
             musicCard.opacity(aside)
             tripCard
-            if running && f.landed {
-                DrivePauseButton(label: "Suspendre", width: Cockpit.suspendWidth(size.width, landscape: false)) {
-                    DriveEngine.shared.pauseDrive()
+            let driving = running && f.landed
+            let pause = Cockpit.suspendWidth(landscape: false, full: f.moment.fullActions)
+            let room = min(min(size.width, PAGE_MAX_WIDTH) - 40, 560)
+            HStack(spacing: 8) {
+                ActionBar(
+                    running: running,
+                    driving: driving,
+                    full: f.moment.fullActions,
+                    navApps: navApps,
+                    room: max(0, room - (driving ? pause + 8 : 0)),
+                    comingHome: f.comingHome,
+                    onOpenSettings: onOpenSettings
+                )
+                if driving {
+                    Image(systemName: "pause.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Zen.text)
+                        .frame(width: pause, height: pause)
+                        .glass(Circle())
+                        .tap(shape: Circle(), sound: .silent) { DriveEngine.shared.pauseDrive() }
+                        .accessibilityLabel("Suspendre")
+                        .transition(Moves.appear(delay: Moves.turn(1)))
                 }
-                .opacity(aside)
-                .padding(.bottom, 8)
-                .transition(Moves.appear(delay: Moves.turn(1)))
             }
-            ActionBar(
-                running: running,
-                driving: running && f.landed,
-                full: f.moment.fullActions,
-                navApps: navApps,
-                room: min(size.width, PAGE_MAX_WIDTH) - 40,
-                comingHome: f.comingHome,
-                onOpenSettings: onOpenSettings
-            )
             .opacity(aside)
             credits
         }
@@ -570,7 +577,7 @@ struct DriveScreen: View {
             .frame(width: Self.dockWidth, height: full.height)
             .offset(x: safe.leading)
             if driving {
-                DrivePauseButton(label: "Suspendre", width: Cockpit.suspendWidth(size.width, landscape: true)) {
+                DrivePauseButton(label: "Suspendre", width: Cockpit.suspendWidth(landscape: true, full: f.moment.fullActions)) {
                     DriveEngine.shared.pauseDrive()
                 }
                 .opacity(aside)
@@ -1862,7 +1869,7 @@ extension DriveScreen {
             HStack(spacing: 0) {
                 if shortcuts, let first = navApps.first {
                     HStack(spacing: 0) {
-                        NavAppButton(app: first)
+                        NavAppButton(app: first, width: Cockpit.shortcutWidth(room))
                         BarHairline()
                     }
                     .transition(Self.appFold)
@@ -1871,7 +1878,7 @@ extension DriveScreen {
                 if shortcuts, navApps.count > 1 {
                     HStack(spacing: 0) {
                         BarHairline()
-                        NavAppButton(app: navApps[1])
+                        NavAppButton(app: navApps[1], width: Cockpit.shortcutWidth(room))
                     }
                     .transition(Self.appFold)
                 }
@@ -1914,23 +1921,27 @@ extension DriveScreen {
      */
     fileprivate struct NavAppButton: View {
         let app: NavApp
+        let width: CGFloat
 
         var body: some View {
+            let icon = NavAppIcons.shared.image(for: app)
             HStack(spacing: 8) {
-                if let icon = NavAppIcons.shared.image(for: app) {
+                if let icon {
                     Image(uiImage: icon)
                         .resizable()
                         .scaledToFill()
                         .frame(width: 26, height: 26)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
-                Text(verbatim: app.label)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Zen.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                if icon == nil || width >= 92 {
+                    Text(verbatim: app.label)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Zen.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
             }
-            .frame(width: 112)
+            .frame(width: width)
             .frame(maxHeight: .infinity)
             .contentShape(Capsule())
             .tap(shape: Capsule(), sound: .open) { app.open() }

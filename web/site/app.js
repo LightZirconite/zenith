@@ -30,6 +30,7 @@ const weather = weatherFor(document.querySelector('#weather'))
 const theme = matchMedia('(prefers-color-scheme:light)')
 let fluid, readMs, drive, last, worker, workerId = 0, watch, wake, battery, hidden = false, autoWatch
 let home, view, map, mini, miniMap, frame, waiting, lastFrame, lastMap, registration, updating
+let manualUpdate, reloadOnReturn
 let windowId = 0, mapStarted
 let paused = read('paused',null)
 let toastTimer, mapTimer, autoTimer
@@ -52,7 +53,7 @@ function toast(text) {
 const app = {
     get paused(){return !!paused}, get level(){return fluid.level}, get fluid(){return fluid}, get demo(){return !!drive?.demo},
     get hasTrip(){return read('trips',[]).length > 0},
-    settings,status,haptic,toast,save,start,update,deferUpdate,authorized:watchHome,timing:flightTiming(),
+    settings,status,haptic,toast,save,start,update,updateAtHome,deferUpdate,authorized:watchHome,timing:flightTiming(),
     shareCrash,dismissCrash,mapFailure,
     get simpleMap(){ return fluid.simpleMap || mapFailures >= 2 },
     layout:(w,h)=>layout(w,h,'STOPPED'), canPip:!!window.documentPictureInPicture, pip,
@@ -118,7 +119,7 @@ document.addEventListener('keydown',unlock,{capture:true})
 function selectTheme() {
     const day = settings.appearance === 'auto' ? theme.matches : settings.appearance === 'light'
     document.documentElement.dataset.theme = day ? 'light' : 'dark'
-    document.querySelector('meta[name=theme-color]').content = day ? '#f2f2f7' : '#07080d'
+    document.querySelector('meta[name=theme-color]').content = day ? '#f2f2f7' : '#000000'
     sky(!drive,fluid)
     homeWeather()
 }
@@ -240,7 +241,7 @@ function bootWorker() {
 }
 function render() {
     if (!drive || !last || drive.ending) return
-    const state = {...last,layout:layout(innerWidth,innerHeight,last.scene),music:music.current,battery,notice:drive.notice}
+    const state = {...last,layout:layout(innerWidth,innerHeight,last.scene,app.canPip),music:music.current,battery,notice:drive.notice}
     if (drive.speed != null && !state.lost && !state.estimated && state.hasFix) {
         Object.assign(state,gauge(drive.speed,state.limit ?? null))
     }
@@ -353,7 +354,13 @@ function radarNotice() {
 }
 window.addEventListener('focus',radarNotice)
 window.addEventListener('blur',radarNotice)
-navigator.serviceWorker?.addEventListener('message',({data})=>{
+navigator.serviceWorker?.addEventListener('message',({data,source})=>{
+    if (data?.type === 'otherWindow' && source === registration?.waiting && updating === 'auto') {
+        manualUpdate = source
+        updating = null
+        home.refresh()
+        return
+    }
     if (data?.type !== 'ignore' || !drive || drive.ending || document.hidden || drive.recording !== data.recording ||
         !data.id || last?.island?.id !== data.id || !['APPROACH','SLOW_DOWN'].includes(last.island.state)) return
     app.ignore(data.id)
@@ -579,21 +586,40 @@ function deferUpdate() {
     write('deferred',Date.now())
     pendingUpdate()
 }
-async function update() {
+function updateAtHome() {
+    if (drive || !home?.canRefresh || !app.spotify.ready) return false
+    if (reloadOnReturn) {
+        location.reload()
+        return true
+    }
+    if (!status.update?.due || !registration?.waiting || registration.waiting === manualUpdate) return false
+    if (!updating) update(true)
+    return true
+}
+async function update(automatic = false) {
     if (drive || !registration) return toast('La mise à jour est indisponible.')
     try {
         if (!registration.waiting) {
             await registration.update()
             if (!registration.installing && !registration.waiting) toast('Zenith est à jour.')
         } else {
-            updating = true
-            registration.waiting.postMessage('apply')
+            updating = automatic ? 'auto' : 'manual'
+            registration.waiting.postMessage(automatic ? 'applyIfAlone' : 'apply')
         }
-    } catch { toast('Impossible de vérifier la mise à jour.') }
+    } catch {
+        manualUpdate = registration.waiting
+        updating = null
+        toast('Impossible de vérifier la mise à jour.')
+    }
 }
 async function install() {
     if (!navigator.serviceWorker) return
-    navigator.serviceWorker.addEventListener('controllerchange',()=>{ if (updating && !drive) location.reload() })
+    navigator.serviceWorker.addEventListener('controllerchange',()=>{
+        if (!updating) return
+        // A tap on Start or a Spotify redirect may have raced activation.
+        if (!drive && (updating === 'manual' || home?.canRefresh)) location.reload()
+        else reloadOnReturn = true
+    })
     try {
         registration = await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'})
         if (read('installed',null) !== config.version) {

@@ -947,7 +947,7 @@ fun DriveScreen(
             sound.release()
             onPauseDrive()
         }
-        val suspendWidth = Cockpit.suspendWidth(roomW, landscape).dp
+        val suspendWidth = Cockpit.suspendWidth(landscape, scene.fullActions).dp
         if (!landscape) {
             Column(
                 // Upright on a tablet: one column in the middle, not buttons stretched across the screen.
@@ -968,23 +968,41 @@ fun DriveScreen(
                 Spacer(Modifier.height(12.dp))
                 TripCard(lastTrip.takeIf { !running }, comingHome)
                 musicCard()
-                Appear(drivingUi, modifier = aside, delayMs = Moves.turnMs(1), room = true) {
-                    Box(Modifier.padding(bottom = 8.dp)) {
-                        DrivePauseButton("Suspendre", suspendWidth, suspendDrive)
+                Row(
+                    aside.widthIn(max = ACTION_BAR_MAX).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.weight(1f, fill = false)) {
+                        ActionBar(
+                            running = running,
+                            driving = drivingUi,
+                            full = scene.fullActions,
+                            navApps = navApps,
+                            onOpenNavApp = onOpenNavApp,
+                            onStart = onStart,
+                            onStop = onStop,
+                            onOpenSettings = onOpenSettings,
+                            comingHome = comingHome,
+                            shortcutWidth = Cockpit.shortcutWidth(minOf(roomW - 40f, ACTION_BAR_MAX.value) - 64f).dp,
+                        )
                     }
-                }
-                Box(aside) {
-                    ActionBar(
-                        running = running,
-                        driving = drivingUi,
-                        full = scene.fullActions,
-                        navApps = navApps,
-                        onOpenNavApp = onOpenNavApp,
-                        onStart = onStart,
-                        onStop = onStop,
-                        onOpenSettings = onOpenSettings,
-                        comingHome = comingHome,
-                    )
+                    AnimatedVisibility(
+                        visible = drivingUi,
+                        enter = fadeIn(tween(Moves.FADE_IN_MS, Moves.turnMs(1))) + expandHorizontally(Moves.GLIDE.spec()),
+                        exit = fadeOut(tween(Moves.FADE_OUT_MS)) + shrinkHorizontally(Moves.GLIDE.spec()),
+                    ) {
+                        val diameter by animateDpAsState(suspendWidth, Moves.GLIDE.spec(), label = "pause")
+                        Row(
+                            Modifier.padding(start = 8.dp).size(diameter)
+                                .tap(shape = CircleShape, sound = UiSound.Kind.SILENT, onClick = suspendDrive)
+                                .glass(CircleShape).semantics { contentDescription = "Suspendre" },
+                            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            repeat(2) { Box(Modifier.size(5.dp, 18.dp).background(zen.text, RoundedCornerShape(2.dp))) }
+                        }
+                    }
                 }
                 credits()
             }
@@ -1522,6 +1540,7 @@ private fun ActionBar(
     onOpenSettings: () -> Unit,
     comingHome: Boolean,
     homeHeight: Dp = 68.dp,
+    shortcutWidth: Dp = 112.dp,
     /** At the foot of the landscape dock while driving: its width is the dock's. */
     docked: Boolean = false,
 ) {
@@ -1553,7 +1572,7 @@ private fun ActionBar(
                 exit = fadeOut(tween(Moves.FADE_OUT_MS)) + shrinkHorizontally(Moves.GLIDE.spec()),
             ) {
                 Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                    NavAppButton(app, onOpenNavApp, Modifier.width(112.dp).fillMaxHeight())
+                    NavAppButton(app, onOpenNavApp, shortcutWidth)
                     BarHairline()
                 }
             }
@@ -1574,7 +1593,7 @@ private fun ActionBar(
             ) {
                 Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                     BarHairline()
-                    NavAppButton(app, onOpenNavApp, Modifier.width(112.dp).fillMaxHeight())
+                    NavAppButton(app, onOpenNavApp, shortcutWidth)
                 }
             }
         }
@@ -1621,18 +1640,21 @@ private val NAV_ICON = 26.dp
 
 /** One navigation app in the bottom bar: its icon and its name. */
 @Composable
-private fun NavAppButton(app: NavApp, onOpen: (NavApp) -> Unit, modifier: Modifier) {
+private fun NavAppButton(app: NavApp, onOpen: (NavApp) -> Unit, width: Dp) {
     val icon = rememberAppIcon(app, NAV_ICON)
     Row(
-        modifier.tap(shape = RoundedCornerShape(50), sound = UiSound.Kind.OPEN) { onOpen(app) }.semantics { contentDescription = "Ouvrir ${app.label}" },
+        Modifier.width(width).fillMaxHeight().tap(shape = RoundedCornerShape(50), sound = UiSound.Kind.OPEN) { onOpen(app) }
+            .semantics { contentDescription = "Ouvrir ${app.label}" },
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
             Image(icon, contentDescription = null, modifier = Modifier.size(NAV_ICON).clip(RoundedCornerShape(7.dp)))
-            Spacer(Modifier.width(8.dp))
+            if (width >= 92.dp) Spacer(Modifier.width(8.dp))
         }
-        Text(app.label, color = zen.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        if (icon == null || width >= 92.dp) {
+            Text(app.label, color = zen.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        }
     }
 }
 
