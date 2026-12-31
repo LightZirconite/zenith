@@ -203,7 +203,7 @@ class DrivingSession(
         val practicing = practice
         engine.earlySpeeding = profile.earlySpeeding || practicing
         engine.possibleRadars = profile.possibleRadars
-        val out = engine.step(state, road, net, motion = moving, shownKmh = shown, estimated = estimated)
+        val out = engine.step(state, road, net, motion = moving, shownKmh = shown, estimated = estimated, accuracyM = fix.accuracyM)
         // A phone at home next to a control itinerary must not enter it either.
         val zone = if (moving == Motion.MOVING) zoneTracker.step(state) else zoneTracker.idle()
         val radars = engine.radars

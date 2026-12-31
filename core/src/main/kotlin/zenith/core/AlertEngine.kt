@@ -1,6 +1,7 @@
 package zenith.core
 
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -240,6 +241,9 @@ class AlertEngine(
     }
 
     private val tracked = LinkedHashMap<String, Track>()
+    /** A second source can put the same camera a little further along the road. */
+    private val pendingPasses = mutableListOf<AlertEvent.Passed>()
+
     /**
      * Radars behind the car, not announced again for a few minutes; unless the car turns round and
      * comes back to them the other way ([comesBack]): a camera that measures both ways is then a
@@ -347,6 +351,7 @@ class AlertEngine(
         shownKmh: Int? = null,
         /** No GPS: the position is only estimated along the road (tunnel). */
         estimated: Boolean = false,
+        accuracyM: Double? = null,
     ): AlertOutput {
         val events = mutableListOf<AlertEvent>()
         val now = state.timeMs
@@ -485,13 +490,8 @@ class AlertEngine(
             // At the radar one fix, far by road the next: the car is past it, and what is found now is
             // the way round the block back to it (or to its other carriageway).
             val before = t.lastRoadM
-            if (roadD != null && before != null && before < maxOf(REACHED_M, 2.5 * t.speedAtLastRoadMps) && roadD > before + JUMP_M) {
-                iterator.remove()
-                recentlyPassed[r.id] = Gone(r, now, t.headingAtMin, passed = true, estimated = estimated)
-                onPassed(t, now, roadLimit, events)
-                continue
-            }
-            if (roadD != null) {
+            val jumped = roadD != null && before != null && before < maxOf(REACHED_M, 2.5 * t.speedAtLastRoadMps) && roadD > before + JUMP_M
+            if (roadD != null && !jumped) {
                 t.lastRoadM = roadD
                 t.speedAtLastRoadMps = v
                 if (t.minRoadM.let { it == null || roadD < it }) t.minRoadM = roadD
@@ -501,7 +501,21 @@ class AlertEngine(
             val reached = t.lastRoadM?.let { it < maxOf(REACHED_M, 2.5 * t.speedAtLastRoadMps) }
                 ?: (heading == null || behind(state.position, heading, r.position))
             val leaving = (t.minDistanceM < 120 && straight > t.minDistanceM + 25) || (!ahead && straight < 60 && t.minDistanceM < 60)
-            if (leaving && reached && !ahead) {
+            if (jumped || (leaving && reached && !ahead)) {
+                // A road match can jump to the far side of the camera while the car is still
+                // approaching. Keep tracking the nearest speed until the position agrees.
+                // Section boundaries, unlike spot cameras, must start and stop the actual clock.
+                if (r.type != RadarType.SECTION_START && r.type != RadarType.SECTION_END) {
+                    val margin = (accuracyM ?: 0.0).coerceIn(PASS_MIN_M, PASS_MAX_M)
+                    val along = (heading ?: t.headingAtMin)?.let {
+                        straight * cos(rad(Geo.headingDiffDeg(it, Geo.bearingDeg(state.position, r.position))))
+                    }
+                    // Around a bend the bearing can swing back. A growing gap also confirms departure.
+                    if ((along == null || along > -margin) && straight - t.minDistanceM < margin) {
+                        distances[r.id] = (along ?: 0.0).coerceAtLeast(0.0)
+                        continue
+                    }
+                }
                 iterator.remove()
                 recentlyPassed[r.id] = Gone(r, now, t.headingAtMin, passed = true, estimated = estimated)
                 onPassed(t, now, roadLimit, events)
@@ -553,6 +567,20 @@ class AlertEngine(
             }
         }
 
+        // Confirm only once and never while a second position for the same camera is still
+        // being followed. Keep the speed measured at the original point.
+        if (moving && pendingPasses.isNotEmpty()) {
+            pendingPasses.removeAll { pass ->
+                when {
+                    ignores(pass.radar) -> true
+                    tracked.values.any { it.silent && sameCamera(pass.radar, it.radar) } -> false
+                    else -> {
+                        events += if (pass.timeMs == now) pass else pass.copy(timeMs = now)
+                        true
+                    }
+                }
+            }
+        }
         anchorSection(distances, now, events)
 
         val nextLimit = horizon?.let { RoadHorizon.nextLimit(it.path, settings.limitAheadM) }
@@ -593,6 +621,7 @@ class AlertEngine(
      * estimate alone may still be ahead, and what was measured to the others no longer holds.
      */
     fun signalBack() {
+        pendingPasses.removeAll { recentlyPassed[it.radar.id]?.estimated == true }
         recentlyPassed.values.removeAll { it.estimated }
         tracked.values.forEach { it.forgetDistances() }
         lastPosition = null
@@ -759,7 +788,10 @@ class AlertEngine(
         // Nobody knows whether the cabin was there today: no verdict on a radar that is only possible.
         val flash = spot && !r.type.possible && rl != null && retained > rl
         val points = if (flash) SpeedRules.pointsLost(retained - rl) else 0
-        if (!t.silent) events += AlertEvent.Passed(now, r, speedKmh, rl, wouldFlash = flash, points = points)
+        if (!t.silent) {
+            val pass = AlertEvent.Passed(now, r, speedKmh, rl, wouldFlash = flash, points = points)
+            if (spot) pendingPasses += pass else events += pass
+        }
         when (r.type) {
             RadarType.SECTION_START -> if (r.sectionLengthM != null && rl != null && (!t.silent || section == null)) {
                 section = SectionTracker(r.sectionLengthM, rl, now)
@@ -815,6 +847,10 @@ class AlertEngine(
 
         /** A tracked radar whose road distance vanishes under this (or two fixes of travel) was reached. */
         const val REACHED_M = 30.0
+
+        /** Clearance before confirming a spot camera, allowing for GPS and map offsets. */
+        const val PASS_MIN_M = 20.0
+        const val PASS_MAX_M = 40.0
 
         /** A road running more than this against the car's heading is the way back. */
         const val AGAINST_DEG = 120.0

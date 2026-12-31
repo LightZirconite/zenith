@@ -369,8 +369,8 @@ object Bridge {
     fun dangerTickS(): Double = DangerBeeps.TICK_MS / 1000.0
 
     /** The danger beep due now, if any: the radar was [distanceM] away at [seenMs], the car at [speedMps]. */
-    fun dangerNext(beeps: DangerBeeps, nowMs: Long, seenMs: Long, distanceM: Double, speedMps: Double): CoreBeep? =
-        beeps.next(nowMs, seenMs, distanceM, speedMps)?.let { CoreBeep(CoreTone.of(it.tone), it.softDb) }
+    fun dangerNext(beeps: DangerBeeps, nowMs: Long, seenMs: Long, distanceM: Double, speedMps: Double, radarId: String): CoreBeep? =
+        beeps.next(nowMs, seenMs, distanceM, speedMps, radarId)?.let { CoreBeep(CoreTone.of(it.tone), it.softDb) }
 
     /** Longest wait between two danger beeps, in milliseconds: the music stays down in between. */
     fun dangerMaxMs(): Int = DangerBeeps.MAX_INTERVAL_MS.toInt()

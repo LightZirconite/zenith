@@ -109,7 +109,8 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 ### Passé, tourné avant, relâché
 
 - « Passé » (flash probable, vague, compte du résumé) seulement si la distance par la route était presque nulle quand elle a disparu (30 m, `REACHED_M`, ou deux points) ; sinon la voiture a tourné avant : sortie silencieuse.
-- Distance presque nulle puis qui bondit de plus de 100 m (`JUMP_M`) = passé : un radar juste avant un carrefour redevenait « devant » par le tour du pâté de maisons.
+- Une distance presque nulle qui bondit de plus de 100 m (`JUMP_M`) peut indiquer le détour par le pâté de maisons après le radar. Garder la distance précédente en attendant la confirmation.
+- Pour un radar ponctuel, confirmer quand le point est derrière la voiture dans le sens de marche, ou quand elle s’en éloigne après un virage. Marge de 20 à 40 m selon la précision GPS. Garder la vitesse au plus près. Si une copie de la même caméra est encore suivie plus loin, attendre avant de confirmer une seule fois. La mesure d’un tronçon conserve ses bornes.
 - Un radar frôlé à moins de 40 m puis quitté compte comme passé (`PASSED_NEAR_M` : sinon les feux rouges étaient réannoncés après le carrefour).
 - Relâché : un radar suivi dont la distance par la route remonte de plus de 200 m au-dessus de son minimum (`GROWING_M`), et au-delà de la distance d'alerte. Cas type : annoncé par une route de côté plus courte, la voiture prend le long chemin.
 - Relâché puis repris dans les 2 min (`Dropped`, `DROPPED_MS`) : muet seulement si sa distance colle avec ce qui a été roulé depuis (attendue = minimum − roulé, à 150 m près ; sans route, moins de 150 m roulés) ; sinon il est annoncé de nouveau.
@@ -213,6 +214,7 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 ## Bips de danger (`DangerBeeps`)
 
 - À chaque vitesse affichée, même entre deux calculs de route, vérifier le seuil du radar déjà annoncé. Le rythme suit la distance depuis **l’heure du point GPS**, en déduisant la route parcourue pendant le calcul. Pas de nouveau bip si la distance estimée tombe à zéro, si le point a plus de 3 s ou si la vitesse est repassée sous le seuil.
+- Pas de bip au retour sous le seuil. Pour le même radar, après moins de 5 s sous le seuil, attendre 1,5 s de dépassement continu avant de relancer la série. Exception dans les 3 dernières secondes avant le point si aucun bip depuis 2 s. La première alerte et un autre radar gardent le rythme normal. La confirmation de passage dépend uniquement de la position.
 - De 1,2 à 0,38 s entre les bips, horloge de 100 ms. Trois timbres, plus nets sous 190 puis 100 m. Plein niveau dès 70 km/h, les deux premiers à −2 puis −1 dB sauf à 100 m ou moins. Ne pas revenir au départ à −6 dB ajouté à la baisse selon la vitesse, trop discret à 80 devant un radar à 70. Préférer une fausse alerte à un radar manqué.
 
 ## Démo (`DemoDrive.kt`)

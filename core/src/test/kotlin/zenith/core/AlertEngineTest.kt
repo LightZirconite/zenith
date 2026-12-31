@@ -81,7 +81,11 @@ class AlertEngineTest {
     @Test
     fun `same camera from two sources is announced once`() {
         val twin = Radar("R1-osm", Sim.ll(3.0, 1_600.0), RadarType.FIXED, limitKmh = 90, directionDeg = 0.0)
-        val events = run(listOf(fixed90, twin), 30.0).events()
+        val snaps = run(listOf(fixed90, twin), 30.0)
+        val events = snaps.events()
+        val at = snaps.single { s -> s.events.any { it is AlertEvent.Passed } }
+        assertTrue(Sim.frame.toXY(at.position).y >= 1_620.0)
+        assertTrue(at.alerts.isEmpty())
         assertEquals(1, events.filterIsInstance<AlertEvent.Approach>().size)
         assertEquals(1, events.filterIsInstance<AlertEvent.Passed>().size)
         assertEquals(1, events.filterIsInstance<AlertEvent.Brake>().size)

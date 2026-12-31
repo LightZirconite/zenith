@@ -65,6 +65,30 @@ class AlertEdgeCasesTest {
     }
 
     @Test
+    fun `a road match seven metres early cannot confirm a camera or change the speed at the crossing`() {
+        val net = RoadNetwork(listOf(Sim.seg(1, 1, 2, 0.0 to -500.0, 0.0 to 500.0, oneway = true, limit = 70)))
+        val radar = Radar("A", Sim.ll(0.0, 0.0), RadarType.FIXED, 70, 0.0)
+        for ((accuracy, expected) in listOf(4.0 to 26, 30.0 to 34, 60.0 to 45)) {
+            val engine = AlertEngine(RadarIndex(listOf(radar)))
+            val passes = mutableListOf<Int>()
+            for ((tick, y) in listOf(-60, -25, -7, 7, 26, 34, 45, 70).withIndex()) {
+                val road = net.candidates(Sim.ll(0.0, if (y == -7) 3.0 else y.toDouble()), 5.0).single()
+                val state = KinematicState(tick * 1_000L, Sim.ll(0.0, y.toDouble()), 20.0, 0.0)
+                val step = engine.step(state, road, net, shownKmh = if (y < 10) 80 else 60, accuracyM = accuracy)
+                if (y < expected) assertEquals("A", step.active.single().radar.id)
+                if (y == -7) assertEquals(7.0, step.active.single().distanceM, 0.1)
+                if (y in 1 until expected) assertEquals(0.0, step.active.single().distanceM)
+                for (pass in step.events.filterIsInstance<AlertEvent.Passed>()) {
+                    assertEquals(80.0, pass.speedKmh, 0.1)
+                    assertTrue(pass.wouldFlash)
+                    passes += y
+                }
+            }
+            assertEquals(listOf(expected), passes)
+        }
+    }
+
+    @Test
     fun `a jam inside a section does not end it early`() {
         val network = RoadNetwork(listOf(Sim.seg(1, 1, 2, 0.0 to -500.0, 0.0 to 6_000.0, oneway = true, limit = 90)))
         val start = Radar("S", Sim.ll(0.0, 500.0), RadarType.SECTION_START, 90, 0.0, sectionLengthM = 3_000.0)

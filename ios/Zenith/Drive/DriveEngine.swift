@@ -38,7 +38,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private var lastPipelineFixMs: Int64 = 0
     private var dangerBeeps = Bridge.shared.dangerBeeps()
     /** The radar the driver is too fast for, as last seen: wall time (ms), distance, speed (m/s). Nil: none. */
-    private var danger: (seenMs: Int64, distanceM: Double, speedMps: Double)? {
+    private var danger: (id: String, seenMs: Int64, distanceM: Double, speedMps: Double)? {
         didSet { beat(danger != nil) }
     }
     private var dangerTimer: Timer?
@@ -954,7 +954,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         let radar = s.alerts.first {
             Bridge.shared.dangerSpeed(limit: Int32($0.limitKmh ?? -1), speed: Int32(speed ?? -1), early: settings.earlySpeeding)
         }
-        danger = radar.map { (seenMs: min(Self.nowMs(), s.timeMs), distanceM: $0.distanceM, speedMps: Double(speed ?? 0) / 3.6) }
+        danger = radar.map { (id: $0.radar.id, seenMs: min(Self.nowMs(), s.timeMs), distanceM: $0.distanceM, speedMps: Double(speed ?? 0) / 3.6) }
         if radar == nil { sounds?.stopBeep() }
     }
 
@@ -967,7 +967,10 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         guard on != (dangerTimer != nil) else { return }
         dangerTimer?.invalidate()
         dangerTimer = nil
-        guard on else { return }
+        guard on else {
+            dangerBeeps.belowThreshold(nowMs: Self.nowMs())
+            return
+        }
         let beeps = Timer(timeInterval: Bridge.shared.dangerTickS(), repeats: true) { [weak self] _ in self?.dangerBeep() }
         RunLoop.main.add(beeps, forMode: .common)
         dangerTimer = beeps
@@ -984,7 +987,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private func dangerBeep() {
         guard running, !practice, settings.dangerBeeps, let danger, let sounds else { return }
         if sounds.speaking { return } // never over the voice
-        if let beep = Bridge.shared.dangerNext(beeps: dangerBeeps, nowMs: Self.nowMs(), seenMs: danger.seenMs, distanceM: danger.distanceM, speedMps: danger.speedMps) {
+        if let beep = Bridge.shared.dangerNext(beeps: dangerBeeps, nowMs: Self.nowMs(), seenMs: danger.seenMs, distanceM: danger.distanceM, speedMps: danger.speedMps, radarId: danger.id) {
             sounds.beep(beep)
         }
     }

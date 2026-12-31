@@ -15,20 +15,40 @@ class DangerBeeps {
 
     private var lastBeepMs = Long.MIN_VALUE / 2
     private var count = 0
+    private var lastRadarId: String? = null
+    private var belowSinceMs: Long? = null
+    private var backSinceMs: Long? = null
+
+    /** Called when the speed falls below the warning threshold and the timer stops. */
+    fun belowThreshold(nowMs: Long) {
+        belowSinceMs = nowMs
+        backSinceMs = null
+    }
 
     /**
      * The beep due now, if any: the radar was [distanceM] away at [seenMs], the car at [speedMps].
      * None once what was seen is older than [STALE_MS] (no fix: the alert may be over).
      */
-    fun next(nowMs: Long, seenMs: Long, distanceM: Double, speedMps: Double): Beep? {
+    fun next(nowMs: Long, seenMs: Long, distanceM: Double, speedMps: Double, radarId: String): Beep? {
         val age = nowMs - seenMs
         if (age < 0 || age > STALE_MS) return null
         val d = distanceM - speedMps.coerceAtLeast(0.0) * age / 1000.0
         // The next road match may still be in flight when the car has already crossed the camera.
         if (d <= 0) return null
         val since = nowMs - lastBeepMs
+        val below = belowSinceMs
+        if (radarId == lastRadarId && below != null) {
+            // A brief rise after slowing down should not restart the whole series. Allow a
+            // reminder close to the camera if no beep has sounded in the last two seconds.
+            val back = backSinceMs ?: nowMs.also { backSinceMs = it }
+            val imminent = d <= speedMps * FINAL_SECONDS && since >= FINAL_GAP_MS
+            if (back - below in 0 until SERIES_MS && !imminent && nowMs - back < RESTART_MS) return null
+        }
         if (since in 0 until intervalMs(d)) return null
-        if (since !in 0..SERIES_MS) count = 0
+        if (radarId != lastRadarId || since !in 0..SERIES_MS) count = 0
+        belowSinceMs = null
+        backSinceMs = null
+        lastRadarId = radarId
         val soft = if (d <= 100) 0.0 else -max(0.0, FIRST_SOFT_DB - STEP_DB * count)
         count++
         lastBeepMs = nowMs
@@ -60,6 +80,9 @@ class DangerBeeps {
 
         /** Silent for longer, the next beep starts a new series, softly again. */
         private const val SERIES_MS = 5_000L
+        private const val RESTART_MS = 1_500L
+        private const val FINAL_SECONDS = 3.0
+        private const val FINAL_GAP_MS = 2_000L
 
         /** The first beep of a series this much under full strength, each next one [STEP_DB] higher. */
         private const val FIRST_SOFT_DB = 2.0

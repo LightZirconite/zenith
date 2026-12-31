@@ -196,7 +196,8 @@ class DriveService : Service(), LocationListener {
     private var lastButton: Pair<String?, String?>? = null
     private val dangerBeeps = DangerBeeps()
     /** The radar the driver is too fast for, as last seen: time since boot, distance, speed (m/s). Null: none. */
-    private val danger = MutableStateFlow<Triple<Long, Double, Double>?>(null)
+    private data class Danger(val id: String, val seenMs: Long, val distanceM: Double, val speedMps: Double)
+    private val danger = MutableStateFlow<Danger?>(null)
     /** The drive is over: a step still running on the drive thread must not show or say anything. */
     @Volatile
     private var destroyed = false
@@ -363,6 +364,7 @@ class DriveService : Service(), LocationListener {
         // the rest of the time, nothing wakes the phone for it.
         scope.launch {
             danger.collectLatest { radar ->
+                if (radar == null) dangerBeeps.belowThreshold(SystemClock.elapsedRealtime())
                 while (radar != null) {
                     dangerBeep(radar)
                     delay(DangerBeeps.TICK_MS)
@@ -768,7 +770,7 @@ class DriveService : Service(), LocationListener {
         val radar = snapshot.alerts.firstOrNull { DangerBeeps.tooFast(it.limitKmh, speed, early) }
         danger.value = radar?.let {
             val offset = if (demo) SystemClock.elapsedRealtime() - System.currentTimeMillis() else fixClockOffsetMs
-            Triple(snapshot.timeMs + offset, it.distanceM, (speed ?: 0) / 3.6)
+            Danger(it.radar.id, snapshot.timeMs + offset, it.distanceM, (speed ?: 0) / 3.6)
         }
         if (radar == null) sounds.stopBeep()
     }
@@ -795,11 +797,10 @@ class DriveService : Service(), LocationListener {
     }
 
     /** Like Coyote: while over the limit near a radar, beeps get faster and clearer as it gets closer ([DangerBeeps]). */
-    private fun dangerBeep(radar: Triple<Long, Double, Double>) {
-        val (seenMs, distanceM, speedMps) = radar
+    private fun dangerBeep(radar: Danger) {
         if (destroyed || hidden || practice) return
         if (!UserSettings.state.value.dangerBeeps || sounds.speaking) return // never over the voice
-        dangerBeeps.next(SystemClock.elapsedRealtime(), seenMs, distanceM, speedMps)?.let(sounds::beep)
+        dangerBeeps.next(SystemClock.elapsedRealtime(), radar.seenMs, radar.distanceM, radar.speedMps, radar.id)?.let(sounds::beep)
     }
 
     /** Main thread. Silence even a beep already playing before the activity goes away. */
