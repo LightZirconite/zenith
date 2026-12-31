@@ -425,11 +425,15 @@ object Bridge {
 
     fun sceneRoomAcross(scene: Int): Float = Cockpit.Scene.entries[scene].roomAcross
 
-    /** Lying down: the width free for the alert island, on the left of the panel. */
+    fun suspendWidth(width: Float, landscape: Boolean): Float = Cockpit.suspendWidth(width, landscape)
+
+    fun dashboardInset(height: Float): Float = Cockpit.dashboardInset(height)
+
     fun zoneDistance(metres: Double): String = Cockpit.zoneDistance(metres)
 
     fun dockTile(height: Float): Float = Cockpit.dockTile(height)
 
+    /** Lying down: the width free for the alert island, on the left of the panel. */
     fun mapRoomAcross(width: Float, height: Float): Float = Cockpit.mapRoomAcross(width, height)
 
     /** How much of the music player shows in that moment (Cockpit.Player, by its ordinal). */

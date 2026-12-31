@@ -81,7 +81,7 @@ Ce qu'il a refusé (ne pas y revenir) :
 
 ## Écran de conduite, portrait (`DriveScreen`)
 
-- De haut en bas : la carte (80 % de la hauteur, `MAP_HEIGHT`), l'anneau de vitesse avec le panneau de limite, la carte Musique, puis la barre du bas.
+- De haut en bas : la carte (80 % de la hauteur, `MAP_HEIGHT`), l'anneau de vitesse avec le panneau de limite, la carte Musique, « Suspendre » centré 8 points au-dessus d’« Arrêter », puis la barre du bas. Sur écran court, réduire l’espace au-dessus de la vitesse (`Cockpit.dashboardInset`).
 - **Tout suit le moment** (`Cockpit.Scene`, dans `core`, testé) :
 
   | Moment | Quand | Anneau (téléphone de 390) | Lecteur | Barre du bas |
@@ -103,7 +103,7 @@ Ce qu'il a refusé (ne pas y revenir) :
 
 Le portrait couché, sur le modèle de CarPlay. Constantes dans `DriveScreen.kt`, mêmes valeurs en Swift.
 
-- **Dock à gauche**, 96 dp/pt (`DOCK_WIDTH` / `dockWidth`). En conduite, de haut en bas : l'heure, la batterie dessous, des **tuiles** carrées (Waze et Maps : leur vraie icône, leur nom dessous ; musique : la pochette, et dessous une petite capsule « titre suivant », `DockNext`), puis **Pause** et **Arrêter** fixes. Seul le haut défile si nécessaire. Pas de dock à l’accueil. Vite ou en alerte, Waze et Maps se replient, la pochette remonte et « Arrêter » se resserre (42 de haut).
+- **Dock à gauche**, 96 dp/pt (`DOCK_WIDTH` / `dockWidth`). En conduite, de haut en bas : l'heure, la batterie dessous, des **tuiles** carrées (Waze et Maps : leur vraie icône, leur nom dessous ; musique : la pochette, et dessous une petite capsule « titre suivant », `DockNext`), puis **Suspendre** et **Arrêter** fixes. Seul le haut défile si nécessaire. Pas de dock à l’accueil. Vite ou en alerte, Waze et Maps se replient, la pochette remonte et « Arrêter » se resserre (42 de haut).
 - **Pas de lecteur sur la scène : la musique a sa page** (`MusicPage`). Un appui sur la pochette du dock l'ouvre (anneau blanc autour de la tuile) : le Canvas prend tout le panneau (`whole`), la carte, la météo, l'anneau et les puces s'effacent ; par-dessus, « ‹ Carte » en haut à gauche, la vitesse et le panneau de limite en petit en haut à droite, et en bas le titre (28), l'artiste, le cœur, la barre de lecture et précédent / lecture (64) / suivant. « ‹ Carte » ou un second appui sur la pochette revient à la carte. Elle se ferme seule dès qu'une alerte arrive, sans musique, à l'arrêt de la conduite ou si l'écran passe en portrait. Pendant une alerte la pochette ne l'ouvre pas (bouton muet, petite vibration « non »). Rien ne joue : tuile « Musique » à note, qui ouvre l'appli de musique.
 - **La scène dans un panneau** aux coins arrondis (rayon 28, à 8 des bords, liseré fin ; `PANEL_RADIUS`, `PANEL_GAP`). Dedans : **la carte près du dock** (66 % du panneau, `LAND_MAP_WIDTH` ; voiture à 30 % de la largeur, `LAND_CAR_X`), fondue dans **le Canvas à droite** (62 % du panneau, 85 % en mode musique : `LAND_CANVAS_WIDTH`, `LAND_CANVAS_WIDE`), et **la vitesse par-dessus le Canvas** (voir ci-dessous). Puces en haut à gauche du panneau.
 - **Le paysage suit le moment comme le portrait** (mêmes seuils, `Cockpit.Scene.ringAcross` et `roomAcross`) : l'anneau fait 55 % de la plus grande taille possible à l'arrêt, 76 % sur la route, 90 % en alerte (avec l'ombre douce), 100 % vite (400 au plus), et glisse du bord droit vers le milieu en grandissant. À l'arrêt, la carte et le Canvas ont donc la place.

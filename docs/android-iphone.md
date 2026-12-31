@@ -6,7 +6,7 @@ La colonne iPhone décrit Zenith installé avec BariStore. Dans LiveContainer, [
 
 | | Android | iPhone |
 |---|---|---|
-| « Pause » en paysage | ferme l’écran et retire Zenith des applications récentes | demande à iOS de fermer la fenêtre. Si elle reste ouverte, elle affiche seulement « Reprendre » |
+| « Suspendre » en portrait et en paysage | ferme l’écran et retire Zenith des applications récentes | demande à iOS de fermer la fenêtre. Si elle reste ouverte, elle affiche seulement « Reprendre » |
 | Petite fenêtre au-dessus de Waze | fenêtre libre, carte complète | fenêtre image dans l'image, carte des routes autour de toi dessinée par Zenith (mêmes infos) |
 | Écran verrouillé | notification avec la vitesse, « Arrêter », et « Ignorer » pendant une alerte | Activité en direct et Dynamic Island, avec les mêmes boutons |
 | « Ignorer » un radar avec Waze devant | touche la petite fenêtre : il est dans son menu ; ou dans la notification | garde le doigt sur la Dynamic Island, ou sur l'écran verrouillé (iOS n'accepte pas ce bouton dans la petite fenêtre) |

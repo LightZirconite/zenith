@@ -72,6 +72,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -892,7 +893,7 @@ fun DriveScreen(
                                 Moves.GLIDE.spec(),
                                 label = "sceneRing",
                             )
-                            Dashboard(shown, Modifier.padding(top = 72.dp), ring = ring, shade = shownScene == Cockpit.Scene.ALERT)
+                            Dashboard(shown, Modifier.padding(top = Cockpit.dashboardInset(roomH).dp), ring = ring, shade = shownScene == Cockpit.Scene.ALERT)
                         }
                     }
                 }
@@ -941,6 +942,12 @@ fun DriveScreen(
         // The phone's status bar is folded away while driving: its own room, kept, holds Zenith's
         // time and battery at the top left.
         val statusTop = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding().coerceAtLeast(24.dp)
+        val drivingUi = running && landed
+        val suspendDrive: () -> Unit = {
+            sound.release()
+            onPauseDrive()
+        }
+        val suspendWidth = Cockpit.suspendWidth(roomW, landscape).dp
         if (!landscape) {
             Column(
                 // Upright on a tablet: one column in the middle, not buttons stretched across the screen.
@@ -961,10 +968,15 @@ fun DriveScreen(
                 Spacer(Modifier.height(12.dp))
                 TripCard(lastTrip.takeIf { !running }, comingHome)
                 musicCard()
+                Appear(drivingUi, modifier = aside, delayMs = Moves.turnMs(1), room = true) {
+                    Box(Modifier.padding(bottom = 8.dp)) {
+                        DrivePauseButton("Suspendre", suspendWidth, suspendDrive)
+                    }
+                }
                 Box(aside) {
                     ActionBar(
                         running = running,
-                        driving = running && landed,
+                        driving = drivingUi,
                         full = scene.fullActions,
                         navApps = navApps,
                         onOpenNavApp = onOpenNavApp,
@@ -1007,7 +1019,6 @@ fun DriveScreen(
             // map melts into it under the speed. Fast or near a radar, the apps fold away
             // and Stop shrinks, as upright.
             val tile = Cockpit.dockTile(screen.screenHeightDp.toFloat()).dp
-            val drivingUi = running && landed
             val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
             // Home has the whole screen: no dock, its words and its buttons at the bottom left.
             homeView(
@@ -1104,10 +1115,7 @@ fun DriveScreen(
                     .padding(start = 8.dp, bottom = PANEL_GAP + 64.dp).then(aside),
             ) {
                 Appear(drivingUi, delayMs = Moves.turnMs(1), from = DOCK_FROM) {
-                    DrivePauseButton("Pause", 80.dp) {
-                        sound.release()
-                        onPauseDrive()
-                    }
+                    DrivePauseButton("Suspendre", suspendWidth, suspendDrive)
                 }
             }
             // Start and the settings at home, wide, at the bottom of its column; driving, the same bar
@@ -1642,7 +1650,14 @@ private fun DrivePauseButton(label: String, width: Dp, action: () -> Unit) {
         Modifier.size(width, 44.dp).tap(shape = CircleShape, sound = UiSound.Kind.SILENT, onClick = action).glass(CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = zen.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 5.dp),
+            color = zen.text,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 15.sp, stepSize = 0.5.sp),
+        )
     }
 }
 

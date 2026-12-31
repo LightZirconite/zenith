@@ -118,7 +118,7 @@ Décision de l'auteur : Zenith y marche le plus possible, ne bloque jamais, dit 
 
 ## Conduite
 
-- « Pause » en paysage retire aussitôt la petite fenêtre, les notifications, l’Activité en direct et le son. Elle demande à iOS de fermer la fenêtre (`requestSceneSessionDestruction`). Si le système la garde, seul « Reprendre » reste visible. Aucun raccourci ni mouvement ne relance la conduite pendant la pause.
+- En portrait comme en paysage, « Suspendre » retire aussitôt la petite fenêtre, les notifications, l’Activité en direct et le son. Zenith demande à iOS de fermer la fenêtre (`requestSceneSessionDestruction`). Si le système la garde, seul « Reprendre » reste visible. Aucun raccourci ni mouvement ne relance la conduite pendant la pause.
 
 - **Position** : `kCLLocationAccuracyBestForNavigation`, en arrière-plan avec « Toujours ». Une position mémorisée par iOS de plus de 10 s n'est pas un point de la conduite (sinon « Position verrouillée » trop tôt).
 - **Satellites** : iOS ne donne pas leur nombre ; le décollage en compte un par palier de précision atteint (150, 65, 25, 10 m) (`DriveEngine.satellites`).
