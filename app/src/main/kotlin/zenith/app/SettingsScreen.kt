@@ -913,7 +913,7 @@ private fun VoiceRow() {
             ducker.shutdown()
         }
     }
-    PillRow("La voix de Zenith", "Claire, la même sur tous les téléphones", "Écouter", Glyphs.sound, Color(0xFF5E5CE6), sound = null) {
+    PillRow("La voix de Zenith", "Hugo te prévient à chaque radar", "Écouter", Glyphs.sound, Color(0xFF5E5CE6), sound = null) {
         (AlertSounds.drive ?: own)?.play(null, Speech.SAMPLE, urgent = true)
     }
 }

@@ -4,8 +4,8 @@
     ./gradlew -q :core:phrases > phrases.tsv
     python3 scripts/voice.py phrases.tsv [part/parts]        # 1/4 … 4/4 side by side
 
-Only what is missing is made: delete a file to have it said again. The voice is Supertonic 3's "F3"
-(named Claire in the app); its licence, OpenRAIL-M, claims no right over what it says. Each recording
+Only what is missing is made: delete a file to have it said again. The voice is Supertonic 3's "M4"
+(named Hugo in the app); its licence, OpenRAIL-M, claims no right over what it says. Each recording
 is listened to by a speech recogniser and said again, with another seed, until it is understood word
 for word: a voice that mumbles a number would be worse than none. A large recogniser gives a second
 opinion when the small one, quick but hard of hearing, does not understand. What neither ever
@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 OUT = Path(__file__).resolve().parent.parent / "sounds" / "voice"
-VOICE, STEPS, SPEED, RATE = "F3", 12, 1.05, 44_100
+VOICE, STEPS, SPEED, RATE = "M4", 12, 1.05, 44_100
 TRIES = 8
 
 ONES = ("zéro un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize dix-sept dix-huit "

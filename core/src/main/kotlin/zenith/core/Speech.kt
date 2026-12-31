@@ -15,7 +15,7 @@ object Speech {
     const val GAP_MS = 90
 
     /** What the voice says of itself in the settings. */
-    const val SAMPLE = "Je suis Claire, la voix de Zenith. Je te préviens à chaque radar."
+    const val SAMPLE = "Je suis Hugo, la voix de Zenith. Je te préviens à chaque radar."
 
     /** Speeds a radar may have measured, and averages over a section. */
     private val PASSED = 20..180

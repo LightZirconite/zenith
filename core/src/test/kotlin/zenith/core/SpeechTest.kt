@@ -56,8 +56,9 @@ class SpeechTest {
             assertTrue(changeDb(consonantMs) in -9.0..-3.0, clip)
             assertTrue(abs(changeDb(vowelMs)) < 1.5, clip)
         }
-        checkWord("limite-a-60", 850, 200)
-        checkWord(Speech.clip(Speech.SAMPLE), 3170, 2950)
+        // The middle of Hugo's second "s" in "soixante" and the "ch" in "chaque".
+        checkWord("limite-a-60", 760, 200)
+        checkWord(Speech.clip(Speech.SAMPLE), 2780, 2600)
     }
 
     @Test

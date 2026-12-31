@@ -8,7 +8,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Claire's voice only, after joining the recordings and before applying the driving volume. */
+/** Voice only, after joining the recordings and before applying the driving volume. */
 object VoiceTone {
     const val RATE = 48_000
 

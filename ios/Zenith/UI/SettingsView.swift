@@ -425,7 +425,7 @@ struct SettingsView: View {
         SettingsPillRow(
             icon: SettingsIcon(symbol: "speaker.wave.2.fill", rgb: 0x5E5CE6),
             title: "La voix de Zenith",
-            text: "Claire, la même sur tous les téléphones",
+            text: "Hugo te prévient à chaque radar",
             pill: "Écouter",
             sound: nil
         ) {
