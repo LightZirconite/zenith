@@ -204,7 +204,7 @@ export function createHome(root, app) {
   const level = () => app.level || settings().fluidity
   let visible = false
   let returning = preference('welcomed') === '1'
-  let located = false, retryLocation = false
+  let located = false, retryLocation = false, acceptLocation
   let oriented = false
   let geoStatus, registration, notificationSupport = false
   let page, pages, asking, slideTimer, sceneTimer, confirmed
@@ -220,8 +220,10 @@ export function createHome(root, app) {
   const asksOrientation = typeof window.DeviceOrientationEvent?.requestPermission === 'function'
   const sensors = ['accelerometer', 'gyroscope', 'magnetometer']
   let sensorStatus = []
+  // WebKit can keep reporting "prompt" even after returning a position.
+  // A real fix proves access for this page, never across a denial or a reload.
   const hasLocation = () => !retryLocation && !!navigator.geolocation && window.isSecureContext &&
-    (geoStatus ? geoStatus.state === 'granted' : located)
+    geoStatus?.state !== 'denied' && (located || geoStatus?.state === 'granted')
   function granted(key) {
     if (key === 'location') return hasLocation()
     if (key === 'notifications') return window.Notification?.permission === 'granted'
@@ -242,7 +244,10 @@ export function createHome(root, app) {
       status.onchange = () => {
         if (name === 'geolocation') {
           located = status.state === 'granted'
-          if (located) retryLocation = false
+          if (located) {
+            retryLocation = false
+            acceptLocation?.()
+          }
         }
         if (sensors.includes(name)) oriented = sensorStatus.every(state => state?.state === 'granted')
         check()
@@ -320,6 +325,23 @@ export function createHome(root, app) {
     return (await prompt.userChoice).outcome === 'accepted'
   }
 
+  async function requestLocation() {
+    // Permission and the first GPS reading can arrive in either order. The
+    // browser's own position timeout does not cover waiting for the prompt.
+    let timer
+    try {
+      await new Promise((resolve, reject) => {
+        acceptLocation = resolve
+        timer = setTimeout(() => reject({code: 3}), 16000)
+        navigator.geolocation.getCurrentPosition(resolve, reject,
+          { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 })
+      })
+    } finally {
+      clearTimeout(timer)
+      acceptLocation = null
+    }
+  }
+
   async function request() {
     if (asking) return
     if (page === 'ready') {
@@ -346,8 +368,7 @@ export function createHome(root, app) {
         if (!navigator.geolocation || !window.isSecureContext) {
           error = 'Ouvre Zenith dans un navigateur compatible, avec une connexion HTTPS et la localisation activée.'
         } else {
-          await new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject,
-            { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }))
+          await requestLocation()
           located = true
           retryLocation = false
         }
@@ -362,7 +383,7 @@ export function createHome(root, app) {
       }
     } catch (reason) {
       if (current === 'location') {
-        retryLocation = true
+        if (reason.code === 1) retryLocation = true
         error = reason.code === 1 ? locationDenied() :
           'Position introuvable. Active la localisation du téléphone et réessaie près d’une fenêtre ou dehors.'
       } else if (current === 'compass') {
@@ -374,7 +395,7 @@ export function createHome(root, app) {
     if (!visible || id !== revision || page !== current) return
     if (granted(current)) success()
     else if (current === 'shortcut' && shortcutPassed) next()
-    else welcome(current, false, error)
+    else welcome(current, false, error || (current === 'location' ? locationDenied() : ''))
   }
 
   function locationDenied() {
