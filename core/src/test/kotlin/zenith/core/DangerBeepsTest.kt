@@ -7,6 +7,25 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DangerBeepsTest {
+    @Test
+    fun `a stronger acceleration keeps the short restart even from far away`() {
+        val b = DangerBeeps()
+        assertNotNull(b.next(0, 0, 550.0, 22.0, "A"))
+        b.belowThreshold(500)
+        assertNull(b.next(1_000, 1_000, 528.0, 24.0, "A"))
+        assertNotNull(b.next(2_500, 2_500, 492.0, 24.0, "A"))
+    }
+
+    @Test
+    fun `a small rebound far away waits longer than one close to the camera`() {
+        val b = DangerBeeps()
+        assertNotNull(b.next(0, 0, 550.0, 22.0, "A"))
+        b.belowThreshold(500)
+        assertNull(b.next(1_000, 1_000, 528.0, 22.0, "A"))
+        assertNull(b.next(2_900, 2_900, 486.0, 22.0, "A"))
+        assertNotNull(b.next(4_000, 4_000, 462.0, 22.0, "A"))
+    }
+
     /** Beeps over [ms], asked every tick, with one fix a second from [startM] at [speedMps]. */
     private fun beeps(ms: Long, startM: Double, speedMps: Double, beeps: DangerBeeps = DangerBeeps(), t0: Long = 1_000_000L) =
         (0..ms step DangerBeeps.TICK_MS).mapNotNull { t ->

@@ -16,6 +16,7 @@ class DangerBeeps {
     private var lastBeepMs = Long.MIN_VALUE / 2
     private var count = 0
     private var lastRadarId: String? = null
+    private var lastSpeedMps = 0.0
     private var belowSinceMs: Long? = null
     private var backSinceMs: Long? = null
 
@@ -42,13 +43,20 @@ class DangerBeeps {
             // reminder close to the camera if no beep has sounded in the last two seconds.
             val back = backSinceMs ?: nowMs.also { backSinceMs = it }
             val imminent = d <= speedMps * FINAL_SECONDS && since >= FINAL_GAP_MS
-            if (back - below in 0 until SERIES_MS && !imminent && nowMs - back < RESTART_MS) return null
+            // Far away, give a brief rebound more time to settle. Return to the usual
+            // response by twelve seconds out, regardless of the road's next limit.
+            val secondsAway = d / speedMps.coerceAtLeast(1.0)
+            val faster = (speedMps - lastSpeedMps) * 3.6 >= settings.overspeedRepeatStepKmh
+            val extraMs = if (faster) 0L else ((secondsAway - 12) * 250).toLong().coerceIn(0, RESTART_MS)
+            val waitMs = RESTART_MS + extraMs
+            if (back - below in 0 until SERIES_MS && !imminent && nowMs - back < waitMs) return null
         }
         if (since in 0 until intervalMs(d)) return null
         if (radarId != lastRadarId || since !in 0..SERIES_MS) count = 0
         belowSinceMs = null
         backSinceMs = null
         lastRadarId = radarId
+        lastSpeedMps = speedMps
         val soft = if (d <= 100) 0.0 else -max(0.0, FIRST_SOFT_DB - STEP_DB * count)
         count++
         lastBeepMs = nowMs

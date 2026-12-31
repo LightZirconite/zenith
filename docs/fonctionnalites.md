@@ -23,7 +23,8 @@ Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tourn
 - Même avec la voix, un texte explique chaque bip pendant 4 secondes si l’écran ne dit pas déjà pourquoi. Sur un itinéraire de contrôle, « Zone radar » indique la distance restante.
 - En portrait comme en paysage, « Suspendre » au-dessus d’« Arrêter » coupe les alertes, le GPS et les démarrages automatiques. Rouvre Zenith et touche « Reprendre » pour continuer le trajet. Le temps et la distance de la pause ne comptent pas.
 - Un son qui se règle seul : plus doux en ville, plus fort sur autoroute ; en Bluetooth, l'alerte sort de la voiture si ton téléphone y joue la musique, sinon du haut-parleur du téléphone (Android), pour ne jamais être perdue quand tu écoutes la radio
-- Les bips de danger s’arrêtent dès que tu repasses sous le seuil d’alerte. Si ta vitesse oscille, Zenith attend 1,5 seconde de dépassement continu avant de les relancer, sauf si le radar est tout proche.
+- Si ta vitesse oscille autour du seuil d’alerte, Zenith évite de répéter « Limite 80 ». Il tient compte de la prochaine limitation quand elle est connue sur ta route. La limite affichée reste celle qui s’applique maintenant.
+- Les bips de danger s’arrêtent dès que tu repasses sous le seuil d’alerte. Si ta vitesse remonte juste après, Zenith attend de 1,5 à 3 secondes avant de les relancer selon ton accélération et le temps qui te sépare du radar. Un radar tout proche garde la priorité.
 - Deux notes descendantes indiquent que tu as dépassé le point annoncé, même à la bonne vitesse. Zenith garde une marge de 20 à 40 m selon la précision du GPS. Tu peux les couper dans « Résultat au passage ».
 - Moyenne en direct sur les radars tronçons
 - Dangers de la route sur ta route : passages à niveau, virages dangereux et enfants signalés dans OpenStreetMap
