@@ -35,6 +35,17 @@ class DemoDriveTest {
     }
 
     @Test
+    fun `suspend fits above stop in either orientation and saves height on a short phone`() {
+        assertEquals(80f, Cockpit.suspendWidth(640f, landscape = true))
+        assertEquals(118f, Cockpit.suspendWidth(320f, landscape = false))
+        assertEquals(147f, Cockpit.suspendWidth(390f, landscape = false), 0.01f)
+        assertEquals(160f, Cockpit.suspendWidth(768f, landscape = false))
+        assertEquals(72f, Cockpit.dashboardInset(780f))
+        assertEquals(40f, Cockpit.dashboardInset(600f))
+        assertEquals(72f, Cockpit.dashboardInset(520f) + 44f + 8f)
+    }
+
+    @Test
     fun `lasts about three minutes on the D 107`() {
         assertTrue(demo.fixes.size in 150..270, "${demo.fixes.size} s")
         val onRoad = snaps.drop(5).count { it.road?.segment?.name == "D 107" }

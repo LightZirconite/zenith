@@ -10,7 +10,7 @@ import java.nio.ByteOrder
  * SpeechTest decodes every file so a change of format is caught before shipping.
  */
 object VoiceClip {
-    const val RATE = 48_000
+    const val RATE = VoiceTone.RATE
     private const val FRAME = RATE / 50
 
     fun decode(ogg: ByteArray): ShortArray {

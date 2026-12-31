@@ -26,7 +26,7 @@ data class AlertSettings(
     val overspeedGraceMs: Long = 6_000,
     /** Fixes in a row over the threshold before it is said (one fix of GPS noise is not speeding). */
     val overspeedFixes: Int = 2,
-    /** A higher limit this close ahead (or within 2 s) is already the limit: the sign is being passed. */
+    /** Allow for road matching lag near a higher posted limit. */
     val limitAnticipateM: Double = 60.0,
     /** A road matched farther than this from the fix may not be the road driven: its limit is never said. */
     val spokenMatchM: Double = 25.0,
@@ -44,10 +44,12 @@ data class AlertSettings(
     val aheadDrawnM: Double = 1_500.0,
     /** Next limit change shown this far ahead along the road. */
     val limitAheadM: Double = 2_000.0,
-    /** A new spoken overspeed warning needs this long since the last one... */
+    /** A repeat for the same limit needs this long since the last warning... */
     val overspeedRepeatMs: Long = 30_000,
     /** ...or this long back under the limit. */
     val overspeedResetMs: Long = 10_000,
+    /** Extra margin for repeating a warning while the driver is still over the limit. */
+    val overspeedRepeatStepKmh: Int = 3,
     /**
      * A radar of the same kind this close to one already announced is the same camera from another
      * source (positions differ a little): tracked, but silent.
@@ -270,6 +272,7 @@ class AlertEngine(
     private var lastPosition: LatLon? = null
     private var overspeed = OverspeedLevel.NONE
     private var lastWarnMs: Long? = null
+    private var lastWarnLimit: Int? = null
     private var underLimitSinceMs: Long? = null
     private var lastLimit: Int? = null
     private var limitSinceMs = 0L
@@ -366,6 +369,9 @@ class AlertEngine(
             if (lastPosition != null) events += AlertEvent.LimitChanged(now, lastLimit, limit)
             lastLimit = limit
             limitSinceMs = now
+            underLimitSinceMs = null
+            overFixes = 0
+            overspeed = OverspeedLevel.NONE
         }
 
         // Standing (red light, jam): heading and road match are noise, so nothing moves on until the car does.
@@ -583,14 +589,13 @@ class AlertEngine(
         }
         anchorSection(distances, now, events)
 
-        val nextLimit = horizon?.let { RoadHorizon.nextLimit(it.path, settings.limitAheadM) }
-        // The sign of a higher limit is being passed (the road match lags a little behind the car).
-        val rising = nextLimit != null && limit != null && effectiveLimit(nextLimit.limitKmh) > limit &&
-            nextLimit.distanceM <= maxOf(settings.limitAnticipateM, 2 * v)
+        val limitAhead = horizon?.let { RoadHorizon.nextLimit(it.path, settings.limitAheadM) }
+            ?.let { it.copy(limitKmh = effectiveLimit(it.limitKmh)) }
+            ?.takeIf { it.limitKmh != limit }
         val source = road?.segment?.limitSource
-        val spoken = (source == LimitSource.EXPLICIT || source == LimitSource.IMPLICIT) && !rising &&
-            (road?.distanceM ?: Double.MAX_VALUE) <= settings.spokenMatchM && now - limitSinceMs >= settings.overspeedGraceMs
-        overspeed(now, speedKmh, limit, spoken, events)
+        val spoken = (source == LimitSource.EXPLICIT || source == LimitSource.IMPLICIT) &&
+            road.distanceM <= settings.spokenMatchM && now - limitSinceMs >= settings.overspeedGraceMs
+        overspeed(now, speedKmh, limit, spoken, limitAhead, events)
 
         lastPosition = state.position
         val active = tracked.values.filter { motion != Motion.PARKED && !ignores(it.radar) }.map { t ->
@@ -603,8 +608,6 @@ class AlertEngine(
                 ageMs = t.radar.reportedAtMs?.let { now - it },
             )
         }.sortedBy { it.distanceM }
-        val limitAhead = nextLimit?.let { it.copy(limitKmh = effectiveLimit(it.limitKmh)) }
-            ?.takeIf { it.limitKmh != limit }
         val ahead = horizon?.let { RoadHorizon.polyline(it.path, settings.aheadDrawnM) }.orEmpty()
         return AlertOutput(events, active, sectionStatus(), upcoming, limitAhead, ahead, horizon?.path.orEmpty())
     }
@@ -651,29 +654,42 @@ class AlertEngine(
      * Not [spoken] (limit guessed, unsure road, sign just passed): never past the silent state, so
      * it is said once the limit is sure, if the car is still too fast then.
      */
-    private fun overspeed(now: Long, speedKmh: Double, limit: Int?, spoken: Boolean, events: MutableList<AlertEvent>) {
-        val tooFast = limit != null && speedKmh >= warnAt(limit)
-        overFixes = if (tooFast) overFixes + 1 else 0
+    private fun overspeed(
+        now: Long, speedKmh: Double, limit: Int?, spoken: Boolean, ahead: LimitAhead?, events: MutableList<AlertEvent>,
+    ) {
+        if (limit == null) return
+        val threshold = warnAt(limit)
+        val tooFast = speedKmh >= threshold
+        if (speedKmh <= limit && spoken) {
+            val since = underLimitSinceMs ?: now.also { underLimitSinceMs = it }
+            if (now - since >= settings.overspeedResetMs) lastWarnMs = null
+        } else underLimitSinceMs = null
+
+        // The radar already says the limit. A simultaneous urgent "Limite X" would cut it off.
+        val radarSaid = tooFast && events.any {
+            (it is AlertEvent.Approach && it.limitKmh == limit) || (it is AlertEvent.Brake && it.limitKmh == limit)
+        }
+        val last = lastWarnMs?.takeIf { lastWarnLimit == limit }
+        val repeat = last != null
+        val trigger = threshold + if (repeat) settings.overspeedRepeatStepKmh else 0
+        overFixes = if (speedKmh >= trigger) overFixes + 1 else 0
+        // Only extend the sign's usual GPS tolerance for a reminder. A guessed limit or
+        // one the driver would still exceed never silences the warning.
+        val nearSignM = maxOf(settings.limitAnticipateM, speedKmh / 3.6 * if (repeat) 6 else 2)
+        val rising = ahead != null && ahead.reliable && ahead.limitKmh > limit &&
+            speedKmh <= ahead.limitKmh && ahead.distanceM <= nearSignM
         val level = when {
-            limit == null -> OverspeedLevel.NONE
-            tooFast -> if (spoken && overFixes >= settings.overspeedFixes) OverspeedLevel.WARN else OverspeedLevel.OVER
+            radarSaid || (tooFast && overspeed == OverspeedLevel.WARN) -> OverspeedLevel.WARN
+            spoken && !rising && overFixes >= settings.overspeedFixes &&
+                (last == null || now - last >= settings.overspeedRepeatMs) -> OverspeedLevel.WARN
             speedKmh >= limit + 1 -> OverspeedLevel.OVER
             else -> OverspeedLevel.NONE
         }
-        if (level == OverspeedLevel.NONE) {
-            if (underLimitSinceMs == null) underLimitSinceMs = now
-        } else {
-            underLimitSinceMs = null
+        if (!radarSaid && level > overspeed) events += AlertEvent.Overspeed(now, level, speedKmh.roundToInt(), limit)
+        if (radarSaid || (level == OverspeedLevel.WARN && level > overspeed)) {
+            lastWarnMs = now
+            lastWarnLimit = limit
         }
-        if (limit != null && level > overspeed) {
-            val warn = level == OverspeedLevel.WARN
-            val last = lastWarnMs
-            val calmedDown = last == null || now - last >= settings.overspeedRepeatMs
-            if (!warn || calmedDown) events += AlertEvent.Overspeed(now, level, speedKmh.roundToInt(), limit)
-            if (warn && calmedDown) lastWarnMs = now
-        }
-        // Long enough back under the limit: the next excess is a new one.
-        if (underLimitSinceMs?.let { now - it >= settings.overspeedResetMs } == true) lastWarnMs = null
         overspeed = level
     }
 

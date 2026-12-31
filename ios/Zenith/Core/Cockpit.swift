@@ -47,6 +47,14 @@ enum Cockpit {
 
     static func zoneDistance(_ metres: Double) -> String { Bridge.shared.zoneDistance(metres: metres) }
 
+    static func suspendWidth(_ width: CGFloat, landscape: Bool) -> CGFloat {
+        CGFloat(Bridge.shared.suspendWidth(width: Float(width), landscape: landscape))
+    }
+
+    static func dashboardInset(_ height: CGFloat) -> CGFloat {
+        CGFloat(Bridge.shared.dashboardInset(height: Float(height)))
+    }
+
     static func dockTile(_ height: CGFloat) -> CGFloat { CGFloat(Bridge.shared.dockTile(height: Float(height))) }
 
     /** Lying down: the width free for the alert island, on the left of a panel of this [size]. */

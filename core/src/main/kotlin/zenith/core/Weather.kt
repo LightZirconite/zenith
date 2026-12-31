@@ -150,7 +150,7 @@ class RainDetector(private val dryReports: Int = 2) {
 
     companion object {
         /** Said when the rain mode changes. */
-        fun spoken(raining: Boolean): String = if (raining) "Pluie, limites abaissées" else "Fin de la pluie, limites normales"
+        fun spoken(raining: Boolean): String = if (raining) "Il pleut, les limites sont abaissées" else "Fin de la pluie, limites normales"
 
         const val FORGET_MS = 40 * 60_000L
     }

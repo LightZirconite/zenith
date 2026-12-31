@@ -440,6 +440,14 @@ struct DriveScreen: View {
             Color.clear.frame(height: 12)
             musicCard.opacity(aside)
             tripCard
+            if running && f.landed {
+                DrivePauseButton(label: "Suspendre", width: Cockpit.suspendWidth(size.width, landscape: false)) {
+                    DriveEngine.shared.pauseDrive()
+                }
+                .opacity(aside)
+                .padding(.bottom, 8)
+                .transition(Moves.appear(delay: Moves.turn(1)))
+            }
             ActionBar(
                 running: running,
                 driving: running && f.landed,
@@ -562,12 +570,14 @@ struct DriveScreen: View {
             .frame(width: Self.dockWidth, height: full.height)
             .offset(x: safe.leading)
             if driving {
-                DrivePauseButton(label: "Pause", width: Self.dockWidth - 16) { DriveEngine.shared.pauseDrive() }
-                    .opacity(aside)
-                    .padding(.leading, safe.leading + 8)
-                    .padding(.bottom, max(safe.bottom, Self.panelGap + 4) + 60)
-                    .frame(width: full.width, height: full.height, alignment: .bottomLeading)
-                    .transition(Moves.appear(delay: Moves.turn(1), from: Self.dockFrom))
+                DrivePauseButton(label: "Suspendre", width: Cockpit.suspendWidth(size.width, landscape: true)) {
+                    DriveEngine.shared.pauseDrive()
+                }
+                .opacity(aside)
+                .padding(.leading, safe.leading + 8)
+                .padding(.bottom, max(safe.bottom, Self.panelGap + 4) + 60)
+                .frame(width: full.width, height: full.height, alignment: .bottomLeading)
+                .transition(Moves.appear(delay: Moves.turn(1), from: Self.dockFrom))
             }
             // Start and the settings at home, wide, at the bottom of its column; driving, the same bar
             // draws in to the foot of the dock and holds Stop.
@@ -713,7 +723,7 @@ struct DriveScreen: View {
                     let ring = moment.ring * min(max(screen.width / Self.sceneWidth, 0.85), 1.35)
                     Dashboard(snapshot: model.snapshot, speed: model.shownSpeed, ring: ring, shade: moment == .alert)
                         .animation(Moves.glide, value: ring)
-                        .padding(.top, 72)
+                        .padding(.top, Cockpit.dashboardInset(screen.height))
                         .transition(speedMove)
                 }
             }
@@ -2382,6 +2392,9 @@ struct DrivePauseButton: View {
         Text(label)
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(Zen.text)
+            .lineLimit(1)
+            .minimumScaleFactor(11.0 / 15)
+            .padding(.horizontal, 5)
             .frame(width: width, height: 44)
             .glass(Capsule())
             .tap(shape: Capsule(), sound: .silent, action: action)

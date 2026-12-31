@@ -22,7 +22,7 @@ class SoundNoteTest {
         assertEquals("GPS retrouvé", SoundNote.of(GpsLossVoice.Say.BACK)?.text)
         // Its chip stays on screen for as long as it lasts.
         assertNull(SoundNote.of(GpsLossVoice.Say.LOST))
-        assertEquals("Pluie, limites abaissées", SoundNote.rain(true).text)
+        assertEquals("Il pleut, les limites sont abaissées", SoundNote.rain(true).text)
     }
 
     /** Every sound of the demo is explained on screen at once: by a note, or by the island. */

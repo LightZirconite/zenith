@@ -105,9 +105,9 @@ Les règles de décision sont dans `core/` et valent pour Android et iOS ; ce qu
 - Une conduite lancée en roulant (une fois confirmée), par la voiture ou par l'allumage ouvre Zenith directement en petite fenêtre (`MainActivity.openSmallWindow` → `onResume` → `enterPictureInPictureMode`), si aucune activité de Zenith n'est déjà visible.
 - Android n'autorise une appli en arrière-plan à ouvrir une activité qu'avec « superposition » (`SYSTEM_ALERT_WINDOW`, exemption documentée depuis Android 10). Étape « Petite fenêtre automatique » de l'accueil, demandée seulement si un démarrage auto est possible (`Permissions.overlayNeeded`). **Rien n'est dessiné par-dessus les autres applis** : pas de bulle, la permission sert seulement à ouvrir la petite fenêtre. Sans elle, la conduite démarre en fond.
 
-## Pause en paysage
+## Suspendre et reprendre
 
-« Pause » ferme la conduite à l’écran, coupe GPS, alertes et démarrages automatiques jusqu’à « Reprendre ». `drive_pause` garde les totaux, le GPX à poursuivre, l’origine, les radars ignorés et le point de démo, sans position.
+En portrait comme en paysage, « Suspendre » ferme la conduite à l’écran, coupe GPS, alertes et démarrages automatiques jusqu’à « Reprendre ». `drive_pause` garde les totaux, le GPX à poursuivre, l’origine, les radars ignorés et le point de démo, sans position.
 
 ## Arrêt automatique
 

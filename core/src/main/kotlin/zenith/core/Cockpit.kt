@@ -50,7 +50,14 @@ object Cockpit {
     fun mapRoomAcross(width: Float, height: Float): Float =
         width * (1 - Scene.ALERT.roomAcross / 2) - Scene.ALERT.ringAcross(width, height) / 2
 
-    /** Keep Pause and Stop fixed and reachable. Short docks scroll only the shortcuts. */
+    /** Centre Suspend above Stop. Match the compact bar on phones and keep the dock's width across. */
+    fun suspendWidth(width: Float, landscape: Boolean): Float =
+        if (landscape) 80f else ((width - 40f) * 0.42f).coerceIn(118f, 160f)
+
+    /** Reclaim up to the button's 44 + 8 from the space above the speed on short portrait screens. */
+    fun dashboardInset(height: Float): Float = (height - 560f).coerceIn(20f, 72f)
+
+    /** Keep Suspend and Stop fixed and reachable. Short docks scroll only the shortcuts. */
     fun dockTile(height: Float): Float = ((height - 252) / 3.6f).coerceIn(44f, 64f)
 
     /** Compact distance in a control zone. Avoid showing a whole kilometre at its very end. */

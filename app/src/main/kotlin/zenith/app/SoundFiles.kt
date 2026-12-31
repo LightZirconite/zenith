@@ -7,6 +7,7 @@ import java.nio.ByteOrder
 import zenith.core.AlertTone
 import zenith.core.Speech
 import zenith.core.VoiceClip
+import zenith.core.VoiceTone
 
 /**
  * Zenith's own sounds, shipped in the app (`sounds/` at the root of the repository, the same files on
@@ -48,6 +49,7 @@ object SoundFiles {
             p.copyInto(out, at)
             at += p.size + gap
         }
+        VoiceTone.shape(out)
         return out
     }
 

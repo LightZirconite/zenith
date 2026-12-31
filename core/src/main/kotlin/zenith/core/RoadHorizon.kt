@@ -111,7 +111,7 @@ data class HorizonStep(val segment: RoadSegment, val forward: Boolean, val start
 }
 
 /** Next speed limit change on the road ahead. */
-data class LimitAhead(val distanceM: Double, val limitKmh: Int)
+data class LimitAhead(val distanceM: Double, val limitKmh: Int, val reliable: Boolean)
 
 /**
  * Electronic horizon: the road the driver will most likely follow, and every road reachable within
@@ -167,10 +167,13 @@ object RoadHorizon {
     /** First limit along [path] that differs from the current one, within [maxM]. */
     fun nextLimit(path: List<HorizonStep>, maxM: Double): LimitAhead? {
         val current = path.firstOrNull()?.limitKmh
+        var reliable = true
         for (step in path.drop(1)) {
             if (step.startM > maxM) return null
+            val source = step.segment.limitSource
+            if (step.limitKmh == null || (source != LimitSource.EXPLICIT && source != LimitSource.IMPLICIT)) reliable = false
             val limit = step.limitKmh ?: continue
-            if (limit != current) return LimitAhead(step.startM, limit)
+            if (limit != current) return LimitAhead(step.startM, limit, reliable)
         }
         return null
     }
