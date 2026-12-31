@@ -83,7 +83,7 @@ object ReleaseNotes {
     private fun plain(text: String): String {
         var s = text.trim()
         // [words](url) → words
-        s = Regex("""\[([^\]]*)]\([^)]*\)""").replace(s, "$1")
+        s = Regex("""\[([^\]]*)\]\([^)]*\)""").replace(s, "$1")
         s = s.replace("**", "").replace("__", "").replace("`", "")
         s = s.trim()
         if (s.isEmpty()) return s

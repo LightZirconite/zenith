@@ -1,0 +1,127 @@
+/* PipScreen. One unit is 1% of the shorter side, even after a manual resize. */
+:root {
+    --ground: 0 0 0;
+    --halo: #000e;
+    --pill: #16161ae6;
+    --edge: transparent;
+    --map-shade: rgb(var(--ground)/.55), rgb(var(--ground)/.2) 25%, rgb(var(--ground)/.25);
+    --bottom-shade: transparent 45%, rgb(var(--ground)/.45) 75%, rgb(var(--ground)/.88);
+}
+html[data-theme=light] {
+    --ground: 242 242 247;
+    --halo: #fffe;
+    --pill: #fffffff2;
+    --edge: #3c3c434a;
+    --map-shade: rgb(var(--ground)/.3), rgb(var(--ground)/.05) 25%, rgb(var(--ground)/.1);
+    --bottom-shade: transparent 45%, rgb(var(--ground)/.6) 75%, rgb(var(--ground)/.92);
+}
+#drive { background: rgb(var(--ground)); --sign: 26vmin }
+#scenery, #roads, #map, #scenery > canvas, #roads::after, #scenery::after, #frame {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+#roads::after, #scenery::after, #cover, #movie, #sky-fx, #frame { pointer-events: none }
+#roads::after, #scenery::after { content: '' }
+#roads::after { background: linear-gradient(var(--map-shade)) }
+#scenery::after { background: linear-gradient(var(--bottom-shade)) }
+#roads { background: rgb(var(--ground)) }
+#map { transition: filter 2s }
+.night :is(#map, #movie, #cover) { filter: brightness(.78) }
+#cover, #movie { object-fit: cover; opacity: .75; transition: opacity .9s, filter 2s }
+#scenery.calm :is(#cover, #movie) { opacity: .45 }
+#cover:has(+ #movie:not([hidden])) { opacity: 0 }
+
+/* Native MeltStops and MeltStopsSlow. Only create the map mask once a
+   decoded cover or video frame is underneath. Weather always fades out. */
+@property --focus { syntax: '<number>'; inherits: true; initial-value: 0 }
+@property --blend { syntax: '<number>'; inherits: false; initial-value: 1 }
+#scenery { transition: --focus .95s cubic-bezier(.16,.88,.28,1) }
+#roads, #sky-fx {
+    mask-image: linear-gradient(
+        rgb(0 0 0 / calc(1 - var(--blend) * .05 * var(--focus))),
+        rgb(0 0 0 / calc(1 - var(--blend) * (.08 + .32 * var(--focus)))) 35%,
+        rgb(0 0 0 / calc(1 - var(--blend) * (.32 + .38 * var(--focus)))));
+}
+#roads { --blend: 0; transition: --blend .9s }
+#scenery:not(.blended) #roads { mask-image: none }
+#scenery.blended #roads { --blend: 1 }
+
+#top {
+    position: absolute;
+    inset: 5vmin 4vmin auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2vmin;
+    text-align: center;
+    pointer-events: none;
+}
+#pill, #drive #action {
+    --glass: var(--pill);
+    --rim: var(--edge);
+    border-radius: 12vmin;
+    padding: 3vmin 5vmin;
+    font: 700 8vmin/1.15 var(--digits);
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+    box-shadow: inset 0 0 0 .5vmin var(--rim), inset 0 .35vmin #ffffff21, 0 1vmin 4vmin #0001;
+}
+#pill {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 3vmin;
+    transition: background-color var(--fade), color var(--fade), scale var(--glide);
+}
+#pill.leaving {
+    opacity: 0;
+    scale: .96;
+    visibility: hidden;
+    transition: opacity .15s, scale .15s, visibility .15s;
+}
+#pill[data-mode=GPS] { font-size: 9vmin }
+#pill:has(#badge:not([hidden])) { padding: 2vmin 4vmin 2vmin 2vmin }
+#pill[data-mode=UPCOMING], #pill[data-mode=APPROACH] { font-size: 11vmin }
+#pill.warn { --glass: #ff3b30; --rim: transparent; color: white }
+#pill[data-mode=PASSED]:not(.warn) { color: var(--green) }
+#pill small:not(:empty) { display: block; font-size: 6vmin; margin: .4vmin 0 }
+#badge {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 14vmin;
+    height: 14vmin;
+    border: 1.55vmin solid #ff3b30;
+    border-radius: 50%;
+    background: white;
+    color: black;
+    font-size: 5.04vmin;
+}
+#badge.triple { font-size: 4.2vmin }
+#drive #pill .d-bar { --accent: #ff9f0a; height: 1.3vmin; margin-top: .75vmin; background: var(--mild) }
+#drive #pill.warn .d-bar { --accent: white; background: #ffffff40 }
+#drive #pill[data-mode=SECTION] .d-bar { --accent: #bf5af2 }
+#drive #options { position: absolute; inset: 0; border-radius: inherit; pointer-events: auto }
+#pill:has(#options:active) { scale: 1.05 }
+#drive #action { pointer-events: auto; font-size: 7vmin; min-height: 32px }
+#reading {
+    position: absolute;
+    left: 6vmin;
+    bottom: 4vmin;
+    font-size: 7vmin;
+    font-weight: 500;
+    line-height: 1;
+    color: color-mix(in srgb, var(--ink) 60%, transparent);
+    text-shadow: 0 0 2.5vmin var(--halo);
+    pointer-events: none;
+}
+#reading strong { display: block; font: 700 30vmin/1 var(--digits); transition: color var(--fade) }
+#drive .d-limit { position: absolute; right: 6vmin; bottom: 7vmin; pointer-events: none }
+#frame { border: 2.5vmin solid #ff3b30; border-radius: 4vmin; animation: pulse .45s ease-in-out infinite alternate }
+@keyframes pulse { from { opacity: .35 } to { opacity: 1 } }
+@media (prefers-reduced-motion: reduce) {
+    #pill:has(#options:active), #pill.leaving { scale: 1 }
+}

@@ -1,0 +1,100 @@
+name: web
+
+on:
+  push:
+    paths:
+      - "app/**"
+      - "ios/**"
+      - "core/**"
+      - "core-ios/**"
+      - "web/**"
+      - "sounds/**"
+      - "gradle/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - "scripts/release_notes.py"
+      - "scripts/voice_caf.py"
+      - "docs/licences/inter-OFL.txt"
+      - ".github/workflows/web.yml"
+  workflow_dispatch:
+  workflow_run:
+    workflows: [radars, data]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  contents: read
+
+# Serialize complete site snapshots. Partial samples are for tests only.
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && vars.ZENITH_WEB_PAGES == 'true' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    env:
+      SITE: ${{ github.ref == 'refs/heads/main' && github.repository == 'LightZirconite/zenith' && vars.ZENITH_WEB_PAGES == 'true' }}
+      SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # A data refresh must never release pending code (including a [skip ci] merge).
+      - name: Keep the published app when only the data changes
+        if: github.event_name == 'workflow_run'
+        run: |
+          revision=$(curl -fsSL --retry 3 "https://lightzirconite.github.io/zenith/revision.txt?run=$GITHUB_RUN_ID")
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$revision" HEAD
+          git switch --detach "$revision"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Compile the shared core and the Web application
+        run: ./gradlew -Pzenith.web=true :core:test :web:compileProductionExecutableKotlinJs --no-configuration-cache
+      - name: Assemble and test under the deployment prefix
+        run: |
+          python3 web/package.py --prepare sample
+          python3 web/package.py
+          node web/test/drive.mjs
+          node web/test/sound.mjs
+          npm install --prefix "$RUNNER_TEMP/web-test" --no-audit --no-fund --ignore-scripts playwright-core@1.64.1
+          export NODE_PATH="$RUNNER_TEMP/web-test/node_modules"
+          export CHROME_BIN="$(command -v google-chrome)"
+          node web/test/cockpit.mjs
+          node web/test/browser.mjs
+      - name: Include all published road tiles
+        if: env.SITE == 'true'
+        run: |
+          python3 web/package.py --prepare all
+          python3 web/package.py --complete
+      - uses: actions/upload-pages-artifact@v4
+        if: env.SITE == 'true'
+        with:
+          path: web/build/site
+
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.repository == 'LightZirconite/zenith' && vars.ZENITH_WEB_PAGES == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish the verified site on GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -686,7 +686,7 @@ class DriveService : Service(), LocationListener {
         // The receiver may give several fixes a second: the rest of the drive (map matching, alerts,
         // GPX, parking) keeps its pace of about one a second, which its rules are tuned for.
         // A clock that jumped back (receiver reset) restarts the pace rather than blocking it.
-        if (fix.timeMs - lastPipelineFixMs in 0 until PIPELINE_EVERY_MS) return
+        if (!SpeedStabilizer.pipelineDue(fix.timeMs, lastPipelineFixMs)) return
         lastPipelineFixMs = fix.timeMs
         data?.ensureTiles(fix.position, fix.bearingDeg)
         val atMs = SystemClock.elapsedRealtime()
@@ -1020,8 +1020,6 @@ class DriveService : Service(), LocationListener {
         private const val ACTION_MOTION = "zenith.app.MOTION"
         private const val ACTION_PRACTICE = "zenith.app.PRACTICE"
         private const val ACTION_PRACTICE_DEMO = "zenith.app.PRACTICE_DEMO"
-        /** The drive's own pace through the pipeline, whatever the receiver's rate. */
-        private const val PIPELINE_EVERY_MS = 900L
         /** GPS silent this long: the network position is asked for meanwhile ([listenRough]). */
         private const val ROUGH_AFTER_MS = 4_000L
         private const val ROUGH_EVERY_MS = 3_000L

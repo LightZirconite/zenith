@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import ZenithCore
 
 /**
  * The flight's sounds, synthesized like the alert tones (no assets): the engines spooling up at
@@ -59,11 +60,11 @@ final class WarpSound {
         preparing = true
         DispatchQueue.global(qos: .userInitiated).async {
             let built = Waves(
-                engage: Synth.wav(WarpSound.engageWave()),
-                hum: Synth.wav(WarpSound.humWave()),
-                locks: WarpSound.lockNotes.map { Synth.wav(WarpSound.lockWave($0)) },
-                arrive: Synth.wav(WarpSound.arriveWave()),
-                homecoming: Synth.wav(WarpSound.homecomingWave())
+                engage: WarpSound.wave(0),
+                hum: WarpSound.wave(1),
+                locks: (4...7).map { WarpSound.wave(Int32($0)) },
+                arrive: WarpSound.wave(2),
+                homecoming: WarpSound.wave(3)
             )
             DispatchQueue.main.async {
                 self.preparing = false
@@ -278,9 +279,6 @@ final class WarpSound {
 
     // MARK: - Waves
 
-    private static let rate = Double(Synth.rate)
-    private static let twoPi = 2 * Double.pi
-
     /** The hum's own level, under the other flight sounds. */
     private static let humBase: Float = 0.55
 
@@ -300,160 +298,12 @@ final class WarpSound {
     private static let homecomingSeconds = Double(HOMECOMING_MS) / 1_000 + 0.8
     private static let homecomingHoldMs = 500
 
-    /** E major, rising: E4, G#4, B4, E5. */
-    private static let lockNotes: [Double] = [330, 415, 494, 659]
-
-    private static func smooth(_ x: Double) -> Double {
-        let k = min(max(x, 0), 1)
-        return k * k * (3 - 2 * k)
-    }
-
-    /** Samples of [seconds] of [sample] (time, noise), softly saturated. */
-    private static func pcm(_ seconds: Double, _ sample: (Double, Double) -> Double) -> [Float] {
-        var random = WarpNoise(seed: 7)
-        var low = 0.0
-        let count = Int(seconds * rate)
-        var out = [Float](repeating: 0, count: count)
-        for i in 0..<count {
-            // Brown-ish noise: white noise through a one-pole low-pass, the "air" of a rush.
-            low += (random.unit() * 2 - 1 - low) * 0.08
-            out[i] = Float(tanh(sample(Double(i) / rate, low * 3)) * 0.9)
+    private static func wave(_ index: Int32) -> Data {
+        let wave = Bridge.shared.flightAudio(index: index)
+        var samples = [Int16](repeating: 0, count: Int(wave.count))
+        samples.withUnsafeMutableBytes { bytes in
+            wave.write(buffer: bytes.baseAddress, byteCount: Int32(bytes.count))
         }
-        return out
-    }
-
-    /** Engines spooling up: a sweep from deep to mid, air rushing in, rising then letting go. */
-    private static func engageWave() -> [Float] {
-        let length = Double(ENGAGE_MS) / 1_000
-        var phase = 0.0
-        return pcm(length) { t, noise in
-            let k = t / length
-            phase += twoPi * (55 + 300 * k * k) / rate
-            let env = smooth(k / 0.75) * (1 - smooth((k - 0.75) / 0.25))
-            let tone = 0.55 * sin(phase) + 0.2 * sin(phase * 2.01)
-            return env * (tone + noise * (0.15 + 0.6 * k))
-        }
-    }
-
-    /** The hum of the tunnel, two seconds that loop seamlessly: deep partials breathing slowly, a faint shimmer on top. */
-    private static func humWave() -> [Float] {
-        pcm(2) { t, _ in
-            let breath = 1 + 0.3 * sin(twoPi * 0.5 * t)
-            let w = twoPi * t
-            let partials = sin(w * 55) + 0.5 * sin(w * 110) + 0.25 * sin(w * 165)
-            return 0.32 * breath * partials + 0.03 * breath * sin(w * 880)
-        }
-    }
-
-    /**
-     * The arrival, timed on the pictures: at the lock-on a deep tone swells, rising; the rush of
-     * the jump rises fast out of it; at the flash a round deep boom, the air settling and a warm
-     * chord swelling under it, the whole dying away slowly: an arrival, not a cut.
-     */
-    private static func arriveWave() -> [Float] {
-        let hold = Double(HOLD_MS) / 1_000
-        let impact = Double(JUMP_IMPACT_MS) / 1_000
-        let length = impact + 3.6
-        var charge = 0.0
-        var rush = 0.0
-        var boom = 0.0
-        return pcm(length) { t, noise in
-            var v = 0.0
-            if t < impact + 0.05 {
-                // The lock-on: from the hum's 55 Hz up an octave, swelling at once, then handing over to the rush.
-                charge += twoPi * (55 + 55 * smooth(t / impact)) / rate
-                let swell = smooth(t / 0.06) * (0.32 + 0.2 * smooth(t / hold)) * (1 - smooth((t - hold) / (impact - hold)))
-                let tone = sin(charge) + 0.4 * sin(charge * 2)
-                let air = noise * 0.2 * smooth(t / hold) * (1 - smooth((t - hold) / 0.4))
-                v += swell * tone + air
-                // The rush, starting under the lock-on, gone 50 ms after the flash.
-                let k = min(max((t - hold + 0.15) / (impact - hold + 0.15), 0), 1)
-                if k > 0 {
-                    rush += twoPi * (120 + 900 * k * k * k) / rate
-                    let out = t <= impact ? 1 : 1 - (t - impact) / 0.05
-                    v += out * pow(k, 1.5) * (0.35 * sin(rush) + noise * 0.9)
-                }
-            }
-            if t >= impact {
-                let d = t - impact
-                // Pitch dropping from 70 to 35 Hz as it decays: the body of the boom.
-                boom += twoPi * (35 + 35 * exp(-d / 0.25)) / rate
-                // A round, deep landing (soft attack), no bell: the air settles, a warm chord carries on.
-                v += smooth(d / 0.03) * exp(-d / 0.9) * sin(boom)
-                v += noise * 0.9 * smooth(d / 0.03) * exp(-d / 0.35)
-                let w = twoPi * d
-                let pad = 0.14 * smooth(d / 0.5) * exp(-d / 1.8)
-                let chord = sin(w * 110) + sin(w * 138.6) + sin(w * 164.8) + 0.5 * sin(w * 220)
-                v += pad * chord
-            }
-            // Last half second: down to silence, never a click.
-            return v * (1 - smooth((t - (length - 0.5)) / 0.5))
-        }
-    }
-
-    /** The way back: a soft breath of air drifting down with the Earth and the warm chord of home settling in; no impact. */
-    private static func homecomingWave() -> [Float] {
-        let recede = Double(RECEDE_MS) / 1_000
-        let length = homecomingSeconds
-        var sweep = 0.0
-        return pcm(length) { t, noise in
-            let u = min(max(t / recede, 0), 1)
-            sweep += twoPi * (440 - 330 * smooth(u)) / rate
-            let air = smooth(t / 0.12) * (1 - smooth(u))
-            var v = air * (0.18 * sin(sweep) + 0.45 * noise)
-            let c = t - 0.35
-            if c > 0 {
-                let w = twoPi * c
-                let pad = 0.11 * smooth(c / 0.4) * exp(-c / 1.2)
-                let chord = sin(w * 164.81) + sin(w * 207.65) + sin(w * 246.94) + 0.5 * sin(w * 329.63)
-                v += pad * chord
-            }
-            return v * (1 - smooth((t - (length - 0.6)) / 0.6))
-        }
-    }
-
-    /**
-     * A lock: a soft "tac", a triangle wave gliding down from twice [hz] to [hz] in 50 ms, a 6 ms
-     * attack and an exponential fall to silence by 140 ms, through a low-pass near 2.4 kHz: round,
-     * short, no bell, no click.
-     */
-    private static func lockWave(_ hz: Double) -> [Float] {
-        let length = 0.16
-        let count = Int(length * rate)
-        // One-pole low-pass at 2.4 kHz.
-        let smoothing = 1 - exp(-twoPi * 2_400 / rate)
-        var phase = 0.0
-        var low = 0.0
-        var out = [Float](repeating: 0, count: count)
-        for i in 0..<count {
-            let t = Double(i) / rate
-            let glide = min(t / 0.05, 1)
-            phase += hz * pow(2, 1 - glide) / rate
-            let cycle = phase - floor(phase)
-            let triangle = 4 * abs(cycle - 0.5) - 1
-            // Up in 6 ms, then down by 60 dB at 140 ms; the last 20 ms fade what little is left.
-            let env = t < 0.006 ? t / 0.006 : exp(-6.9 * (t - 0.006) / 0.134)
-            let tail = t > 0.14 ? max(0, 1 - (t - 0.14) / 0.02) : 1
-            low += (triangle - low) * smoothing
-            out[i] = Float(0.34 * env * tail * low)
-        }
-        return out
-    }
-}
-
-/** Seeded white noise for the synthesized air: the same sound every time. */
-private struct WarpNoise {
-    private var state: UInt64
-
-    init(seed: UInt64) { state = seed }
-
-    /** 0 (included) to 1 (excluded). */
-    mutating func unit() -> Double {
-        state &+= 0x9E37_79B9_7F4A_7C15
-        var z = state
-        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-        z ^= z >> 31
-        return Double(z >> 11) / 9_007_199_254_740_992
+        return Synth.wav(samples, rate: Int(wave.rate), channels: 1)
     }
 }

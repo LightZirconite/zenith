@@ -107,8 +107,6 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private let queuedLock = NSLock()
     private var queuedFixes = 0
 
-    /** The pipeline's own pace, whatever the receiver's rate (its rules expect about a second). */
-    private static let pipelineEveryMs: Int64 = 900
     private static let weatherEvery: TimeInterval = 600
     private static let batteryEvery: TimeInterval = 60
     /** A fix older than this when it is handed over is a remembered position, not the GPS now. */
@@ -775,8 +773,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         lastSignalKmh = shown
         // The receiver may give several fixes a second: the rest keeps its pace of about one a second.
         // A clock that jumped back restarts the pace rather than blocking it.
-        let sinceLast = timeMs - lastPipelineFixMs
-        if sinceLast >= 0 && sinceLast < Self.pipelineEveryMs { return }
+        guard Bridge.shared.pipelineDue(timeMs: timeMs, lastMs: lastPipelineFixMs) else { return }
         lastPipelineFixMs = timeMs
         data?.ensureTiles(lat: loc.coordinate.latitude, lon: loc.coordinate.longitude, headingDeg: loc.course >= 0 ? loc.course : nil)
         let wall = Date()
