@@ -9,7 +9,7 @@ import kotlin.math.roundToInt
 data class AnnouncePrefs(
     /** "Limite 80" when too fast for the road, away from any radar. */
     val speeding: Boolean = true,
-    /** After a radar: "Radar passé à 92, flash probable"; after a section: the average. */
+    /** Two falling notes at a radar, the warning if needed, or the average after a section. */
     val passResult: Boolean = true,
     /** "Itinéraire de contrôle sur 12 kilomètres, radar possible". */
     val zones: Boolean = true,
@@ -33,7 +33,11 @@ object Announcer {
             is AlertEvent.SectionStarted -> AlertTone.APPROACH
             is AlertEvent.Brake -> AlertTone.BRAKE
             is AlertEvent.Overspeed -> AlertTone.OVERSPEED.takeIf { event.level == OverspeedLevel.WARN && prefs.speeding }
-            is AlertEvent.Passed -> AlertTone.PASSED.takeIf { event.wouldFlash && prefs.passResult }
+            // The notes mark the location, even when the cabin is only possible. Section
+            // boundaries have their own announcements, including one tone with the average.
+            is AlertEvent.Passed -> AlertTone.PASSED.takeIf {
+                prefs.passResult && event.radar.type != RadarType.SECTION_START && event.radar.type != RadarType.SECTION_END
+            }
             is AlertEvent.SectionEnded -> AlertTone.PASSED.takeIf { prefs.passResult }
             is AlertEvent.ZoneEntered -> AlertTone.CHIME.takeIf { prefs.zones }
             is AlertEvent.Hazard -> AlertTone.CHIME.takeIf { prefs.hazards }

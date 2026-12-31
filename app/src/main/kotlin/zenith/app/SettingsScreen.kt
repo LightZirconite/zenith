@@ -221,7 +221,7 @@ fun SettingsScreen(
                         onChange { it.copy(dangerBeeps = on) }
                     }
                     Divider()
-                    ToggleRow("Résultat au passage", "« Flash probable » si tu étais trop vite, et ta moyenne en fin de tronçon", settings.passResult, icon = Glyphs.check, tint = Color(0xFF30D158)) { on ->
+                    ToggleRow("Résultat au passage", "Deux notes quand tu passes le radar, « Flash probable » si tu étais trop vite et ta moyenne en fin de tronçon", settings.passResult, icon = Glyphs.check, tint = Color(0xFF30D158)) { on ->
                         onChange { it.copy(passResult = on) }
                     }
                 }

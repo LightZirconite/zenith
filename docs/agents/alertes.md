@@ -81,6 +81,7 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 - « Limite X » (loin de tout radar) n'est dit que : sur une limite sûre ; route reconnue à 25 m au plus (`spokenMatchM`) ; 6 s après un changement de limite (`overspeedGraceMs`) ; sur 2 points de suite ; jamais dans les 60 m (ou 2 s) avant une limite plus haute (fin de zone 30). Sans ces règles, le banc `:core:limits` comptait environ un « Limite X » faux par trajet de 6 km en roulant pile à la limite.
 - Répétition : une nouvelle annonce attend 30 s, ou 10 s repassé sous la limite (sinon « Limite 80 » en boucle quand la vitesse oscille autour du seuil).
 - « Ralentis, 80 » près d'un radar : seulement à partir de `warnAt` (même seuil que l'île), quand le freinage nécessaire dépasse le confortable, calculé 1,5 s plus tôt (`reactionS` : le temps d'entendre et de freiner).
+- « Résultat au passage » : deux notes descendantes (`PASSED`) confirment que le point annoncé est derrière la voiture, même à la bonne vitesse, sans phrase supplémentaire. Ce son ne confirme ni la présence de la cabine ni un flash. Les bornes de tronçon ont leurs propres annonces, un seul son accompagne la moyenne.
 - Au passage : vitesse retenue (`SpeedRules.retainedSpeed` : 5 km/h sous 100, 5 % au-dessus), « Radar passé à 92, flash probable, 1 point » avec les points en jeu (`pointsLost` : aucun sous 5 km/h de dépassement retenu, seule l'amende reste depuis le 1er janvier 2024, article R413-14 du Code de la route).
 
 ### Limite d'un radar
@@ -191,7 +192,7 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 | Excès de vitesse (« Limite X ») | `say_speeding` | activé |
 | Prévenir dès 3 km/h au-dessus | `early_speeding` | désactivé |
 | Bips de danger | `danger_beeps` | activé |
-| Résultat au passage (flash probable, moyenne) | `say_pass` | activé |
+| Résultat au passage (deux notes, flash probable, moyenne) | `say_pass` | activé |
 | Itinéraires de contrôle | `say_zones` | activé |
 | Dangers de la route | `say_hazards` | activé |
 | Radars autonomes possibles | `say_possible` | activé |
@@ -205,7 +206,7 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 
 ## Explication des bips (`SoundNote`)
 
-- Avec ou sans la voix, un son dont rien à l'écran ne dit la raison s'explique 4 s (`SHOWN_MS`) dans l'île d'alerte et la petite fenêtre : « Trop vite : limite 80 », « Itinéraire de contrôle sur 12 km », « Voiture radar possible ici », « Fin du tronçon : 87 de moyenne », pluie, GPS retrouvé ; pendant un tronçon, aussi un danger de la route ou un radar passé trop vite (l'île montre alors la moyenne). Rouge quand c'est la vitesse.
+- Avec ou sans la voix, un son dont rien à l'écran ne dit la raison s'explique 4 s (`SHOWN_MS`) dans l'île d'alerte et la petite fenêtre : « Trop vite : limite 80 », « Itinéraire de contrôle sur 12 km », « Voiture radar possible ici », « Fin du tronçon : 87 de moyenne », pluie, GPS retrouvé ; pendant un tronçon, aussi un danger de la route ou un radar passé (l'île montre alors la moyenne). Rouge quand c'est la vitesse.
 - Pas de texte de plus pour un radar, « Ralentis », un début de tronçon ou le GPS perdu : l'île ou une puce le disent déjà. Un radar annoncé passe toujours devant.
 - Un nouveau son a sa phrase dans `SoundNote`, 35 lettres au plus (`SoundNoteTest` rejoue la démo : aucun son sans explication).
 

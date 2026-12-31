@@ -53,6 +53,19 @@ class DemoDriveTest {
     }
 
     @Test
+    fun `one confirmation per radar including the clean one and only one at the end of the section`() {
+        val confirmations = events.filter { Announcer.plan(it)?.cue == AlertTone.PASSED }
+        assertEquals(listOf("demo-1", "demo-2", "end"), confirmations.map {
+            when (it) {
+                is AlertEvent.Passed -> it.radar.id
+                is AlertEvent.SectionEnded -> "end"
+                else -> error("Unexpected confirmation: $it")
+            }
+        })
+        assertTrue(confirmations.none { Announcer.plan(it, AnnouncePrefs(passResult = false)) != null })
+    }
+
+    @Test
     fun `control itinerary and a section without start camera`() {
         val entered = events.filterIsInstance<AlertEvent.ZoneEntered>().single()
         assertEquals(1_700.0, entered.remainingM, 120.0)

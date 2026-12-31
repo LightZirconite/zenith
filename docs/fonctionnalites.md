@@ -23,6 +23,7 @@ Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tourn
 - Même avec la voix, un texte explique chaque bip pendant 4 secondes si l’écran ne dit pas déjà pourquoi. Sur un itinéraire de contrôle, « Zone radar » indique la distance restante.
 - En paysage, « Pause » au-dessus d’« Arrêter » coupe les alertes, le GPS et les démarrages automatiques. Rouvre Zenith et touche « Reprendre » pour continuer le trajet. Le temps et la distance de la pause ne comptent pas.
 - Un son qui se règle seul : plus doux en ville, plus fort sur autoroute ; en Bluetooth, l'alerte sort de la voiture si ton téléphone y joue la musique, sinon du haut-parleur du téléphone (Android), pour ne jamais être perdue quand tu écoutes la radio
+- Deux notes descendantes indiquent que tu as dépassé le point annoncé, même à la bonne vitesse. Tu peux les couper dans « Résultat au passage ».
 - Moyenne en direct sur les radars tronçons
 - Dangers de la route sur ta route : passages à niveau, virages dangereux et enfants signalés dans OpenStreetMap
 - Tu choisis ce qui est annoncé : les radars toujours, le reste à la carte (excès de vitesse, bips de danger, résultat au passage, itinéraires de contrôle, dangers de la route, radars autonomes possibles, voitures radar) ; « trop vite » à partir de la vitesse où un radar flashe, marge déduite (ou dès 3 km/h si tu préfères)

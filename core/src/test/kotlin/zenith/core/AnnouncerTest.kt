@@ -55,6 +55,21 @@ class AnnouncerTest {
             assertEquals(e is AlertEvent.Overspeed || e is AlertEvent.Passed, Announcer.plan(e)?.urgent, "$e")
         }
         assertEquals("Limite 50", Announcer.plan(over)?.text)
-        assertNull(Announcer.plan(AlertEvent.Passed(0, radar, 80.0, 90, wouldFlash = false)))
+        assertNull(Announcer.plan(AlertEvent.Passed(0, radar, 80.0, 90, wouldFlash = false), only))
+    }
+
+    @Test
+    fun `a normal pass has a sound without speech and never cuts a warning`() {
+        val passed = AlertEvent.Passed(0, radar, 80.0, 90, wouldFlash = false)
+        val cue = requireNotNull(Announcer.plan(passed))
+        assertEquals(AlertTone.PASSED, cue.cue)
+        assertNull(cue.text)
+        assertEquals(false, cue.urgent)
+        assertNull(cue.note)
+        assertEquals(SoundNote("Radar passé"), Announcer.plan(passed, inSection = true)?.note)
+        val flash = requireNotNull(Announcer.plan(passed.copy(speedKmh = 98.0, wouldFlash = true)))
+        assertEquals(AlertTone.PASSED, flash.cue)
+        assertEquals("Radar passé à 98, flash probable", flash.text)
+        assertEquals(true, flash.urgent)
     }
 }

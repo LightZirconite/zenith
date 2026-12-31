@@ -354,7 +354,7 @@ struct SettingsView: View {
             SettingsToggleRow(
                 icon: .passResult,
                 title: "Résultat au passage",
-                text: "« Flash probable » si tu étais trop vite, et ta moyenne en fin de tronçon",
+                text: "Deux notes quand tu passes le radar, « Flash probable » si tu étais trop vite et ta moyenne en fin de tronçon",
                 on: settings.passResult
             ) { settings.passResult = $0 }
         }
