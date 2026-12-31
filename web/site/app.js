@@ -604,6 +604,10 @@ install()
 home = createHome(document.querySelector('#home'),app)
 view = createDrive(document.querySelector('#drive'),app)
 bootWorker()
-music.finish().then(()=>home.refresh()).catch(()=>toast('La connexion à Spotify a échoué.'))
+music.finish().catch(()=>toast('La connexion à Spotify a échoué.')).finally(()=>{
+    // Do not invite a second time while Spotify is confirming the sign-in.
+    app.spotify.ready = true
+    home.refresh()
+})
 home.show()
 setInterval(()=>{ if (!document.hidden && !drive?.demo) refresh() },600000)

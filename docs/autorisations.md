@@ -6,6 +6,8 @@
 
 Zenith demande ta position dès le premier lancement, puis les notifications et la boussole si le navigateur propose ces autorisations. En cas de refus, accorde l’accès dans les réglages du site avant de continuer. Sur iPhone, les notifications Web demandent d’abord [l’ajout sur l’écran d’accueil](web.md). Garde Zenith visible. Le navigateur ne propose pas l’autorisation « Toujours » des applications natives.
 
+Comme sur iPhone, l’accueil propose ensuite de connecter Spotify si cette version le permet. Choisis **Se connecter** ou **Pas de Spotify**. Le refus reste enregistré dans ce navigateur. Tu peux toujours changer d’avis dans **Réglages → Musique → Compte Spotify**. La conduite et les alertes fonctionnent sans compte.
+
 ## Android
 
 Au premier lancement, une page par autorisation : à quoi elle sert, quoi toucher, puis « Continuer ».

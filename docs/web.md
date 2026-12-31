@@ -9,8 +9,9 @@
 1. À l’arrêt, ouvre le site dans un navigateur récent. Utilise Safari sur iPhone.
 2. Autorise la position précise. Accepte les notifications et l’orientation si Zenith les demande. Si tu as refusé, ouvre les autorisations du site dans ton navigateur, puis reviens dans Zenith.
 3. Sur iPhone, touche **Partager**, **Sur l’écran d’accueil**, puis **Ajouter**. Si Safari le propose, garde **Ouvrir comme app web** activé. Ouvre ensuite l’icône Zenith. Sur iPhone, les notifications Web demandent cette étape. Sur Android, utilise **Installer** ou **Ajouter à l’écran d’accueil** dans le menu. Sur un écran de voiture compatible, ajoute la page aux favoris.
-4. Vérifie la date des radars et le son dans **Réglages → Son et voix → Écouter**. Un appui long sur le logo lance la démo, sans enregistrer de trajet.
-5. Touche **Démarrer** avant de partir. **Garde Zenith visible et l’écran allumé.** Reviens à la page après une interruption et vérifie que le GPS a repris. N’utilise l’écran de la voiture que si le véhicule le permet.
+4. Si tu utilises Spotify, touche **Se connecter** sur l’accueil. **Pas de Spotify** masque cette proposition. Tu pourras te connecter plus tard dans **Réglages → Musique**.
+5. Vérifie la date des radars et le son dans **Réglages → Son et voix → Écouter**. Un appui long sur le logo lance la démo, sans enregistrer de trajet.
+6. Touche **Démarrer** avant de partir. **Garde Zenith visible et l’écran allumé.** Reviens à la page après une interruption et vérifie que le GPS a repris. N’utilise l’écran de la voiture que si le véhicule le permet.
 
 [Guide Apple pour créer le raccourci](https://support.apple.com/fr-fr/guide/iphone/iphea86e5236/ios) · [Notifications sur iPhone](https://webkit.org/blog/13878/)
 

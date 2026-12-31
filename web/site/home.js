@@ -204,6 +204,8 @@ export function createHome(root, app) {
   const level = () => app.level || settings().fluidity
   let visible = false
   let returning = preference('welcomed') === '1'
+  let spotifyDeclined = preference('spotify_declined') === '1'
+  let changingSpotify = false
   let located = false, retryLocation = false, acceptLocation
   let oriented = false
   let geoStatus, registration, notificationSupport = false
@@ -651,6 +653,7 @@ export function createHome(root, app) {
 
   function openWindow(title, text, label, action, cancel, defer) {
     if (dialog || !visible) return
+    main?.querySelector('.spotify-invite')?.remove()
     const body = el('div', 'window-body', text)
     const accept = button('proceed', () => {
       closeWindow()
@@ -679,18 +682,62 @@ export function createHome(root, app) {
     openWindow('Nouveautés', app.status.notes || 'Aucune nouveauté à afficher pour cette version.', 'Super', () => app.haptic())
   }
 
+  async function changeSpotify() {
+    if (changingSpotify) return
+    changingSpotify = true
+    const spotify = app.spotify
+    app.sound(spotify.connected ? 'off' : 'on')
+    try {
+      if (spotify.connected) await spotify.disconnect()
+      else await spotify.connect()
+    } catch {
+      app.toast('Impossible de joindre Spotify. Réessaie dans un instant.')
+    } finally {
+      changingSpotify = false
+      refresh()
+    }
+  }
+
+  // Like SpotifyInvite on iPhone, the card leaves the driving controls available.
+  function offerSpotify() {
+    const spotify = app.spotify
+    if (!spotify.ready || !spotify.available || spotify.connected || spotifyDeclined ||
+        main.querySelector('.spotify-invite')) return
+    const decline = button('glass', () => {
+      spotifyDeclined = true
+      preference('spotify_declined', '1')
+      app.sound('off')
+      inactive(card)
+      card.animate([{}, { opacity: 0, transform: reduced.matches ? 'none' : 'translateY(28px)' }],
+        { duration: reduced.matches ? 0 : 240, fill: 'forwards' }).onfinish = () => card.remove()
+    }, 'Pas de Spotify')
+    const card = el('section', 'spotify-invite glass',
+      el('h2', '', icon('music'), 'Ta musique sur l’écran de conduite'),
+      el('p', '', 'Connecte Spotify une fois pour retrouver le titre, la pochette, le Canvas et les commandes pendant la conduite.'),
+      el('div', '', decline, button('glass connect', changeSpotify, 'Se connecter')))
+    main.append(card)
+  }
+
+  function notesPending() {
+    const previous = preference('version')
+    const { version, notes } = app.status
+    return previous && version && previous !== String(version) && notes
+  }
+
   function scheduleWindow() {
-    if (windowTimer || app.paused || !visible || !main || dialog || stack || summary || document.hidden) return
+    const idle = () => visible && main && !dialog && !stack && !summary && !document.hidden && !app.paused
+    if (windowTimer || !idle()) return
+    // Reserve room on first paint so Start never jumps under the driver's finger.
+    if (!notesPending() && !app.status.update?.due) return offerSpotify()
     windowTimer = setTimeout(() => {
       windowTimer = null
-      if (!visible || !main || dialog || stack || summary || document.hidden || app.paused) return
-      const { update, version, notes } = app.status
-      const previous = preference('version')
-      if (previous && version && previous !== String(version) && notes) showNotes()
+      if (!idle()) return
+      const { update } = app.status
+      if (notesPending()) showNotes()
       else if (update?.due) {
         openWindow(update.title, update.message || 'Une nouvelle version de Zenith est disponible.',
           'Mettre à jour', () => app.update(), update.later, app.deferUpdate)
-      }
+      } else offerSpotify()
     }, 900)
   }
 
@@ -895,16 +942,7 @@ Un appui long sur le logo de l’accueil lance un trajet de démo.`),
         group('Tes lecteurs', [
           spotify.available || spotify.connected
             ? pill('music', '1db954', 'Compte Spotify', spotify.connected ? 'Connecté' : 'Pour voir et piloter ta musique Spotify en conduite',
-              spotify.connected ? 'Déconnecter' : 'Connecter', async () => {
-                app.haptic()
-                try {
-                  if (spotify.connected) await spotify.disconnect()
-                  else await spotify.connect()
-                  refresh()
-                } catch {
-                  app.toast('Impossible de joindre Spotify. Réessaie dans un instant.')
-                }
-              })
+              spotify.connected ? 'Déconnecter' : 'Connecter', changeSpotify)
             : row('music', '1db954', 'Compte Spotify', 'Identifiant Spotify absent de cette version'),
         ], 'Le navigateur ne peut pas lire les autres applis de musique. Spotify réserve les commandes à Premium.'),
         (spotify.available || spotify.connected) && (s.canvasFirst != null || s.spotifyCanvas != null) && group('Pendant la conduite', [
@@ -1148,6 +1186,7 @@ Un appui long sur le logo de l’accueil lance un trajet de démo.`),
     stack = { id, parent: stack }
     if (!stack.parent) {
       root.classList.add('settings-open')
+      main.querySelector('.spotify-invite')?.remove()
       app.authorized()
     }
     const view = stack.view = layer(id)

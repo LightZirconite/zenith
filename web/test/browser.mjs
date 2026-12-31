@@ -17,12 +17,17 @@ const mime = {
 
 // Keep the deployment prefix, including for the worker and its offline cache.
 let updateAvailable = false
+let testSpotify = false
 const server = createServer(async (req, res) => {
     try {
         const path = new URL(req.url, 'http://127.0.0.1').pathname
         if (!path.startsWith(scope)) return res.writeHead(404).end()
         const file = path.slice(scope.length) || 'index.html'
         let body = await readFile(join(site, file))
+        if (testSpotify && file === 'config.js') {
+            const config = JSON.parse(body.toString().replace('export default ',''))
+            body = 'export default ' + JSON.stringify({...config, client:'test'})
+        }
         if (updateAvailable && file === 'sw.js') {
             body = body.toString().replace('zenith-shell-', 'zenith-shell-new-')
         }
@@ -116,6 +121,101 @@ async function locationWelcome(browser, url, origin, slowGps) {
             await heading('Ta position')
         }
     } finally {
+        await context.close()
+    }
+}
+
+// A configured build offers Spotify on home. Keep the entire sign-in on the
+// local fixture, including the redirect, and never use a real account.
+async function spotifyInvitation(browser, url, origin) {
+    const context = await browser.newContext({
+        viewport:portrait, reducedMotion:'reduce', geolocation,
+    })
+    try {
+        await context.grantPermissions(['geolocation','notifications','accelerometer','gyroscope','magnetometer'], {origin})
+        await context.addInitScript(() => {
+            localStorage.setItem('zenith.home.welcomed','1')
+            // Handle the exchange before it reaches the network, even if a
+            // service worker controls the page on return from the provider.
+            const fetch = window.fetch.bind(window)
+            window.fetch = async (target, options) => {
+                if (target !== 'https://accounts.spotify.com/api/token') return fetch(target, options)
+                const form = options.body
+                if (options.method !== 'POST' || form.get('client_id') !== 'test' || form.get('code') !== 'test' ||
+                    form.get('redirect_uri') !== location.href || !form.get('code_verifier')) {
+                    throw new Error('Retour Spotify incorrect')
+                }
+                return Response.json({access_token:'test',expires_in:3600})
+            }
+        })
+        const page = await context.newPage()
+        page.setDefaultTimeout(7500)
+        testSpotify = true
+        let requests = 0
+        await context.route(target => target.origin !== origin, route => {
+            const target = new URL(route.request().url())
+            if (target.origin === 'https://accounts.spotify.com' && target.pathname === '/authorize') {
+                requests++
+                assert.equal(target.searchParams.get('redirect_uri'), url)
+                assert.equal(target.searchParams.get('client_id'), 'test')
+                assert.ok(target.searchParams.get('state'))
+                return route.fulfill({contentType:'text/html',body:`<title>Spotify</title>
+                    <a>Refuser</a><a>Accepter</a>
+                    <script>
+                        const request = new URLSearchParams(location.search)
+                        const [deny, grant] = document.querySelectorAll('a')
+                        for (const [link,answer] of [[deny,{error:'access_denied'}],[grant,{code:'test'}]]) {
+                            const callback = new URL(request.get('redirect_uri'))
+                            callback.search = new URLSearchParams({...answer,state:request.get('state')})
+                            link.href = callback.href
+                        }
+                    </script>`})
+            }
+            return route.abort()
+        })
+        await page.goto(url)
+        await home(page)
+        const connect = button(page,'Se connecter')
+        await connect.waitFor()
+        assert.equal(requests,0)
+        for (const viewport of [portrait,{width:844,height:390},{width:320,height:568},{width:568,height:320}]) {
+            await page.setViewportSize(viewport)
+            for (const control of [connect,button(page,'Pas de Spotify'),button(page,'Démarrer')]) {
+                await control.click({trial:true})
+                assert.ok(await control.evaluate(b => {
+                    const box = b.getBoundingClientRect()
+                    const label = document.createRange()
+                    label.selectNodeContents(b)
+                    const text = label.getBoundingClientRect()
+                    return box.top >= 0 && box.bottom <= innerHeight && text.left >= box.left && text.right <= box.right
+                }))
+            }
+        }
+        await page.setViewportSize(portrait)
+        async function authorize(control, answer) {
+            await control.click()
+            await page.waitForURL(target => target.hostname === 'accounts.spotify.com')
+            // Return from the provider's page in the same tab, like a real acceptance or refusal.
+            await page.getByRole('link',{name:answer}).click()
+            await page.waitForURL(url)
+        }
+        await authorize(connect, 'Refuser')
+        await page.getByText('La connexion à Spotify a échoué.',{exact:true}).waitFor()
+        await button(page,'Pas de Spotify').click()
+        await connect.waitFor({state:'hidden'})
+        await page.reload()
+        await home(page)
+        await page.waitForTimeout(1200)
+        assert.equal(await connect.count(),0)
+        await button(page,'Réglages').click()
+        await button(page,/^Musique/).click()
+        await authorize(button(page,/Compte Spotify.*Connecter/), 'Accepter')
+        await home(page)
+        await button(page,'Réglages').click()
+        await button(page,/^Musique.*Spotify/).waitFor()
+        assert.equal(requests,2)
+    } finally {
+        testSpotify = false
         await context.close()
     }
 }
@@ -332,6 +432,7 @@ try {
     await once(server, 'listening')
     const origin = 'http://127.0.0.1:' + server.address().port
     const url = origin + scope
+    await spotifyInvitation(browser, url, origin)
     await Promise.all([false, true].map(slow => locationWelcome(browser, url, origin, slow)))
     const context = await browser.newContext({
         locale:'fr-FR', colorScheme:'dark', reducedMotion:'reduce', viewport:portrait, geolocation,
