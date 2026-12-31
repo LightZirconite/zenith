@@ -76,6 +76,50 @@ async function home(page) {
     await page.locator('.radars').filter({hasText:/[1-9][\d\s]* radars/}).waitFor()
 }
 
+// A browser can deliver a real position while Permissions still reports "prompt",
+// or grant permission long before the first GPS reading arrives.
+async function locationWelcome(browser, url, origin, slowGps) {
+    const context = await browser.newContext({
+        geolocation, viewport:portrait, reducedMotion:'reduce', hasTouch:true,
+        userAgent:slowGps ? undefined : 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 FxiOS/145.0 Mobile/15E148',
+    })
+    try {
+        await context.grantPermissions(slowGps ? [] : ['geolocation'], {origin})
+        await context.route(target => target.origin !== origin, route => route.abort())
+        const page = await context.newPage()
+        page.setDefaultTimeout(5000)
+        await page.addInitScript(slow => {
+            if (slow) {
+                navigator.geolocation.getCurrentPosition = () => { window.waitingForGps = true }
+            } else {
+                const query = navigator.permissions.query.bind(navigator.permissions)
+                navigator.permissions.query = descriptor => descriptor.name === 'geolocation'
+                    ? Promise.resolve({state:'prompt'}) : query(descriptor)
+            }
+        }, slowGps)
+        await page.goto(url)
+        await button(page, 'Continuer').tap()
+        const heading = name => page.getByRole('heading', {name, exact:true}).waitFor()
+        await heading('Ta position')
+        await button(page, 'Continuer').tap()
+        if (slowGps) {
+            await page.waitForFunction(() => window.waitingForGps)
+            await context.grantPermissions(['geolocation'], {origin})
+        }
+        const compass = await page.evaluate(() => typeof window.DeviceOrientationEvent?.requestPermission === 'function')
+        await heading(slowGps ? 'Les notifications' : compass ? 'La boussole' : 'Zenith sur ton écran d’accueil')
+        if (slowGps) {
+            await context.clearPermissions()
+            await context.grantPermissions([], {origin})
+            assert.equal(await page.evaluate(async () =>
+                (await navigator.permissions.query({name:'geolocation'})).state), 'denied')
+            await heading('Ta position')
+        }
+    } finally {
+        await context.close()
+    }
+}
+
 async function welcome(page, context, origin) {
     const heading = name => page.getByRole('heading', {name, exact:true}).waitFor()
     await heading('Bienvenue')
@@ -288,6 +332,7 @@ try {
     await once(server, 'listening')
     const origin = 'http://127.0.0.1:' + server.address().port
     const url = origin + scope
+    await Promise.all([false, true].map(slow => locationWelcome(browser, url, origin, slow)))
     const context = await browser.newContext({
         locale:'fr-FR', colorScheme:'dark', reducedMotion:'reduce', viewport:portrait, geolocation,
     })
