@@ -29,6 +29,47 @@ def merged(officials, cameras, sections=()):
 
 
 class Directions(unittest.TestCase):
+    def test_group_limit_cannot_replace_the_limits_of_its_cameras(self):
+        nodes = [{"type": "node", "id": i, "lat": lat, "lon": lon,
+                  "tags": {"highway": "speed_camera", "maxspeed": speed}}
+                 for i, ((lat, lon), speed) in enumerate([(HERE, "110"), (north(200), "80")])]
+        group = {"type": "relation", "id": 5, "tags": {"enforcement": "maxspeed", "maxspeed": "130"},
+                 "members": [{"type": "node", "ref": i, "role": "device"} for i in (0, 1)]}
+        cameras, _ = b.osm_items(nodes + [group])
+        self.assertEqual({r["id"]: r["limit"] for r in cameras}, {0: 110, 1: 80})
+
+    def test_group_with_an_unavailable_device_does_not_invent_a_limit(self):
+        node = {"type": "node", "id": 1, "lat": HERE[0], "lon": HERE[1]}
+        group = {"type": "relation", "id": 5, "tags": {"enforcement": "maxspeed", "maxspeed": "90"},
+                 "members": [{"type": "node", "ref": i, "role": "device"} for i in (1, 2)]}
+        cameras, _ = b.osm_items([node, group])
+        self.assertEqual([r["limit"] for r in cameras], [None])
+        node["tags"] = {"maxspeed": "80"}
+        cameras, _ = b.osm_items([node, group])
+        self.assertEqual([r["limit"] for r in cameras], [80])
+
+    def test_a_single_device_relation_still_supplies_its_limit_in_either_order(self):
+        node = {"type": "node", "id": 1, "lat": HERE[0], "lon": HERE[1]}
+        device = {"type": "node", "ref": 1, "role": "device"}
+        group = {"type": "relation", "id": 5, "tags": {"enforcement": "maxspeed", "maxspeed": "90"},
+                 "members": [device, dict(device, ref=2)]}
+        single = {"type": "relation", "id": 6, "tags": {"enforcement": "maxspeed", "maxspeed": "80"},
+                  "members": [device, device]}
+        for relations in ([group, single], [single, group]):
+            cameras, _ = b.osm_items([node] + relations)
+            self.assertEqual([r["limit"] for r in cameras], [80])
+
+    def test_group_does_not_aim_a_camera_across_the_road_by_its_nearest_endpoint(self):
+        # A27: the first device sits just behind and off to the side of the common start.
+        nodes = [{"type": "node", "id": i, "lat": lat, "lon": lon} for i, (lat, lon) in
+                 enumerate([HERE, north(5000), north(-6, 6), north(4950)])]
+        group = {"type": "relation", "id": 5, "tags": {"enforcement": "maxspeed"},
+                 "members": [{"type": "node", "ref": i, "role": role}
+                             for i, role in enumerate(["from", "to", "device", "device"])]}
+        cameras, _ = b.osm_items(nodes + [group])
+        self.assertEqual([(r["id"], r["dir"], bool(r.get("sure"))) for r in cameras],
+                         [(2, None, False), (3, 0, True)])
+
     def test_multiple_devices_and_opposite_approaches_in_the_same_relation(self):
         nodes = [{"type": "node", "id": i, "lat": lat, "lon": lon} for i, (lat, lon) in
                  enumerate([north(-150), north(150), HERE, north(0, 100)])]

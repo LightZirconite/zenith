@@ -597,13 +597,23 @@ def osm_items(elements):
         # Height, weight, distance, toll, phone, seat belt or checkpoint devices are no radars.
         if not kinds & {"maxspeed", "traffic_signals"} or "device" not in roles:
             continue
+        # Count declared devices even at an extract boundary. A group's limit can be out of
+        # date for every camera (A27) or cover roads with different limits (D607).
+        grouped = len({(m["type"], m["ref"]) for m in r["members"] if m["role"] == "device"}) > 1
+        limit = None if grouped else limit_kmh(t.get("maxspeed"))
         for ref, device in zip(members["device"], roles["device"]):
             headings = [bearing(p, device) for p in roles.get("from", []) if distance(p, device) > 5]
-            if not headings:
-                headings = [bearing(device, p) for p in roles.get("to", []) if distance(device, p) > 5]
+            if grouped or not headings:
+                exits = [bearing(device, p) for p in roles.get("to", []) if distance(device, p) > 5]
+                # A camera beside a shared endpoint can appear to face across the road.
+                # Do not exclude traffic on this evidence when the approach and exit disagree.
+                if any(angle_diff(h, e) > SAME_WAY_DEG for h in headings for e in exits):
+                    headings = []
+                elif not headings:
+                    headings = exits
             item = items.setdefault(ref, {"id": ref, "pos": device, "limit": None, "dir": None, "type": "FIXED"})
             seen.setdefault(ref, []).extend(headings)
-            item["limit"] = limit_kmh(t.get("maxspeed")) or item["limit"]
+            item["limit"] = limit or item["limit"] or limit_kmh(nodes[ref].get("tags", {}).get("maxspeed"))
             if "maxspeed" in kinds:
                 measured.add(ref)
             item["type"] = "FIXED" if ref in measured else "RED_LIGHT"
