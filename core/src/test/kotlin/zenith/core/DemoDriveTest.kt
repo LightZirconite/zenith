@@ -10,6 +10,14 @@ class DemoDriveTest {
     private val events = snaps.flatMap { it.events }
 
     @Test
+    fun `the music dips at the demo booth and comes back without an extra announcement`() {
+        assertTrue(snaps.any { it.lowerMusic })
+        assertTrue(!snaps.first().lowerMusic && !snaps.last().lowerMusic)
+        assertEquals(2, snaps.zipWithNext().count { (a, b) -> a.lowerMusic != b.lowerMusic })
+        assertTrue(events.filterIsInstance<AlertEvent.Hazard>().none { it.kind == HazardKind.TOLL_BOOTH })
+    }
+
+    @Test
     fun `Ralentis is heard by default and can be muted independently of detection`() {
         val brake = events.filterIsInstance<AlertEvent.Brake>().first()
         val approach = events.filterIsInstance<AlertEvent.Approach>().first()

@@ -12,34 +12,42 @@ data class HazardAhead(val kind: HazardKind, val distanceM: Double)
  * junction): one word, not two in a row.
  */
 class HazardWatch {
+    data class Result(val ahead: HazardAhead?, val events: List<AlertEvent>, val lowerMusic: Boolean)
+
     private class Said(val key: String, val kind: HazardKind, val at: LatLon, val ms: Long)
 
     private val said = ArrayList<Said>()
     /** The hazard shown, kept until passed (it may fall out of range when the car slows down). */
     private var shownKey: String? = null
+    private var musicAt: LatLon? = null
+    private var lastApproachMs = 0L
 
     private class Found(val key: String, val kind: HazardKind, val distanceM: Double, val at: LatLon)
 
     /**
-     * [path]: the road ahead; [moving]: the car really drives (no word at home or at a light);
-     * [hasRadarNear]: a radar of the same place, which speaks for it.
+     * Only cameras already selected by the alert engine can speak for a crossing.
+     * Its music cue is independent of whether the crossing itself is announced.
      */
     fun step(
-        nowMs: Long,
+        state: KinematicState,
         path: List<HorizonStep>,
-        moving: Boolean,
-        speedKmh: Double,
-        hasRadarNear: (LatLon) -> Boolean,
-    ): Pair<HazardAhead?, List<AlertEvent>> {
+        motion: Motion,
+        alerts: List<ActiveAlert>,
+        musicAllowed: Boolean,
+    ): Result {
+        val nowMs = state.timeMs
+        val speedKmh = state.speedMps * 3.6
         said.removeAll { nowMs - it.ms > FORGET_MS }
         val found = ahead(path, rangeM(speedKmh) + KEEP_EXTRA_M)
         val events = ArrayList<AlertEvent>(1)
         var shown: Found? = found.firstOrNull { it.key == shownKey }
-        if (moving) {
+        if (motion == Motion.MOVING) {
             val next = found.firstOrNull { f ->
                 when {
-                    f.distanceM > rangeM(speedKmh) || alreadySaid(f) -> false
-                    f.kind == HazardKind.LEVEL_CROSSING && hasRadarNear(f.at) -> {
+                    f.kind.spoken == null || f.distanceM > rangeM(speedKmh) || alreadySaid(f) -> false
+                    f.kind == HazardKind.LEVEL_CROSSING && alerts.any {
+                        it.radar.type == RadarType.LEVEL_CROSSING && Geo.distanceM(f.at, it.radar.position) <= HAZARD_RADAR_M
+                    } -> {
                         // The radar may be passed a few metres before the rails.
                         said += Said(f.key, f.kind, f.at, nowMs)
                         false
@@ -54,7 +62,34 @@ class HazardWatch {
             }
         }
         shownKey = shown?.key
-        return shown?.let { HazardAhead(it.kind, it.distanceM) } to events
+        val lower = lowerMusic(state, if (musicAllowed) motion else Motion.PARKED, found, alerts)
+        return Result(shown?.let { HazardAhead(it.kind, it.distanceM) }, events, lower)
+    }
+
+    /** About seven seconds before the marker. Keep it through braking, a queue at the
+     * barrier and a little GPS drift beyond it. Never start a dip from a stationary fix. */
+    private fun lowerMusic(state: KinematicState, motion: Motion, found: List<Found>, alerts: List<ActiveAlert>): Boolean {
+        if (motion == Motion.MOVING) {
+            val range = (state.speedMps * 7).coerceIn(40.0, 200.0)
+            val point = found.firstOrNull {
+                (it.kind == HazardKind.TOLL_BOOTH || it.kind == HazardKind.LEVEL_CROSSING) &&
+                    (it.distanceM <= range || (it.at == musicAt && it.distanceM <= 220.0))
+            }?.at ?: alerts.firstOrNull {
+                it.radar.type == RadarType.LEVEL_CROSSING && it.distanceM in 0.0..range
+            }?.radar?.position
+            if (point != null) {
+                musicAt = point
+                lastApproachMs = state.timeMs
+                return true
+            }
+        }
+        val point = musicAt ?: return false
+        val elapsed = state.timeMs - lastApproachMs
+        if (motion != Motion.PARKED && elapsed in 0L..60_000L &&
+            (elapsed < 3_000 || (state.speedMps < 4.0 && Geo.distanceM(state.position, point) <= 35.0))
+        ) return true
+        musicAt = null
+        return false
     }
 
     private fun alreadySaid(f: Found): Boolean =
@@ -80,6 +115,9 @@ class HazardWatch {
     private fun pointOn(s: RoadSegment, offsetM: Double): LatLon = Polyline(s.points).pointAt(offsetM)
 
     companion object {
+        /** Release audio even if fixes stop and no further snapshot arrives. */
+        const val MUSIC_TIMEOUT_MS = 6_000L
+        private const val HAZARD_RADAR_M = 80.0
         /** About 12 s ahead, 200 m at least (a village), 450 m at most. */
         fun rangeM(speedKmh: Double): Double = (speedKmh / 3.6 * 12).coerceIn(200.0, 450.0)
 

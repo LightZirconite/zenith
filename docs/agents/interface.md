@@ -74,7 +74,7 @@ Ce qu'il a refusé (ne pas y revenir) :
 
 ## Thème (`Theme.kt` / `Theme.swift`)
 
-- Réglage « Apparence » (clé `appearance`) : **Automatique** par défaut (suit le téléphone, en direct), Clair, Sombre. Android : `Palette`, `zen`, `ZenithTheme`, icônes de la barre suivies. iPhone : couleurs dynamiques `Zen` (mécanisme dans `docs/agents/ios.md`).
+- « Apparence » (`appearance`) garde Automatique par défaut, Clair et Sombre. `ThemeClock` suit le soleil même si le téléphone reste clair ou sombre. Sans position récente, le thème est clair de 8 h à 18 h en heure d’hiver, de 7 h à 21 h en heure d’été. Voir `ios.md` pour les fenêtres.
 - Clair : fond gris clair iOS (#F2F2F7), verre blanc, textes noirs, ciel de l'accueil pâle (`drawSky(day)` / `drawDaySky`), carte claire (style OpenFreeMap `positron` retouché), logo encre (`ic_logo_ink`), « Démarrer » noir.
 - **Restent sombres** : le décollage, le tunnel et la Terre (`WithPalette(DarkPalette)` / `.environment(\.colorScheme, .dark)`), l'île d'alerte (noire comme la Dynamic Island), l'écran de lancement. Les panneaux de limite restent blancs.
 - **Nuit** (`core/Daylight`, soleil sous −6°, vérifié chaque minute) : carte et Canvas assombris (× 0,78).

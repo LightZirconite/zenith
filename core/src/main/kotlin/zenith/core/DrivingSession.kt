@@ -45,6 +45,8 @@ data class DriveSnapshot(
     val practice: PracticeStatus? = null,
     /** The radar the driver has just ignored ([DrivingSession.ignore]), while it can still be taken back. */
     val ignored: Radar? = null,
+    /** A toll booth or level crossing on this road calls for quieter music, independently of alerts. */
+    val lowerMusic: Boolean = false,
 )
 
 /**
@@ -207,10 +209,10 @@ class DrivingSession(
         val out = engine.step(state, road, net, motion = moving, shownKmh = shown, estimated = estimated, accuracyM = fix.accuracyM)
         // A phone at home next to a control itinerary must not enter it either.
         val zone = if (moving == Motion.MOVING) zoneTracker.step(state, road, net) else zoneTracker.idle()
-        val (hazard, hazardEvents) = hazards.step(state.timeMs, out.path, moving == Motion.MOVING, state.speedMps * 3.6) { p ->
-            // A camera on the other approach or a side street never speaks for this crossing.
-            out.active.any { it.radar.type == RadarType.LEVEL_CROSSING && Geo.distanceM(p, it.radar.position) <= HAZARD_RADAR_M }
-        }
+        val (hazard, hazardEvents, lowerMusic) = hazards.step(
+            state, out.path, moving, out.active,
+            musicAllowed = !practicing && !estimated && sure && (fix.accuracyM ?: 0.0) <= MAX_MATCH_M,
+        )
         val (patrol, patrolEvents) = patrols.step(state.timeMs, state.position, road?.segment?.takeIf { sure }, moving == Motion.MOVING)
         val practiceStatus = if (practicing) {
             practiceWatch.step(state.timeMs, out.path, moving == Motion.MOVING, state.speedMps * 3.6, out.events, net)
@@ -240,6 +242,7 @@ class DrivingSession(
             patrol = patrol,
             practice = practiceStatus,
             ignored = justIgnored,
+            lowerMusic = lowerMusic,
         ).also { last = it }
     }
 
@@ -253,8 +256,6 @@ class DrivingSession(
         private const val MAX_MATCH_M = 30.0
         private const val MIN_COAST_MPS = 3.0
         private const val COAST_ACCURACY_M = 10.0
-        /** A level-crossing radar this close speaks for the crossing. */
-        private const val HAZARD_RADAR_M = 80.0
 
         /** Replays a recorded trace and returns every snapshot. */
         fun replay(fixes: List<GpsFix>, session: DrivingSession): List<DriveSnapshot> = fixes.mapNotNull(session::process)

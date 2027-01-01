@@ -21,6 +21,8 @@ import zenith.core.Compass
 import zenith.core.ContainerLink
 import zenith.core.DangerBeeps
 import zenith.core.Daylight
+import zenith.core.HazardWatch
+import zenith.core.ThemeClock
 import zenith.core.DemoDrive
 import zenith.core.DemoScenario
 import zenith.core.DriveConfirm
@@ -559,6 +561,15 @@ object Bridge {
         runCatching { Daylight.isNight(LatLon(lat, lon), timeMs) }.getOrDefault(false)
 
     fun nightDim(): Float = Daylight.NIGHT_DIM
+
+    fun musicTimeoutMs(): Int = HazardWatch.MUSIC_TIMEOUT_MS.toInt()
+
+    private val themeClock = ThemeClock()
+
+    fun automaticDark(timeMs: Long, hour: Int, summer: Boolean, locatedMs: Long, lat: Double, lon: Double): Boolean {
+        if (locatedMs > 0) themeClock.locate(locatedMs, lat, lon)
+        return themeClock.dark(timeMs, hour, summer)
+    }
 
     fun keepIgnores(session: DrivingSession, trip: TripStats, data: RadarData?) {
         session.keepIgnores(trip, data?.radars.orEmpty())

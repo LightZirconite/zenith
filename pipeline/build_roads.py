@@ -17,10 +17,11 @@ grid; small isolated patches are dropped. Such roads are cut where the default c
 Dangers of the road on the road's own nodes are written to each tile's "hazards" list as
 [kind, segment id, lat, lon, direction]: kind 0 level crossing (railway=level_crossing), 1
 dangerous bend (French signs A1a–A1d, hazard=curve…), 2 children (signs A13a/A13b,
-hazard=children / school_zone); direction 0 both ways, 1 only travelling along the segment, 2
+hazard=children / school_zone), 3 physical toll booth (music only, no spoken warning);
+direction 0 both ways, 1 only travelling along the segment, 2
 only against it (direction=forward/backward on the node). Signs beside the road (not one of its
 nodes) are not used: which road and which way they face is unknown. Each danger is written once
-per road a driver can come from (see SegmentBuilder.hazard_rows): the app announces every row.
+per road a driver can come from (see SegmentBuilder.hazard_rows).
 
 For the driving-test practice, each tile also has a "junctions" list: what a driver arriving at a
 junction by a road meets there, as [segment id, kind, end]: end 1 at the segment's last point for a
@@ -98,8 +99,8 @@ URBAN_KMH = 50
 ROW = 1_000_000  # cell key = row * ROW + column
 
 # Dangers of the road (module doc); indices match core HazardKind.
-HAZARD_LEVEL_CROSSING, HAZARD_CURVE, HAZARD_CHILDREN = 0, 1, 2
-HAZARD_NAMES = ["passages à niveau", "virages dangereux", "enfants"]
+HAZARD_LEVEL_CROSSING, HAZARD_CURVE, HAZARD_CHILDREN, HAZARD_TOLL = 0, 1, 2, 3
+HAZARD_NAMES = ["passages à niveau", "virages dangereux", "enfants", "péages"]
 CURVE_HAZARDS = {"curve", "curves", "dangerous_curve", "dangerous_curves", "turn", "turns", "bend", "bends", "sharp_curve"}
 CHILDREN_HAZARDS = {"children", "school_zone", "school"}
 CURVE_SIGN = re.compile(r"(^|[;,\s])FR:A1[a-d]\b")
@@ -167,6 +168,9 @@ def hazard_of(tags):
     """Kind of danger a node of the road carries, or None (module doc)."""
     if tags.get("railway") == "level_crossing":
         return HAZARD_LEVEL_CROSSING
+    # A priced road or an overhead free-flow gantry has no booth to stop at.
+    if tags.get("barrier") == "toll_booth":
+        return HAZARD_TOLL
     hazard = tags.get("hazard", "")
     sign = tags.get("traffic_sign", "")
     if hazard in CURVE_HAZARDS or CURVE_SIGN.search(sign):
@@ -693,7 +697,7 @@ class SegmentBuilder(osmium.SimpleHandler):
     def hazard_rows(self, nodes, reversed_way):
         """Node index -> (kind, direction) of the hazards this way writes.
 
-        The app announces every row, so one danger must not give two rows on the road a driver
+        One danger must not give two rows on the road a driver
         follows. Along the way, a hazard of the same kind and direction within HAZARD_MERGE_M of the
         previous one (two tracks of a level crossing, signs repeated) is the same danger: only the
         first a driver meets is written (way order, against it for a hazard facing backward). A node
@@ -910,7 +914,7 @@ def main():
     # Hazard nodes first: pass 1 counts the roads leaving each of them.
     hazards = HazardNodes()
     if not only_check:
-        hazards.apply_file(pbf, filters=[osmium.filter.KeyFilter("railway", "hazard", "traffic_sign", "highway")])
+        hazards.apply_file(pbf, filters=[osmium.filter.KeyFilter("railway", "hazard", "traffic_sign", "highway", "barrier")])
     points, credits = None, {}
     if "--sources" in sys.argv[3:] and not only_check:
         from road_points import RoadPoints

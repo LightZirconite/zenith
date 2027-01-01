@@ -178,6 +178,7 @@ struct Snapshot: Equatable {
     var hazard: HazardInfo? = nil
     /** On a stretch the private radar cars keep driving at this time of the week (core PatrolWatch). */
     var patrol = false
+    var lowerMusic = false
     /** Driving-test practice (core PracticeWatch); nil out of it. */
     var practice: PracticeInfo? = nil
     /** « Radar ignoré », while the driver can still take it back; nil otherwise. */
@@ -330,6 +331,7 @@ extension Snapshot {
             rainLowered: s.rainLowered,
             hazard: s.hazardLabel.map { HazardInfo(label: $0, distanceM: s.hazardM) },
             patrol: s.patrol,
+            lowerMusic: s.lowerMusic,
             practice: s.practice
                 ? PracticeInfo(label: s.practiceLabel, distanceM: s.practiceM, pulses: Int(s.practicePulses), buzzes: s.practiceBuzzes.map { $0.intValue }, noJunctions: s.practiceNoJunctions)
                 : nil,

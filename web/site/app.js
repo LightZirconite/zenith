@@ -1,4 +1,4 @@
-import {WebFluid, WebConfirm, WebSpeed, WebNotice, autoDelay, pauseAutoStart, layout, gauge, buzz,
+import {WebFluid, WebConfirm, WebSpeed, WebNotice, WebTheme, autoDelay, pauseAutoStart, layout, gauge, buzz,
     audioOptions, flightTiming, updatePrompt, releaseText} from './core.mjs'
 import config from './config.js'
 import {createHome} from './home.js'
@@ -27,7 +27,8 @@ const status = {version:config.version,notes:newFeatures(),loading:true,count:0,
 const slow = (navigator.deviceMemory ?? 8) <= 2 || (navigator.hardwareConcurrency ?? 8) <= 2
 const sky = createSky(document.querySelector('#sky'))
 const weather = weatherFor(document.querySelector('#weather'))
-const theme = matchMedia('(prefers-color-scheme:light)')
+const theme = new WebTheme()
+let themeTimer
 let fluid, readMs, drive, last, worker, workerId = 0, watch, wake, battery, hidden = false, autoWatch
 let home, view, map, mini, miniMap, frame, waiting, lastFrame, lastMap, registration, updating
 let manualUpdate, reloadOnReturn
@@ -116,9 +117,18 @@ function unlock() {
 }
 document.addEventListener('pointerdown',unlock,{capture:true})
 document.addEventListener('keydown',unlock,{capture:true})
-function selectTheme() {
-    const day = settings.appearance === 'auto' ? theme.matches : settings.appearance === 'light'
-    document.documentElement.dataset.theme = day ? 'light' : 'dark'
+function selectTheme(force = true) {
+    clearTimeout(themeTimer)
+    let day = settings.appearance === 'light'
+    if (settings.appearance === 'auto') {
+        const now = new Date(), year = now.getFullYear()
+        const standard = Math.max(new Date(year,0,1).getTimezoneOffset(),new Date(year,6,1).getTimezoneOffset())
+        day = !theme.dark(now.getTime(),now.getHours(),now.getTimezoneOffset() < standard)
+        if (!document.hidden) themeTimer = setTimeout(() => selectTheme(false),60000 - now.getTime() % 60000)
+    }
+    const name = day ? 'light' : 'dark'
+    if (!force && document.documentElement.dataset.theme === name) return
+    document.documentElement.dataset.theme = name
     document.querySelector('meta[name=theme-color]').content = day ? '#f2f2f7' : '#000000'
     sky(!drive,fluid)
     homeWeather()
@@ -137,10 +147,10 @@ function save(key,value) {
     if (key === 'fluidity') quality()
     if (key === 'appearance' || key === 'fluidity') selectTheme()
     if (key === 'autoStart') watchHome()
+    if (key === 'lowerMusic' && !value) music.roadMusic(false)
     if (key === 'weatherFx') homeWeather()
     if (settings.flight && (key === 'fluidity' || key === 'flight')) setTimeout(audio.prepare,audioOptions().settle)
 }
-theme.addEventListener('change',selectTheme)
 
 function send(type,fields = {}) {
     worker?.postMessage({type,run:workerId,...fields})
@@ -212,6 +222,9 @@ function bootWorker() {
                 case 'ended': finish(m); break
                 case 'failed': failure('Conduite'); finish({}); toast('Impossible de poursuivre la conduite. Les alertes sont arrêtées.'); break
                 case 'warning': toast(m.message); break
+                case 'roadMusic':
+                    if (!drive.ending && !hidden && !drive.practice) music.roadMusic(m.on,m.timeout)
+                    break
                 case 'say':
                     if (!drive.ending && !hidden) {
                         audio.say(m)
@@ -384,6 +397,11 @@ function gps() {
             heading:Number.isFinite(c.heading) && c.heading>=0 ? c.heading : null}
         const sample = dial.update(fix.at,fix.lat,fix.lon,fix.accuracy,fix.speed,last?.speed ?? null)
         if (!sample.rough) {
+            theme.locate(fix.at,fix.lat,fix.lon)
+            if (!owner.hasSun) {
+                owner.hasSun = true
+                selectTheme(false)
+            }
             // Some browsers omit Doppler speed. Keep the session's filtered estimate in
             // that case, or the previous digit would feed back into itself indefinitely.
             owner.speed = fix.speed == null ? null : sample.speed
@@ -526,6 +544,8 @@ function finish({checkpoint,summary}) {
 }
 
 document.addEventListener('visibilitychange',()=>{
+    if (document.hidden) clearTimeout(themeTimer)
+    else selectTheme(false)
     watchHome()
     if (!drive || drive.ending) return
     hidden = document.hidden

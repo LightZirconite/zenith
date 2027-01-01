@@ -359,7 +359,12 @@ class DriveService : Service(), LocationListener {
         // whatever is in front. Started by the riding: once the GPS confirms it ([reveal]).
         if (pause == null && !hidden && (origin == DriveOrigin.MOTION || origin == DriveOrigin.CAR)) MainActivity.openSmallWindow(this)
         if (!hidden) remindUpdate()
-        scope.launch { UserSettings.state.collect { session.profile = it.profile } }
+        scope.launch {
+            UserSettings.state.collect {
+                session.profile = it.profile
+                if (!it.lowerMusic) ducker.roadMusic(false)
+            }
+        }
         // Too fast near a radar: asked ten times a second, so the rhythm does not hang on the GPS rate;
         // the rest of the time, nothing wakes the phone for it.
         scope.launch {
@@ -551,7 +556,10 @@ class DriveService : Service(), LocationListener {
         if (destroyed || DriveState.gpsOutage.value == outage) return
         DriveState.gpsOutage(outage)
         // The speed shows what it shows before the first fix, not the last one frozen.
-        if (outage != null) DriveState.liveSpeed(null)
+        if (outage != null) {
+            DriveState.liveSpeed(null)
+            if (::ducker.isInitialized) ducker.roadMusic(false)
+        }
         repostNotification()
     }
 
@@ -747,6 +755,7 @@ class DriveService : Service(), LocationListener {
     private fun show(snapshot: DriveSnapshot) {
         if (destroyed) return
         DriveState.update(snapshot)
+        ducker.roadMusic(snapshot.lowerMusic && !hidden && !practice && UserSettings.state.value.lowerMusic)
         if (snapshot.timeMs - lastNearbyMs >= 3_000 || lastNearbyMs == 0L) {
             lastNearbyMs = snapshot.timeMs
             val around = BBox.around(snapshot.position, 4_000.0)

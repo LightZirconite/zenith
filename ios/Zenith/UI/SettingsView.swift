@@ -259,12 +259,11 @@ struct SettingsView: View {
         }
     }
 
-    /** Light, dark, or as the iPhone: a list with a check on the choice, as in iOS. */
+    /** Light, dark, or automatic: a list with a check on the choice, as in iOS. */
     private var appearanceRows: some View {
         SettingsGroup(
             nil,
-            footer: "Automatique : Zenith suit le réglage clair ou sombre de l'iPhone, et change avec lui (le soir par exemple). " +
-                "La petite fenêtre par-dessus Waze ou Maps aussi. Seuls le décollage dans les étoiles et l'île d'alerte restent sombres."
+            footer: "En mode automatique, Zenith suit le soleil pendant la conduite. Sans position récente, le thème clair va de 8 h à 18 h en hiver et de 7 h à 21 h en été. Le décollage et l’île d’alerte restent sombres."
         ) {
             ForEach(Array(Appearance.allCases.enumerated()), id: \.element) { i, choice in
                 if i > 0 { SettingsSeparator() }
@@ -293,7 +292,7 @@ struct SettingsView: View {
 
     private static func appearanceText(_ choice: Appearance) -> String {
         switch choice {
-        case .system: "Comme l'iPhone"
+        case .system: "Le thème change avec la lumière du jour."
         case .light: "Fond clair, carte claire, de jour comme de nuit"
         case .dark: "Fond noir, carte sombre, de jour comme de nuit"
         }
@@ -422,6 +421,16 @@ struct SettingsView: View {
                 text: "Elle reprend toute seule. Désactivé : elle baisse seulement",
                 on: settings.pauseMusic
             ) { settings.pauseMusic = $0 }
+            SettingsSeparator()
+            SettingsToggleRow(
+                icon: .music,
+                title: "Baisser la musique à l’approche",
+                text: "Aux péages et aux passages à niveau, le volume baisse puis revient tout seul.",
+                on: settings.lowerMusic
+            ) {
+                settings.lowerMusic = $0
+                if !$0 { AudioFocus.shared.roadMusic(false) }
+            }
         }
         SettingsGroup("Boutons") {
             SettingsToggleRow(icon: .uiSounds, title: "Sons des boutons", text: "Un son très léger quand tu changes quelque chose", on: settings.uiSounds) { settings.uiSounds = $0 }

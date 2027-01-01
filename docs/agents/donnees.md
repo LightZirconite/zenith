@@ -212,6 +212,7 @@ Un refus arrête le job et laisse les fichiers précédents en ligne. Le journal
 ## Dangers de la route (`build_roads.py`)
 
 - Genres : passages à niveau (`railway=level_crossing`), virages dangereux (panneaux `FR:A1a` à `A1d`, `hazard=curve`…), enfants (`FR:A13a/b`, `hazard=children`, `school_zone`).
+- Les cabines de péage (`barrier=toll_booth`) prennent l’indice 3 après les dangers existants. Elles ne servent qu’à la musique. Ne pas utiliser `toll=yes` qui décrit un axe payant entier, ni les portiques en flux libre. Les anciens lecteurs de tuiles ignorent cet indice inconnu.
 - **Seulement sur les nœuds de la route elle-même** : un panneau à côté ne dit ni sa route ni son sens.
 - **Écrits une fois** (`hazard_rows`) : un nœud partagé par deux chemins ne donne qu'une ligne ; même danger à moins de 30 m le long du chemin (`HAZARD_MERGE_M`, deux voies d'un passage à niveau) : un seul ; à un carrefour (3 branches ou plus), une ligne par route d'arrivée.
 - Ne pas déduire des virages de la géométrie : sur une route de montagne, une annonce par virage.

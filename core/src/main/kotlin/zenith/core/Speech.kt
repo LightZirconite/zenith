@@ -33,7 +33,7 @@ object Speech {
         buildSet {
             val ahead = distances(3_000)
             RadarType.entries.forEach { type -> ahead.forEach { add("${type.label} dans $it") } }
-            HazardKind.entries.forEach { kind -> distances(HAZARD_M).forEach { add("${kind.spoken} dans $it") } }
+            HazardKind.entries.mapNotNull { it.spoken }.forEach { phrase -> distances(HAZARD_M).forEach { add("$phrase dans $it") } }
             distances(SECTION_M, fromM = 300).forEach { add("Radar tronçon sur $it") }
             distances(ZONE_M, fromM = 300).forEach { add("Itinéraire de contrôle sur $it") }
             LIMITS.forEach {

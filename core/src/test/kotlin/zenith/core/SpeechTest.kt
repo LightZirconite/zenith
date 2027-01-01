@@ -76,7 +76,10 @@ class SpeechTest {
                 whole(Announcer.text(AlertEvent.Brake(0, radar(type), 300.0, l))!!)
             }
         }
-        for (kind in HazardKind.entries) for (m in 10..1_000 step 10) whole(Announcer.text(AlertEvent.Hazard(0, kind, m.toDouble()))!!)
+        for (kind in HazardKind.entries) for (m in 10..1_000 step 10) {
+            val text = Announcer.text(AlertEvent.Hazard(0, kind, m.toDouble()))
+            if (kind == HazardKind.TOLL_BOOTH) assertEquals(null, text) else whole(text!!)
+        }
         for (v in 20..180) for (points in listOf(0, 1, 2, 3, 4, 6)) {
             whole(Announcer.text(AlertEvent.Passed(0, radar(RadarType.FIXED), v.toDouble(), 50, wouldFlash = true, points = points))!!)
         }

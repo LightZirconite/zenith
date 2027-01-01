@@ -45,6 +45,8 @@ data class SettingsState(
     val dangerBeeps: Boolean = true,
     /** The music pauses for the voice and the danger beeps (else it only slides down and back up). */
     val pauseMusic: Boolean = true,
+    /** Temporary duck at toll booths and level crossings, independent of alert sounds. */
+    val lowerMusic: Boolean = true,
     /** The media volume (alerts and voice) raised to 60 % for a drive when lower, put back after. */
     val raiseVolume: Boolean = true,
     /** Battery saver: a drive started by hand ends by itself once the car is parked. */
@@ -133,6 +135,7 @@ object UserSettings {
             dangerBeeps = p.getBoolean("danger_beeps", true),
             // New key: the music now pauses for the alerts by default, the older choices are not kept.
             pauseMusic = p.getBoolean("alerts_pause", true),
+            lowerMusic = p.getBoolean("lower_music_stops", true),
             autoStop = p.getBoolean("auto_stop", true),
             raiseVolume = p.getBoolean("raise_volume", true),
             autoRain = p.getBoolean("auto_rain", true),
@@ -177,6 +180,7 @@ object UserSettings {
             putBoolean("say_gps", next.sayGps)
             putBoolean("danger_beeps", next.dangerBeeps)
             putBoolean("alerts_pause", next.pauseMusic)
+            putBoolean("lower_music_stops", next.lowerMusic)
             putBoolean("auto_stop", next.autoStop)
             putBoolean("raise_volume", next.raiseVolume)
             putBoolean("auto_rain", next.autoRain)

@@ -214,15 +214,15 @@ object SpotifyPlayer {
      * Zenith's sounds are over: a paused device plays again, still low, then goes back up in a short
      * fade ([SpotifyDuck.rampUp]), unless the driver changed its volume meanwhile.
      */
-    fun restoreRemote() {
+    fun restoreRemote(keepLow: Boolean = false) {
         pauseWanted = false
         val turn = duckTurn.get()
         scope.launch {
             duckOrder.withLock {
-                if (ducked == null && pausedOn == null) return@withLock
+                if ((keepLow || ducked == null) && pausedOn == null) return@withLock
                 val active = activeDevice()
                 // Zenith speaks again already: the end of that alert puts everything back.
-                if (!playAgain(active, turn)) return@withLock
+                if (!playAgain(active, turn) || keepLow) return@withLock
                 val d = ducked ?: return@withLock
                 val now = active?.takeIf { it.id == d.deviceId }?.volume
                 val back = SpotifyDuck.restoreVolume(d.before, d.duckedTo, now)
@@ -250,7 +250,7 @@ object SpotifyPlayer {
     private suspend fun playAgain(active: Device?, turn: Int): Boolean {
         repeat(PLAY_TRIES) {
             val id = pausedOn ?: return true
-            if (duckTurn.get() != turn) return false
+            if (pauseWanted || duckTurn.get() != turn) return false
             // 403: Spotify says it plays already.
             val done = !SpotifyDuck.shouldResume(id, active?.id) ||
                 playback("play", id)?.status.let { it in 200..299 || it == 403 }

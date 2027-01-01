@@ -451,6 +451,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         data = nil
         sounds?.shutdown()
         sounds = nil
+        AudioFocus.shared.roadMusic(false)
         // No AudioFocus.shutdown(): the voice gave its hold back above and the tones' timed holds end
         // by themselves, while the take-off's hum may still be fading out (no hard ending).
         if practice && !simulated { PracticeSilence.restore() }
@@ -723,7 +724,10 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     private func setOutage(_ outage: GpsOutage?) {
         guard outage != model.gpsOutage else { return }
         model.setGpsOutage(outage)
-        if outage != nil { model.setLiveSpeed(nil) }
+        if outage != nil {
+            model.setLiveSpeed(nil)
+            AudioFocus.shared.roadMusic(false)
+        }
         if settings.liveActivity, !practice { LiveActivityManager.shared.update(model.snapshot) }
     }
 
@@ -883,7 +887,12 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
             // Hidden (started by itself, not driving yet): nothing shown, nothing said.
             guard let self, self.generation == gen, self.running, !self.hidden else { return }
             if let next { self.demoNext = next }
+            let firstFix = self.model.snapshot == nil
             self.model.update(s)
+            AudioFocus.shared.roadMusic(s.lowerMusic && self.settings.lowerMusic && !self.practice)
+            if firstFix && !self.model.demo {
+                Appearance.apply(UserDefaults.standard.string(forKey: Appearance.key) ?? Appearance.system.rawValue)
+            }
             self.applyProfile()
             if let trip = self.trip {
                 let passed = s.events.filter { $0.kind == .passed }.count

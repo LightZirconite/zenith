@@ -176,7 +176,7 @@ class PracticeWatch {
                 out += Found("j:${s.id}:${j.atEnd}:${j.kind.ordinal}", j.kind.label, buzz, d, at)
             }
             for (h in s.hazards) {
-                if (!h.applies(step.forward)) continue
+                if (h.kind.spoken == null || !h.applies(step.forward)) continue
                 val along = if (step.forward) h.offsetM else s.lengthM - h.offsetM
                 val d = step.startM + along
                 if (d < 0 || d > maxM) continue

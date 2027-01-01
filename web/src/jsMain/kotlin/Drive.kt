@@ -47,6 +47,7 @@ class WebDrive(
     private val gps = GpsLossVoice()
     private val rest = ScreenRest()
     private var last: DriveSnapshot? = null
+    private var loweringMusic = false
     private var lastSignal: Long? = null
     private var goodSince: Long? = null
     private var accuracyM: Int? = null
@@ -180,6 +181,11 @@ class WebDrive(
     }
 
     private fun accept(s: DriveSnapshot) {
+        val lower = s.lowerMusic && prefs.lowerMusic != false
+        if (lower || loweringMusic) {
+            emit(json("type" to "roadMusic", "on" to lower, "timeout" to HazardWatch.MUSIC_TIMEOUT_MS.toInt()))
+        }
+        loweringMusic = lower
         last = s
         trip.add(s.timeMs, s.position, s.speedKmh, s.events.count { it is AlertEvent.Passed })
         s.events.firstNotNullOfOrNull {

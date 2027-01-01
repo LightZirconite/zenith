@@ -5,7 +5,7 @@ import UserNotifications
 @main
 struct ZenithApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    /** Light, dark or as the phone (the settings' "Apparence"). */
+    @Environment(\.scenePhase) private var phase
     @AppStorage(Appearance.key) private var appearance = Appearance.system.rawValue
 
     var body: some Scene {
@@ -14,6 +14,18 @@ struct ZenithApp: App {
                 .onAppear { Appearance.apply(appearance) }
                 .onOpenURL { LiveContainer.open($0) }
                 .onChange(of: appearance) { _, value in Appearance.apply(value) }
+                .onChange(of: phase) { _, value in
+                    if value == .active { Appearance.apply(appearance) }
+                }
+                .task(id: appearance) {
+                    guard appearance == Appearance.system.rawValue else { return }
+                    while !Task.isCancelled {
+                        let seconds = 60 - Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 60)
+                        do { try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+                        catch { return }
+                        if phase == .active || DriveModel.shared.running { Appearance.apply(appearance) }
+                    }
+                }
         }
     }
 }

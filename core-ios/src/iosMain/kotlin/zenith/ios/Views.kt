@@ -182,6 +182,7 @@ class CoreSnapshot(
     val hazardM: Double,
     /** On a stretch the private radar cars keep driving at this time of the week. */
     val patrol: Boolean,
+    val lowerMusic: Boolean,
     /** Driving-test practice is on (the fields below are empty otherwise). */
     val practice: Boolean,
     /** Driving-test practice: the next thing ahead ("Priorité à droite"…), nil if none; [practiceM] -1 then. */
@@ -221,6 +222,7 @@ class CoreSnapshot(
             hazardLabel = s.hazard?.kind?.label,
             hazardM = s.hazard?.distanceM ?: -1.0,
             patrol = s.patrol,
+            lowerMusic = s.lowerMusic,
             practice = s.practice != null,
             practiceLabel = s.practice?.next?.label,
             practiceM = s.practice?.next?.distanceM ?: -1.0,

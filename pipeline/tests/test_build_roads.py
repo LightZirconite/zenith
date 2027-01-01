@@ -25,6 +25,26 @@ WAYS = [
 
 @unittest.skipIf(osmium is None, "pyosmium absent")
 class Tiles(unittest.TestCase):
+    def test_only_a_physical_toll_booth_on_the_driven_way_lowers_music(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            osm = os.path.join(tmp, "tolls.osm")
+            with open(osm, "w", encoding="utf-8") as file:
+                file.write("""<osm version="0.6">
+                    <node id="1" version="1" lat="45.10" lon="5.10"/>
+                    <node id="2" version="1" lat="45.11" lon="5.10">
+                      <tag k="barrier" v="toll_booth"/><tag k="direction" v="forward"/>
+                    </node>
+                    <node id="3" version="1" lat="45.12" lon="5.10"><tag k="highway" v="toll_gantry"/></node>
+                    <node id="4" version="1" lat="45.13" lon="5.10"><tag k="barrier" v="gate"/></node>
+                    <node id="5" version="1" lat="45.11" lon="5.11"><tag k="barrier" v="toll_booth"/></node>
+                    <way id="10" version="1"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/>
+                      <tag k="highway" v="motorway"/><tag k="oneway" v="-1"/><tag k="toll" v="yes"/>
+                    </way></osm>""")
+            tiles = os.path.join(tmp, "tiles")
+            subprocess.run([sys.executable, "-B", SCRIPT, osm, tiles], check=True, capture_output=True)
+            with gzip.open(os.path.join(tiles, "roads_90_10.json.gz"), "rt", encoding="utf-8") as file:
+                self.assertEqual(json.load(file).get("hazards"), [[3, 10_000, 45.11, 5.1, 2]])
+
     def test_inventory_crossing_goes_on_the_right_piece_in_both_way_orders(self):
         for oneway, segment in (("yes", 10_001), ("-1", 10_000)):
             with self.subTest(oneway=oneway), tempfile.TemporaryDirectory() as tmp:
