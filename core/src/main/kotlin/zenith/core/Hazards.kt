@@ -21,8 +21,9 @@ class HazardWatch {
     private var shownKey: String? = null
     private var musicAt: LatLon? = null
     private var lastApproachMs = 0L
+    private var lastMovingMs: Long? = null
 
-    private class Found(val key: String, val kind: HazardKind, val distanceM: Double, val at: LatLon)
+    private class Found(val key: String, val kind: HazardKind, val distanceM: Double, val at: LatLon, val onCurrentRoad: Boolean)
 
     /**
      * Only cameras already selected by the alert engine can speak for a crossing.
@@ -67,15 +68,27 @@ class HazardWatch {
     }
 
     /** About seven seconds before the marker. Keep it through braking, a queue at the
-     * barrier and a little GPS drift beyond it. Never start a dip from a stationary fix. */
+     * barrier and a little GPS drift beyond it. A sharp turn may only be matched as the
+     * car comes to a stop: accept a nearby marker on that segment, never an upcoming turn. */
     private fun lowerMusic(state: KinematicState, motion: Motion, found: List<Found>, alerts: List<ActiveAlert>): Boolean {
-        if (motion == Motion.MOVING) {
+        if (motion == Motion.PARKED) {
+            lastMovingMs = null
+            musicAt = null
+            return false
+        }
+        val moving = motion == Motion.MOVING
+        if (moving) lastMovingMs = state.timeMs
+        val justStopped = musicAt == null && lastMovingMs?.let { state.timeMs - it in 0L..4_000L } == true
+        if (moving || justStopped) {
             val range = (state.speedMps * 7).coerceIn(40.0, 200.0)
             val point = found.firstOrNull {
-                (it.kind == HazardKind.TOLL_BOOTH || it.kind == HazardKind.LEVEL_CROSSING) &&
-                    (it.distanceM <= range || (it.at == musicAt && it.distanceM <= 220.0))
+                when {
+                    it.kind != HazardKind.TOLL_BOOTH && it.kind != HazardKind.LEVEL_CROSSING -> false
+                    !moving -> it.onCurrentRoad && it.distanceM <= 15.0 && Geo.distanceM(state.position, it.at) <= 15.0
+                    else -> it.distanceM <= range || (it.at == musicAt && it.distanceM <= 220.0)
+                }
             }?.at ?: alerts.firstOrNull {
-                it.radar.type == RadarType.LEVEL_CROSSING && it.distanceM in 0.0..range
+                moving && it.radar.type == RadarType.LEVEL_CROSSING && it.distanceM in 0.0..range
             }?.radar?.position
             if (point != null) {
                 musicAt = point
@@ -85,7 +98,7 @@ class HazardWatch {
         }
         val point = musicAt ?: return false
         val elapsed = state.timeMs - lastApproachMs
-        if (motion != Motion.PARKED && elapsed in 0L..60_000L &&
+        if (elapsed in 0L..60_000L &&
             (elapsed < 3_000 || (state.speedMps < 4.0 && Geo.distanceM(state.position, point) <= 35.0))
         ) return true
         musicAt = null
@@ -105,7 +118,10 @@ class HazardWatch {
                 val along = if (step.forward) h.offsetM else step.segment.lengthM - h.offsetM
                 val d = step.startM + along
                 if (d < 0 || d > maxM) continue
-                out += Found("${step.segment.id}:${h.offsetM.toInt()}:${h.kind.ordinal}", h.kind, d, pointOn(step.segment, h.offsetM))
+                out += Found(
+                    "${step.segment.id}:${h.offsetM.toInt()}:${h.kind.ordinal}", h.kind, d,
+                    pointOn(step.segment, h.offsetM), step === path.first(),
+                )
             }
         }
         out.sortBy { it.distanceM }

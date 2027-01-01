@@ -339,11 +339,14 @@ async function automaticTheme(browser, url, origin) {
             localStorage.setItem('zenith.settings',JSON.stringify({autoStart:false, weatherFx:false}))
         })
         const page = await context.newPage()
-        await page.clock.setFixedTime(new Date('2026-07-14T18:00:00Z')) // 20:00 in summer
+        await page.clock.install({time:new Date('2026-07-14T18:59:15Z')}) // 20:59 in summer
         await page.goto(url)
         await page.locator('html[data-theme]').waitFor({state:'attached',timeout:5000})
         const scheme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)
         assert.equal(await scheme(),'light')
+        // Cross 21:00 with the page still visible and the phone's setting unchanged.
+        await page.clock.fastForward(50000)
+        assert.equal(await scheme(),'dark')
         await page.emulateMedia({colorScheme:'light'})
         await page.clock.setFixedTime(new Date('2026-12-14T19:00:00Z')) // 20:00 in winter
         await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))

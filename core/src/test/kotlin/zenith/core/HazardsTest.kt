@@ -59,6 +59,28 @@ class HazardsTest {
     }
 
     @Test
+    fun `a turn confirmed at the barrier can still lower music but a stop on the approach cannot`() {
+        val main = road(1, 1, 2, 0.0, 100.0)
+        for (kind in listOf(HazardKind.TOLL_BOOTH, HazardKind.LEVEL_CROSSING)) {
+            val side = road(2, 2, 3, 100.0, 300.0, listOf(RoadHazard(kind, 12.0, 1)))
+            val onMain = HorizonStep(main, true, -99.0)
+            val onSide = HorizonStep(side, true, -5.0)
+            fun run(afterMs: Long, path: List<HorizonStep>, y: Double = 105.0, trusted: Boolean = true): Boolean {
+                val watch = HazardWatch()
+                val moving = KinematicState(1_000, Sim.ll(0.0, 95.0), 5.0, 0.0)
+                val stopped = KinematicState(1_000 + afterMs, Sim.ll(0.0, y), 0.0, 0.0)
+                assertTrue(!watch.step(moving, listOf(onMain), Motion.MOVING, emptyList(), trusted).lowerMusic)
+                return watch.step(stopped, path, Motion.STANDING, emptyList(), true).lowerMusic
+            }
+            assertTrue(run(2_000, listOf(onSide)))
+            assertTrue(!run(2_000, listOf(onMain, HorizonStep(side, true, 1.0)), 99.0))
+            assertTrue(!run(2_000, listOf(onSide), 87.0))
+            assertTrue(!run(2_000, listOf(onSide), trusted = false))
+            assertTrue(!run(8_000, listOf(onSide)))
+        }
+    }
+
+    @Test
     fun `a car waiting at the booth stays quiet but a parked phone never starts ducking`() {
         val watch = HazardWatch()
         val booth = road(1, 1, 2, 0.0, 1_000.0, listOf(RoadHazard(HazardKind.TOLL_BOOTH, 500.0)))
