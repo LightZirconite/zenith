@@ -116,8 +116,8 @@ final class DriveData {
             var wait = Self.radarsCheck
             let exists = FileManager.default.fileExists(atPath: radarFile.path)
             if !exists || age(radarFile) > Self.radarsMaxAge {
-                if downloadRadars("radars.json", to: radarFile) {
-                    publishRadars()
+                if let pack = downloadRadars("radars.json", to: radarFile, previous: france) {
+                    publishRadars(pack)
                 } else if !exists {
                     // With a cached list the drive goes on with it: nothing to warn about.
                     change { $0.radarError = "Données radars indisponibles" }
@@ -126,12 +126,6 @@ final class DriveData {
             }
             fetch.asyncAfter(deadline: .now() + wait) { [weak self] in self?.refreshRadars() }
         }
-    }
-
-    /** A downloaded radar list the core can read: a bad one never replaces the cached copy. */
-    private static func isRadarList(_ file: URL) -> Bool {
-        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return false }
-        return Bridge.shared.radarData(text: text) != nil
     }
 
     /**
@@ -374,12 +368,16 @@ final class DriveData {
             change { $0.radarError = "Données radars indisponibles" }
             return
         }
-        guard let text = String(data: raw, encoding: .utf8), let pack = Bridge.shared.radarData(text: text) else {
+        guard let text = String(data: raw, encoding: .utf8), let pack = Bridge.shared.radarData(text: text, previous: nil) else {
             // A damaged cached list would look fresh for up to 4 h: gone, it is fetched again at once.
             try? FileManager.default.removeItem(at: radarFile)
             change { $0.radarError = "Données radars indisponibles" }
             return
         }
+        publishRadars(pack)
+    }
+
+    private func publishRadars(_ pack: RadarData) {
         // How old the radars are, not when the file came: a broken data chain shows an orange dot.
         let generated = Bridge.shared.radarsGeneratedMs(data: pack)
         let modified = (try? FileManager.default.attributesOfItem(atPath: radarFile.path)[.modificationDate] as? Date) ?? nil
@@ -394,8 +392,12 @@ final class DriveData {
 
     /** France's radars, with those abroad once loaded, to the drive (radar queue). */
     private func deliver() {
-        guard let home = france else { return }
-        let pack = abroad.map { Bridge.shared.withAbroad(home: home, abroad: $0) } ?? home
+        let pack: RadarData
+        if let home = france {
+            pack = abroad.map { Bridge.shared.withAbroad(home: home, abroad: $0) } ?? home
+        } else if let away = abroad {
+            pack = away
+        } else { return }
         let radars = Int(Bridge.shared.radarCount(data: pack))
         change { $0.radarCount = radars }
         onRadars?(pack)
@@ -415,11 +417,16 @@ final class DriveData {
     private func fetchAbroad() {
         fetch.async { [weak self] in
             guard let self else { return }
-            if !FileManager.default.fileExists(atPath: abroadFile.path) || age(abroadFile) > Self.abroadMaxAge {
-                _ = downloadRadars("radars_abroad.json", to: abroadFile)
+            // Roaming can be slow. Give the drive the last valid list before asking for a new one.
+            if abroad == nil, let text = try? String(contentsOf: abroadFile, encoding: .utf8),
+               let cached = Bridge.shared.radarData(text: text, previous: nil) {
+                abroad = cached
+                deliver()
             }
-            guard let text = try? String(contentsOf: abroadFile, encoding: .utf8), let pack = Bridge.shared.radarData(text: text) else {
-                fetch.asyncAfter(deadline: .now() + Self.retry) { [weak self] in self?.fetchAbroad() }
+            guard abroad == nil || age(abroadFile) > Self.abroadMaxAge else { return }
+            guard let pack = downloadRadars("radars_abroad.json", to: abroadFile, previous: abroad) else {
+                let retry = abroad == nil ? Self.retry : Self.radarsCheck
+                fetch.asyncAfter(deadline: .now() + retry) { [weak self] in self?.fetchAbroad() }
                 return
             }
             abroad = pack
@@ -451,9 +458,16 @@ final class DriveData {
      * A radar list, from its compressed copy (four times smaller), else from the plain file, which the
      * data release always has. Kept plain on the phone.
      */
-    private func downloadRadars(_ name: String, to target: URL) -> Bool {
-        let answer = ask("\(name).gz", to: target, unzip: true, valid: Self.isRadarList)
-        return answer == .absent ? download(name, to: target, valid: Self.isRadarList) : answer == .done
+    private func downloadRadars(_ name: String, to target: URL, previous: RadarData?) -> RadarData? {
+        var pack: RadarData?
+        let valid: (URL) -> Bool = { file in
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else { return false }
+            pack = Bridge.shared.radarData(text: text, previous: previous)
+            return pack != nil
+        }
+        let answer = ask("\(name).gz", to: target, unzip: true, valid: valid)
+        let replaced = answer == .absent ? download(name, to: target, valid: valid) : answer == .done
+        return replaced ? pack : nil
     }
 
     private func download(_ name: String, to target: URL, aside: String = "part", valid: ((URL) -> Bool)? = nil) -> Bool {

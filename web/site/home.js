@@ -861,7 +861,7 @@ export function createHome(root, app) {
     const s = settings()
     const { version, update } = app.status
     const release = update ? 'Mise à jour' : registration?.active && update === false ? 'À jour' : ''
-    const told = [s.speeding, s.dangerBeeps, s.passResult, s.zones, s.hazards, s.possibleRadars, s.patrols, s.sayGps].filter(Boolean).length
+    const told = [s.speeding, s.brake, s.dangerBeeps, s.passResult, s.zones, s.hazards, s.possibleRadars, s.patrols, s.sayGps].filter(Boolean).length
     return [
       !wide.matches && el('div', 'status glass', drawing(logo),
         el('span', 'copy', el('strong', '', 'Zenith'), el('small', '', radarText())),
@@ -869,7 +869,7 @@ export function createHome(root, app) {
       group(null, [
         menu('appearance', 'appearance', '636366', appearance[s.appearance]),
         menu('sound', 'voice', '5e5ce6', s.voice ? 'Voix' : 'Bips seuls'),
-        menu('announced', 'bell', 'ff3b30', told === 8 ? 'Tout' : 'Radars + ' + told),
+        menu('announced', 'bell', 'ff3b30', told === 9 ? 'Tout' : 'Radars + ' + told),
         menu('limits', 'gauge', 'ff9f0a', s.probationary && 'Jeune permis'),
       ]),
       group(null, [
@@ -880,7 +880,9 @@ export function createHome(root, app) {
       group(null, [menu('application', 'update', '8e8e93', release || version)]),
       el('p', 'sources', `Zenith ${version || ''}
 Cartes © OpenFreeMap © OpenMapTiles © OpenStreetMap
-Radars et voitures radar · data.gouv.fr (Licence Ouverte), OpenStreetMap (ODbL), Lufop
+Radars et voitures radar · data.gouv.fr (Licence Ouverte), OpenStreetMap (ODbL), Lufop, Bruxelles Mobilité (CC0)
+Routes · SNCF Réseau (ODbL), ministère de l’Intérieur, DSR (Licence ouverte 2.0)
+Radars de Catalogne · Generalitat de Catalunya. Departament d’Interior i Seguretat Pública. Servei Català de Trànsit
 Un appui long sur le logo de l’accueil lance un trajet de démo.`),
     ]
   }
@@ -930,10 +932,11 @@ Un appui long sur le logo de l’accueil lance un trajet de démo.`),
       case 'announced': return [
         group('Ta vitesse', [
           toggle('speeding', 'gauge', 'ff453a', 'Excès de vitesse', '« Limite 80 » quand tu roules trop vite'),
+          toggle('brake', 'bell', 'ff3b30', 'Alerte « Ralentis »', 'Si ta vitesse atteint le seuil d’alerte près d’un radar, Zenith peut dire « Ralentis ». Couper ce signal et sa voix ne change ni les bips ni l’annonce du radar.'),
           toggle('dangerBeeps', 'sound', 'ff375f', 'Bips de danger', 'De plus en plus rapides si tu arrives trop vite sur un radar'),
           toggle('passResult', 'check', '30d158', 'Résultat au passage', 'Deux notes quand tu passes le radar, « Flash probable » si tu étais trop vite et ta moyenne en fin de tronçon'),
         ], s.earlySpeeding ? 'Zenith te prévient dès 3 km/h au-dessus de la limite.' :
-          'Zenith te prévient à la vitesse où un radar flasherait (56 dans un 50, 96 dans un 90, 138 dans un 130).'),
+          'Le seuil d’alerte tient compte d’une marge estimée. Il est de 56 km/h pour 50, de 96 pour 90 et de 138 pour 130.'),
         group('Sur la route', [
           toggle('hazards', 'warning', 'ffd60a', 'Dangers de la route', 'Passages à niveau, virages dangereux, sorties d’école'),
           toggle('zones', 'trip', 'ff9f0a', 'Itinéraires de contrôle', 'Routes où un radar est déplacé d’une cabine à l’autre'),
@@ -946,7 +949,7 @@ Un appui long sur le logo de l’accueil lance un trajet de démo.`),
         group(null, [
           toggle('probationary', 'learner', '30b0c7', 'Jeune permis', 'Tes limites passent à 110 sur autoroute, 100 sur voie rapide, 80 sur route.'),
           toggle('autoRain', 'rain', '0a84ff', 'Pluie automatique', 'S’il pleut, les limites baissent toutes seules (110 · 100 · 80)'),
-          toggle('earlySpeeding', 'bell', 'ff9f0a', 'Prévenir dès 3 km/h au-dessus', 'Dès 53 dans un 50, sans attendre la vitesse où un radar flashe'),
+          toggle('earlySpeeding', 'bell', 'ff9f0a', 'Prévenir dès 3 km/h au-dessus', 'Pour une limite de 50 km/h, l’alerte commence dès 53 km/h.'),
         ], 'Pour la pluie, Zenith demande la météo pendant le trajet en n’envoyant qu’une position approximative, à 10 km près.'),
       ]
       case 'screen': return [

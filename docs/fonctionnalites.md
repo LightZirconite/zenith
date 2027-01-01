@@ -6,9 +6,9 @@
 
 Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tournent ensemble : Waze devant, Zenith en fond.
 
-- **Les radars d'abord** : Zenith rassemble chaque jour toutes les sources gratuites (liste officielle, carte de la Sécurité routière, OpenStreetMap en France et chez les voisins, Lufop, mesures publiées des voitures radar), les fusionne et retire les doublons. Pas besoin d'attendre qu'un autre conducteur signale un radar.
-- **Seulement ta route** : un radar sur une route parallèle ou une sortie que tu ne prends pas ne sonne pas. Garé ou à la maison, rien ne sonne.
-- **Des alertes faites pour ça** : voix courte, bips qui s'accélèrent si tu es trop vite, « Ralentis » quand il est temps de freiner, moyenne en direct sur les tronçons. Elle ne parle que quand c'est utile (vraiment trop vite, sur une limite sûre), et tu peux ne garder que les radars.
+- **Les radars d'abord**. Zenith recoupe la liste officielle française, la carte de la Sécurité routière, OpenStreetMap, Lufop et les inventaires officiels de Catalogne et de Bruxelles. Les données peuvent être incomplètes ou décalées, notamment pour les contrôles mobiles.
+- **Sur ta route**. Zenith tient compte du sens de circulation et des routes parallèles. Avant un carrefour, si plusieurs routes restent possibles, tu peux entendre une alerte pour une autre branche. Garé ou à la maison, rien ne sonne.
+- **À toi de choisir**. L’annonce du radar reste active. Dans les réglages, tu peux couper le signal et la voix « Ralentis », activés par défaut, et garder les bips progressifs. Tu peux aussi couper les bips séparément.
 - **Libre et sans rien en échange** : code ouvert, aucune publicité, aucun compte, tes trajets restent dans ton téléphone. Zenith ne demande à Internet que la météo (avec une position arrondie à une dizaine de kilomètres) et les morceaux de carte et de routes de la région où tu roules.
 - **Une app soignée** : décollage dans les étoiles, verre, transitions et sons pensés pour la route.
 
@@ -26,9 +26,11 @@ Waze est fait pour te guider ; Zenith est fait pour te prévenir. Les deux tourn
 - Si ta vitesse oscille autour du seuil d’alerte, Zenith évite de répéter « Limite 80 ». Il tient compte de la prochaine limitation quand elle est connue sur ta route. La limite affichée reste celle qui s’applique maintenant.
 - Les bips de danger s’arrêtent dès que tu repasses sous le seuil d’alerte. Si ta vitesse remonte juste après, Zenith attend de 1,5 à 3 secondes avant de les relancer selon ton accélération et le temps qui te sépare du radar. Un radar tout proche garde la priorité.
 - Deux notes descendantes indiquent que tu as dépassé le point annoncé, même à la bonne vitesse. Zenith garde une marge de 20 à 40 m selon la précision du GPS. Tu peux les couper dans « Résultat au passage ».
-- Moyenne en direct sur les radars tronçons
-- Dangers de la route sur ta route : passages à niveau, virages dangereux et enfants signalés dans OpenStreetMap
-- Tu choisis ce qui est annoncé : les radars toujours, le reste à la carte (excès de vitesse, bips de danger, résultat au passage, itinéraires de contrôle, dangers de la route, radars autonomes possibles, voitures radar) ; « trop vite » à partir de la vitesse où un radar flashe, marge déduite (ou dès 3 km/h si tu préfères)
+- Sur un radar tronçon, la moyenne s’affiche jusqu’à la fin du tronçon. Quand les deux caméras sont identifiées, une autre sortie proche ne termine pas le calcul.
+- Les dangers comprennent les virages dangereux, les zones où des enfants peuvent traverser et les passages à niveau. Zenith croise OpenStreetMap avec les données de SNCF Réseau. Les panneaux d’agglomération recensés par la Sécurité routière aident à situer les changements de limite.
+- Tu règles séparément les avertissements de vitesse, le résultat au passage, les itinéraires de contrôle, les dangers de la route, les radars autonomes possibles et les voitures radar. Tu peux avancer le seuil d’alerte à 3 km/h au-dessus de la limite, soit 53 km/h pour une limite de 50.
+- Une limite estimée peut s’afficher, mais elle ne déclenche pas de « flash probable ». Si la vitesse au plus près de la cabine est estimée dans un tunnel, Zenith ne conclut pas à un flash.
+- Zenith conserve la dernière liste utilisable en cas de panne ou de mise à jour très incomplète. Les signalements mobiles sans date ou vieux de plus de trois heures disparaissent de la carte et des alertes.
 - Petite carte pour te situer ; si tu l'actives, un décollage dans les étoiles vers la Terre le temps de trouver le GPS
 - Ta vitesse toujours affichée autour de la caméra, avec le prochain radar ou la limite : dans Zenith et, sur iPhone, dans la Dynamic Island quand tu passes sur une autre appli
 - Petite fenêtre large par-dessus Waze ou Maps, claire ou sombre comme l'appli ; sur iPhone aussi l'Activité en direct (écran verrouillé, Dynamic Island), ou le radar en notification là où elle n'existe pas ([LiveContainer](livecontainer.md))

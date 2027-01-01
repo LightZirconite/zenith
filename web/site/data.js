@@ -29,6 +29,7 @@ async function keep(cache, name, entry) {
 
 export function sources(data, changed, report, roadsReady) {
     let manifest, loaded = false, foreign = false, updating, abroad, retry = false
+    let retryAbroadAt = null
     const applied = new Map()
     async function read(name, maxAge, apply, force = false) {
         const cache = await storage
@@ -67,9 +68,13 @@ export function sources(data, changed, report, roadsReady) {
     }
     function loadAbroad(force) {
         foreign = true
-        abroad ??= radars(true,force).catch(() => {
+        if (!force && retryAbroadAt !== null && Date.now() < retryAbroadAt) return
+        abroad ??= radars(true,force).then(fresh => {
+            // A stale but usable copy can wait ten minutes, even if the home list needs a retry.
+            retryAbroadAt = fresh ? null : Date.now() + 600000
+        }).catch(() => {
+            retryAbroadAt = 0 // No usable copy. Try again on the next one-minute tick.
             report('Radars étrangers indisponibles')
-            return false
         }).finally(() => { abroad = null })
         return abroad
     }
@@ -82,8 +87,8 @@ export function sources(data, changed, report, roadsReady) {
                 manifest = value.tiles
             }, force).catch(() => report('Liste des routes indisponible',true)),
             radars(false, force).catch(() => report('Impossible de charger les radars.')),
-            foreign ? loadAbroad(force) : true,
-        ]).then(results => { retry = results.some(ok=>!ok) }).finally(() => { updating = null })
+            foreign && loadAbroad(force),
+        ]).then(([roads, home]) => { retry = !roads || !home }).finally(() => { updating = null })
         return updating
     }
 
@@ -146,9 +151,7 @@ export function sources(data, changed, report, roadsReady) {
                     if (!inMemory.has(name)) await tile(cache,name,true,signal,true)
                 }
                 if (signal.aborted) continue
-                if (!foreign && manifest && !manifest[region.here]) {
-                    loadAbroad(false).then(ok => { if (!ok) retry = true })
-                }
+                if (!foreign && manifest && !manifest[region.here]) loadAbroad(false)
                 const names = [...new Set([region.here, ...region.near, ...region.ahead])].filter(name => !manifest || manifest[name])
                 await updateUsage(cache, names).catch(() => report('Le stockage des routes est indisponible.'))
                 for (const name of names) {
@@ -178,10 +181,13 @@ export function sources(data, changed, report, roadsReady) {
         controller = new AbortController()
         loaded = false
         foreign = false
+        retryAbroadAt = null
         current = pending = null
         retries.clear()
         inMemory.clear()
         data.clearRoads()
     }
-    return {refresh, around, stop, get retry() { return retry }}
+    return {refresh, around, stop, get retry() {
+        return retry || (foreign && retryAbroadAt !== null && Date.now() >= retryAbroadAt)
+    }}
 }

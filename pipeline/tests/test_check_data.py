@@ -28,7 +28,7 @@ def france():
             if k % 2:
                 r["dir"] = rnd.uniform(0, 360)
             radars.append(r)
-    return {"radars": radars, "zones": [{"id": k} for k in range(450)]}
+    return {"radars": radars, "zones": [{"id": str(k), "pts": [48, 2, 48.01, 2]} for k in range(450)]}
 
 
 FRANCE = france()
@@ -73,6 +73,48 @@ class Radars(Files):
                 r["id"] = f"autre-{k}"
             return radars[: -20] + [{"id": "nouveau", "lat": 45, "lon": 3, "type": "FIXED", "src": "osm"}]
         self.assertEqual(self.check(week), [])
+
+    def test_bad_positions_limits_and_duplicate_ids_stop_publication(self):
+        def damaged(radars):
+            radars[0]["lat"] = float("nan")
+            radars[1]["lon"] = 250
+            radars[2]["id"] = radars[3]["id"]
+            radars[4]["limit"] = 500
+            radars[5]["axis"] = -1
+        self.assertTrue(any("5 radars avec identifiant" in r for r in self.check(damaged)))
+
+    def test_a_camera_the_apps_would_skip_or_load_twice_is_refused(self):
+        def damaged(radars):
+            radars[0]["type"] = "FIXXED"
+            del radars[1]["type"]
+        self.assertTrue(any("2 radars avec identifiant" in r for r in self.check(damaged)))
+        abroad = {"radars": [FRANCE["radars"][0]]}
+        verdicts = c.check_radars(None, self.file("home.json", FRANCE), self.manifest,
+                                  abroad=self.file("abroad.json", abroad))
+        self.assertTrue(any("identifiant en double" in r for r in verdicts[1].reasons))
+
+    def test_damaged_control_routes_are_not_counted_as_coverage(self):
+        doc = copy.deepcopy(FRANCE)
+        doc["zones"][0]["pts"] = [47, 2, 4, 3]
+        doc["zones"][1]["pts"] = [47, 2, 47.1]
+        doc["zones"][2]["id"] = doc["zones"][3]["id"]
+        doc["zones"][4]["pts"] = [47, 2, 47, 2]
+        verdicts = c.check_radars(self.file("old.json", FRANCE), self.file("new.json", doc), self.manifest)
+        self.assertTrue(any("4 itinéraires" in r for r in self.reasons(verdicts)))
+
+    def test_paired_ends_may_cross_the_border_but_must_exist(self):
+        home, abroad = copy.deepcopy(FRANCE), {"radars": []}
+        start = {"id": "s", "lat": 43, "lon": 1, "type": "SECTION_START", "len": 1_000, "end": "e"}
+        home["radars"].append(start)
+        abroad["radars"].append({"id": "e", "lat": 42.99, "lon": 1, "type": "SECTION_END"})
+
+        def issues():
+            verdicts = c.check_radars(self.file("old.json", FRANCE), self.file("home.json", home), self.manifest,
+                                      abroad=self.file("abroad.json", abroad))
+            return [r for r in self.reasons(verdicts) if "fin de tronçon" in r]
+        self.assertEqual(issues(), [])
+        start["end"] = "missing"
+        self.assertTrue(issues())
 
     def test_a_region_lost_is_refused(self):
         inside = lambda r: 48.12 < r["lat"] < 49.24 and 1.45 < r["lon"] < 3.56

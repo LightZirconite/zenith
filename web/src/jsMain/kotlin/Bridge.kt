@@ -210,18 +210,20 @@ fun outdated(size: Double, published: Double?, age: Double) = TileCache.outdated
 
 @JsExport
 class WebData {
-    internal var home = RadarData(emptyList(), emptyList())
-    internal var abroad = emptyList<Radar>()
+    private var home = RadarData(emptyList(), emptyList())
+    private var awayPack: RadarData? = null
+    internal var pack = home
+        private set
     internal var index: RadarIndex? = null
     internal var roads: RoadNetwork? = null
     private val tiles = mutableMapOf<String, List<RoadSegment>>()
 
     fun radars(text: String, away: Boolean): dynamic {
-        val data = RadarPack.parseAll(text)
-        require(data.radars.isNotEmpty())
-        if (away) abroad = data.radars else home = data
-        index = RadarIndex(home.radars + abroad)
-        return json("count" to home.radars.size, "generatedMs" to home.generatedMs?.toDouble())
+        val data = RadarPack.forUse(text, if (away) awayPack else home)
+        if (away) awayPack = data else home = data
+        pack = awayPack?.let(home::withAbroad) ?: home
+        index = RadarIndex(pack.radars)
+        return json("count" to pack.radars.size, "generatedMs" to pack.generatedMs?.toDouble())
     }
 
     fun around(lat: Double, lon: Double, heading: Double?): dynamic {

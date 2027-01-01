@@ -143,6 +143,27 @@ class IgnoreRadarTest {
     }
 
     @Test
+    fun `ignoring an identified short section silences its end immediately and only that end`() {
+        val start = radar("start", 1_500.0, RadarType.SECTION_START, 600.0).copy(sectionEndId = "end")
+        val other = radar("other", 1_850.0, RadarType.SECTION_END)
+        val end = radar("end", 2_100.0, RadarType.SECTION_END)
+        val after = drive(road(), listOf(start, other, end), setOf("start")).after("start")
+        assertTrue(after.isNotEmpty())
+        assertTrue(after.none { s -> s.alerts.any { it.radar == end } || s.upcoming?.radar == end || s.section != null })
+        assertEquals(listOf(other), after.flatMap { it.events }.filterIsInstance<AlertEvent.Approach>().map { it.radar })
+    }
+
+    @Test
+    fun `ignoring a neighbouring end leaves the identified average running`() {
+        val start = radar("start", 1_500.0, RadarType.SECTION_START, 2_000.0).copy(sectionEndId = "end")
+        val other = radar("other", 3_250.0, RadarType.SECTION_END)
+        val end = radar("end", 3_500.0, RadarType.SECTION_END)
+        val after = drive(road(), listOf(start, other, end), setOf("other")).after("other")
+        assertNotNull(after.first().section)
+        assertEquals(1, after.flatMap { it.events }.filterIsInstance<AlertEvent.SectionEnded>().size)
+    }
+
+    @Test
     fun `an ignored start placed on the road does not come back as a section under way`() {
         for (seed in seeds) {
             val after = drive(road(), listOf(radar("E", 4_600.0, RadarType.SECTION_END, 3_000.0)), setOf("E>start"), toY = 5_500.0, seed = seed)

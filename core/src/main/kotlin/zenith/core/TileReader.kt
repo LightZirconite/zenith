@@ -198,7 +198,7 @@ internal class TileReader(private val source: CharSource, private val classes: L
         return segments
     }
 
-    /** Puts each hazard on its segment, at the vertex it is (an OSM node of the road); 30 m off: dropped. */
+    /** Puts each hazard on its segment, including crossings between two vertices. Drop points over 30 m off. */
     private fun withHazards(segments: MutableList<RoadSegment>): List<RoadSegment> {
         if (hazards.isEmpty()) return segments
         val byId = HashMap<Long, Int>(segments.size * 2)
@@ -206,20 +206,9 @@ internal class TileReader(private val source: CharSource, private val classes: L
         val found = HashMap<Int, MutableList<RoadHazard>>()
         for (h in hazards) {
             val i = byId[h.segmentId] ?: continue
-            val s = segments[i]
-            var along = 0.0
-            var best = Double.MAX_VALUE
-            var bestAlong = 0.0
-            for (k in s.points.indices) {
-                if (k > 0) along += Geo.distanceM(s.points[k - 1], s.points[k])
-                val d = Geo.distanceM(s.points[k], h.at)
-                if (d < best) {
-                    best = d
-                    bestAlong = along
-                }
-            }
-            if (best > 30.0) continue
-            found.getOrPut(i) { ArrayList() } += RoadHazard(h.kind, bestAlong * s.lengthM / along.coerceAtLeast(1e-9), h.direction)
+            val projection = segments[i].project(LocalFrame(h.at)) ?: continue
+            if (projection.distance > 30.0) continue
+            found.getOrPut(i) { ArrayList() } += RoadHazard(h.kind, projection.offset, h.direction)
         }
         for ((i, list) in found) segments[i] = segments[i].copy(hazards = list.sortedBy { it.offsetM })
         return segments

@@ -8,11 +8,13 @@
 - OSM speed cameras and enforcement relations (ODbL): direction, sections, extra radars; and the
   towns of France, to read the official "from A to B" of each radar (see directions()).
 - Our Lufop database (pipeline/harvest_lufop.py): mobile / roadwork radars and ones missing above.
+- Servei Català de Trànsit and Bruxelles Mobilité: fixed cameras from the weekly road inventories.
 
 Usage:
   build_radars.py osm <france.osm.pbf> <osm_radars.json> [places.osm.pbf]   weekly, from the OSM extract (+ towns)
   build_radars.py merge <osm_radars.json> <lufop.json|-> <radars.json> [official.json] [--france manifest.json --abroad radars_abroad.json]
       [--osm-abroad osm_abroad.json]   the same "osm" step run on the neighbouring countries' extracts (data.yml, monthly)
+      [--sources road_sources.json.gz]   additional public inventories, fetched by road_sources.py
 Then check_data.py, before anything is published.
 
 With --france (the road tiles of the data release, from the France extract), radars.json keeps France
@@ -76,6 +78,9 @@ ZONE_TOLERANCE_M = 12  # zone polylines simplified to this, well under the in-ap
 MERGE_M = 80
 # Same camera from two sources (positions differ more across sources): absorbed into the first one.
 TWIN_M = 150
+# Some SCT kilometre posts are shifted along the road (up to ~215 m on a matching limit).
+SCT_TWIN_M = 250
+CAMERA_INVENTORIES = ("sct", "bxl")
 # A speed camera this close to a section camera is the section camera itself (OSM tags both).
 SECTION_CAMERA_M = 30
 # Cameras of two kinds (speed against red light or level crossing) on the same spot are one cabin,
@@ -289,7 +294,10 @@ def securite_routiere(known_ids, discriminant_ids, details):
         kind = SR_TYPES.get(e.get("type"))
         if kind is None:
             continue
-        radars.append({"id": f"fr-{e['id']}", "pos": pos, "type": kind, "limit": None, "src": ["sr"]})
+        radar = {"id": f"fr-{e['id']}", "pos": pos, "type": kind, "limit": None, "src": ["sr"]}
+        if e["type"] == "urbain":
+            radar["both"] = True
+        radars.append(radar)
     read = failures = texts = 0
     now = int(time.time())
     for r in radars:
@@ -351,14 +359,37 @@ def broken(what, fresh, cached):
         raise ValueError(f"{len(fresh)} {what} reçus contre {len(cached)} dans la copie, réponse jugée cassée")
 
 
+def valid_point(lat, lon):
+    return (type(lat) in (int, float) and type(lon) in (int, float) and
+            -90 <= lat <= 90 and -180 <= lon <= 180 and (lat != 0 or lon != 0))
+
+
+def valid_zone(points):
+    # Each edge is indexed by bounding box in the apps. Do not retain a misplaced decimal.
+    return (len(points) >= 2 and any(p != points[0] for p in points) and all(valid_point(*p) for p in points) and
+            all(abs(a - c) <= 1 and abs(b - d) <= 1 for (a, b), (c, d) in zip(points, points[1:])))
+
+
+def validate_official(radars, zones=()):
+    """Validate both feeds before writing the last known good copy, even on a first run."""
+    for rows in (radars, zones):
+        ids = {row["id"] for row in rows}
+        if len(ids) != len(rows) or any(not key.strip() or key in ("fr-", "fr-None", "None") for key in ids):
+            raise ValueError("identifiant manquant ou en double")
+    if not radars or any(not valid_point(*r["pos"]) for r in radars) or any(not valid_zone(z["pts"]) for z in zones):
+        raise ValueError("liste vide ou coordonnées invalides")
+
+
 def official_sources(cache_path):
     """Both official sources, fresh when reachable, else their last good copy from cache_path."""
     cache = {}
     if cache_path and os.path.exists(cache_path):
-        cache = json.load(open(cache_path))
+        with open(cache_path, encoding="utf-8") as file:
+            cache = json.load(file)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     try:
         radars, url = official()
+        validate_official(radars)
         broken("radars", radars, cache.get("gouv", {}).get("radars"))
         cache["gouv"] = {"fetched": now, "url": url, "radars": radars}
     except Exception as e:  # noqa: BLE001 - fall back on the cached copy below
@@ -366,12 +397,14 @@ def official_sources(cache_path):
     gouv = cache.get("gouv", {}).get("radars", [])
     known = {r["id"] for r in gouv}
     discriminants = {r["id"] for r in gouv if r["type"] == "DISCRIMINANT"}
-    details = cache.setdefault("sr_details", {})
+    details = dict(cache.get("sr_details", {}))
     try:
         radars, zones = securite_routiere(known, discriminants, details)
+        validate_official(radars, zones)
         broken("radars", radars, cache.get("sr", {}).get("radars"))
         broken("itinéraires", zones, cache.get("sr", {}).get("zones"))
         cache["sr"] = {"fetched": now, "radars": radars, "zones": zones}
+        cache["sr_details"] = details
     except Exception as e:  # noqa: BLE001 - fall back on the cached copy below
         print(f"::warning::carte Sécurité routière indisponible ({e}) : copie du {cache.get('sr', {}).get('fetched', '-')}")
     if "gouv" not in cache and "sr" not in cache:
@@ -550,29 +583,34 @@ def osm_items(elements):
         members = {}
         for m in r["members"]:
             if m["type"] == "node" and m["ref"] in nodes:
-                members.setdefault(m["role"], nodes[m["ref"]])
-        roles = {role: (n["lat"], n["lon"]) for role, n in members.items()}
+                members.setdefault(m["role"], {})[m["ref"]] = nodes[m["ref"]]
+        roles = {role: [(n["lat"], n["lon"]) for n in group.values()] for role, group in members.items()}
         kinds = enforcement_kinds(t.get("enforcement"))
-        if "average_speed" in kinds and "from" in roles and "to" in roles:
-            chord = bearing(roles["from"], roles["to"])
-            sections.append({"id": r["id"], "from": roles["from"], "to": roles["to"], "limit": limit_kmh(t.get("maxspeed")),
-                             "from_dir": road_direction(members["from"], chord), "to_dir": road_direction(members["to"], chord)})
+        if "average_speed" in kinds:
+            if len(roles.get("from", [])) == len(roles.get("to", [])) == 1:
+                start, end = roles["from"][0], roles["to"][0]
+                chord = bearing(start, end)
+                sections.append({"id": r["id"], "from": start, "to": end, "limit": limit_kmh(t.get("maxspeed")),
+                                 "from_dir": road_direction(next(iter(members["from"].values())), chord),
+                                 "to_dir": road_direction(next(iter(members["to"].values())), chord)})
             continue
         # Height, weight, distance, toll, phone, seat belt or checkpoint devices are no radars.
         if not kinds & {"maxspeed", "traffic_signals"} or "device" not in roles:
             continue
-        device, device_ref = roles["device"], members["device"]["id"]
-        direction = bearing(roles["from"], device) if "from" in roles and distance(roles["from"], device) > 5 else (
-            bearing(device, roles["to"]) if "to" in roles and distance(device, roles["to"]) > 5 else None)
-        item = items.setdefault(device_ref, {"id": device_ref, "pos": device, "limit": None, "dir": None, "type": "FIXED"})
-        if direction is not None:
-            seen.setdefault(device_ref, []).append(direction)
-        item["limit"] = limit_kmh(t.get("maxspeed")) or item["limit"]
-        if "maxspeed" in kinds:
-            measured.add(device_ref)
-        item["type"] = "FIXED" if device_ref in measured else "RED_LIGHT"
+        for ref, device in zip(members["device"], roles["device"]):
+            headings = [bearing(p, device) for p in roles.get("from", []) if distance(p, device) > 5]
+            if not headings:
+                headings = [bearing(device, p) for p in roles.get("to", []) if distance(device, p) > 5]
+            item = items.setdefault(ref, {"id": ref, "pos": device, "limit": None, "dir": None, "type": "FIXED"})
+            seen.setdefault(ref, []).extend(headings)
+            item["limit"] = limit_kmh(t.get("maxspeed")) or item["limit"]
+            if "maxspeed" in kinds:
+                measured.add(ref)
+            item["type"] = "FIXED" if ref in measured else "RED_LIGHT"
     for ref, headings in seen.items():
-        one_way = all(angle_diff(h, headings[0]) <= 90 for h in headings)
+        if not headings:
+            continue
+        one_way = all(angle_diff(h, other) <= 90 for i, h in enumerate(headings) for other in headings[:i])
         items[ref].update({"dir": headings[0], "sure": True} if one_way else {"dir": None})
     return list(items.values()), sections
 
@@ -655,6 +693,8 @@ def merge_official(gouv, sr):
         else:
             g["src"].append("sr")
             g["limit"] = g["limit"] or r.get("limit")
+            if r.get("both") and g["type"] == "FIXED":
+                g["both"] = True
             if r.get("dirtext"):
                 g["dirtext"] = r["dirtext"]
         if g["type"] == "SECTION_END" and r.get("len"):
@@ -704,9 +744,8 @@ def other_camera(radar, item):
     return apart > OTHER_CAMERA_DEG
 
 
-def merge(official_radars, osm, sections, lufop=(), places=None):
-    """[places]: place_index of the OSM step's towns, None with an osm_radars.json from before it
-    (directions then stay as OSM gives them, see directions())."""
+def merge(official_radars, osm, sections, lufop=(), places=None, inventories=None):
+    """Without a town index, still distinguish a camera's look from the traffic direction."""
     cell = lambda p: (round(p[0] * 100), round(p[1] * 100))  # ~1 km buckets
     grid = {}
     for o in official_radars:
@@ -813,7 +852,8 @@ def merge(official_radars, osm, sections, lufop=(), places=None):
             # camera's sent fr-20099 the other way: the average stopped 45 m after its start).
             e.update(dir=d_to, dir_sure=True, has_start=True)
         name = f"sec-r{s['id']}" if "id" in s else f"sec-{k}"
-        radars.append({"id": name, "pos": s["from"], "type": "SECTION_START", "limit": limit, "dir": d_from, "dir_sure": True,
+        end_id = ends[0]["id"] if len(ends) == 1 else None if ends else f"{name}-end"
+        radars.append({"id": name, "pos": s["from"], "type": "SECTION_START", "end": end_id, "limit": limit, "dir": d_from, "dir_sure": True,
                        "len": length, "src": ["osm"]})
         if not ends:
             radars.append({"id": f"{name}-end", "pos": s["to"], "type": "SECTION_END", "limit": limit, "dir": d_to, "dir_sure": True,
@@ -823,8 +863,15 @@ def merge(official_radars, osm, sections, lufop=(), places=None):
     for r in radars:
         if r["type"] == "SECTION_END" and r.get("end_len") and not r.get("has_start"):
             r["len"] = r["end_len"]
-    radars = absorb_twins(radars)
-    return directions(radars) if places else radars
+    radars.extend(inventory_radars(inventories or {}))
+    return directions(absorb_twins(radars))
+
+
+def inventory_radars(inventories):
+    # No measured traffic direction in these catalogues. Fold into mapped cameras first.
+    for name in CAMERA_INVENTORIES:
+        for key, lat, lon, limit in inventories.get(name, {}).get("rows", []):
+            yield {"id": key, "pos": (lat, lon), "type": "FIXED", "limit": limit, "src": [name]}
 
 
 def directions(radars):
@@ -894,6 +941,11 @@ def twin_of(a, b):
     sections = ("SECTION_START", "SECTION_END")
     if a["type"] in sections and b["type"] == "FIXED":
         return d <= SECTION_CAMERA_M
+    # Brussels also lists combined red-light/speed cameras. Preserve a known light.
+    if b["src"] == ["bxl"] and a["type"] == "RED_LIGHT":
+        return d <= TWIN_M
+    if b["src"] == ["sct"] and family(a["type"]) == "FIXED" and a.get("limit") == b.get("limit"):
+        return d <= SCT_TWIN_M
     if family(a["type"]) != family(b["type"]) or d > TWIN_M:
         return False
     # The official text sends its radar another way than this camera (a turret measures both).
@@ -924,7 +976,8 @@ def absorb_twins(radars):
             continue
         absorbed += 1
         twin["src"] = twin["src"] + [s for s in r["src"] if s not in twin["src"]]
-        if twin["type"] not in ("SECTION_START", "SECTION_END"):
+        if twin["type"] not in ("SECTION_START", "SECTION_END") and (
+                "sct" not in r["src"] or distance(twin["pos"], r["pos"]) <= MERGE_M):
             twin["limit"] = twin.get("limit") or r.get("limit")
         if twin.get("dir") is None and r.get("dir") is not None:
             twin.update(dir=r["dir"], dir_sure=bool(r.get("dir_sure")))
@@ -963,7 +1016,7 @@ def flag(args, name):
     return value
 
 
-def write_pack(radars, zones, gouv_url, out):
+def write_pack(radars, zones, gouv_url, out, inventories=None):
     doc = {
         "v": 1,
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -973,7 +1026,7 @@ def write_pack(radars, zones, gouv_url, out):
             {k: v for k, v in {
                 "id": r["id"], "lat": round(r["pos"][0], 6), "lon": round(r["pos"][1], 6), "type": r["type"],
                 "limit": r.get("limit"), "dir": r.get("dir"), "toward": r.get("toward"), "axis": r.get("axis"),
-                "len": r.get("len"), "at": r.get("at"),
+                "len": r.get("len"), "end": r.get("end"), "at": r.get("at"),
                 "src": "+".join(sorted(set(r["src"]))),
             }.items() if v is not None}
             for r in radars
@@ -984,6 +1037,9 @@ def write_pack(radars, zones, gouv_url, out):
             for z in zones
         ],
     }
+    for name in CAMERA_INVENTORIES:
+        if inventories and name in inventories and any(name in r["src"] for r in radars):
+            doc["sources"][name] = inventories[name]["credit"]
     with open(out, "w", encoding="utf-8") as f:
         json.dump(doc, f, separators=(",", ":"))
     by_src = Counter(r["src"] for r in doc["radars"])
@@ -1005,6 +1061,7 @@ def main():
     france_path = flag(args, "--france")
     abroad_out = flag(args, "--abroad")
     osm_abroad = flag(args, "--osm-abroad")
+    sources_path = flag(args, "--sources")
     tiles = france_tiles(france_path) if france_path else None
     if france_path and tiles is None:
         # Without it, radars.json would take all of Europe.
@@ -1034,15 +1091,16 @@ def main():
             items += added
             print(f"OSM des pays voisins ({more.get('generated', '?')}) : {len(added)} radars de plus")
         gouv, gouv_url, sr, zones = official_sources(sys.argv[5] if len(sys.argv) > 5 else None)
-        if "places" not in osm:
-            print("::warning::osm_radars.json d'avant le répertoire des villes : sens des radars laissés tels quels jusqu'au prochain data.yml")
-        radars = merge(merge_official(gouv, sr), items, sections, lufop_items(sys.argv[3]), place_index(osm.get("places")) or None)
+        from road_sources import read
+        inventories = read(sources_path)
+        radars = merge(merge_official(gouv, sr), items, sections, lufop_items(sys.argv[3]), place_index(osm.get("places")),
+                       inventories)
         if tiles and abroad_out:
             home = [r for r in radars if in_france(r["pos"][0], r["pos"][1], tiles)]
-            write_pack(home, zones, gouv_url, sys.argv[4])
-            write_pack([r for r in radars if not in_france(r["pos"][0], r["pos"][1], tiles)], [], gouv_url, abroad_out)
+            write_pack(home, zones, gouv_url, sys.argv[4], inventories)
+            write_pack([r for r in radars if not in_france(r["pos"][0], r["pos"][1], tiles)], [], gouv_url, abroad_out, inventories)
         else:
-            write_pack(radars, zones, gouv_url, sys.argv[4])
+            write_pack(radars, zones, gouv_url, sys.argv[4], inventories)
     else:
         sys.exit(__doc__)
 

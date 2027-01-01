@@ -17,7 +17,7 @@ Le Web accompagne chaque évolution d’Android et de l’iPhone dans le même t
 
 - La vitesse utilise `SpeedStabilizer` à chaque point utilisable. La cadence des autres traitements, GPX compris, vient de `pipelineDue`. Le moteur émet les états et les échéances de la pastille. La petite fenêtre suit le même trajet et utilise sa propre projection locale, y compris si la carte principale est en ligne.
 - Une page visible sans le focus peut afficher une notification silencieuse avec `RadarNotice`. À la disparition de l’alerte, la retirer. Vérifier le trajet et le radar avant de traiter une action. Les seuls diagnostics partageables sont des champs connus, sans trace, adresse, message d’erreur brut ou position. Conserver le relevé de fluidité du dernier trajet de la version.
-- Respecter les délais de `conduite.md` pour les listes de radars et le manifeste. Ouvrir les tuiles locales avant le réseau. `TileCache` décide du renouvellement et du ménage. Les nouveautés reprennent les titres destinés aux conducteurs sur les 50 dernières révisions de la branche, regroupés par `ReleaseNotes`.
+- Respecter les délais de `conduite.md` pour les listes de radars et le manifeste. Valider les listes avec `RadarPack.forUse` avant remplacement, conserver le cache en cas de panne. Ouvrir les tuiles locales avant le réseau. `TileCache` décide du renouvellement et du ménage. Les nouveautés reprennent les titres destinés aux conducteurs sur les 50 dernières révisions de la branche, regroupés par `ReleaseNotes`.
 
 ## Essais
 

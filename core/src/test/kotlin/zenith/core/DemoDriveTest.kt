@@ -10,6 +10,16 @@ class DemoDriveTest {
     private val events = snaps.flatMap { it.events }
 
     @Test
+    fun `Ralentis is heard by default and can be muted independently of detection`() {
+        val brake = events.filterIsInstance<AlertEvent.Brake>().first()
+        val approach = events.filterIsInstance<AlertEvent.Approach>().first()
+        val muted = AnnouncePrefs(brake = false)
+        assertEquals("Ralentis, ${brake.limitKmh}", Announcer.plan(brake)?.text)
+        assertEquals(null, Announcer.plan(brake, muted))
+        assertEquals(Announcer.plan(approach), Announcer.plan(approach, muted))
+    }
+
+    @Test
     fun `pause keeps the next demo fix and the totals but no movement or time during the gap`() {
         val trip = TripStats()
         val a = LatLon(45.0, 5.0)

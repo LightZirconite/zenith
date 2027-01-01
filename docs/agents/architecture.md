@@ -106,16 +106,17 @@ gh api repos/LightZirconite/zenith/actions/jobs/<id de la tâche>/logs
 
 | Fichier | Produit par | Contenu |
 |---|---|---|
-| `radars.json`, `radars.json.gz` | data.yml, radars.yml | Fusion officiel (data.gouv + carte Sécurité routière) + OSM + Lufop, France et bords ; `zones` = itinéraires de contrôle. L'app lit la copie `.gz`, sinon l'autre, que les anciennes versions demandent encore |
+| `radars.json`, `radars.json.gz` | data.yml, radars.yml | Fusion officiel (data.gouv + carte Sécurité routière) + OSM + Lufop + SCT + Bruxelles Mobilité, France et bords ; `zones` = itinéraires de contrôle. L'app lit la copie `.gz`, sinon l'autre, que les anciennes versions demandent encore |
 | `radars_abroad.json`, `radars_abroad.json.gz` | data.yml, radars.yml | Radars hors de France, même format sans `zones` ; lu par l'app seulement à l'étranger |
 | `official.json` | data.yml, radars.yml | Dernière copie valide des deux sources officielles et cache des détails de la carte : si une source tombe, la fusion reprend sa copie |
 | `osm_radars.json` | data.yml | Caméras et relations `enforcement` OSM de France ; `places` = villes et villages `[nom, lat, lon, rang]` |
 | `osm_abroad.json` | data.yml (tâche `abroad`, quand le fichier a 28 jours ou plus) | Même format pour onze pays voisins (`generated`, pas de villes) |
+| `road_sources.json.gz` | data.yml | Radars fixes de Catalogne et Bruxelles, passages à niveau et panneaux d’agglomération. Chaque inventaire contient ses points, son crédit et sa date de collecte. Les fusions le lisent aussi. |
 | `patrols.json.gz` | data.yml | Routes et heures des voitures radar : `cells`, `points`, `source`, `rules`. L'app ne le lit pas : il sert à écrire la clé `patrols` des tuiles, et de cache |
 | `lufop.json.enc` | radars.yml | Base Lufop chiffrée (AES-256, secret `LUFOP_DB_KEY`) |
 | `lufop.json.enc.bak` | radars.yml | Copie de secours, envoyée avant la principale |
 | `roads_<i>_<j>.json.gz` | data.yml | Tuiles de 0,5° (`i = floor(lat*2)`, `j = floor(lon*2)`) de segments routiers avec limitation |
-| `manifest.json` | data.yml | `v`, `schema`, `generated`, `tiles` (nom → taille), `counts` et `mean_kmh` (ce que contiennent les tuiles en tout, pour `check_data.py`). L'appli compare les tailles et reprend une à une les tuiles reconstruites ; `schema` ne sert plus qu'aux anciennes versions, qui jettent leurs tuiles en cache quand il monte (2 = limites des zones bâties, 3 = carrefours de l'entraînement) |
+| `manifest.json` | data.yml | `v`, `schema`, `generated`, `tiles` (nom → taille), `sources` (crédits des inventaires routiers), `counts` et `mean_kmh` (ce que contiennent les tuiles en tout, pour `check_data.py`). L'appli compare les tailles et reprend une à une les tuiles reconstruites ; `schema` ne sert plus qu'aux anciennes versions, qui jettent leurs tuiles en cache quand il monte (2 = limites des zones bâties, 3 = carrefours de l'entraînement) |
 
 - **Lister les fichiers d'une release** : toujours par `scripts/release_assets.sh` (réessais, pages de 100 ; `--digests` ajoute l'empreinte SHA-256 calculée par GitHub). Seule une release absente donne une liste vide ; toute autre erreur arrête le job.
 - **Envoyer des fichiers sur la release `data`** : toujours par `scripts/release_upload.sh` (détail dans `docs/agents/donnees.md`), jamais par `gh release upload` seul.
@@ -131,7 +132,7 @@ gh api repos/LightZirconite/zenith/actions/jobs/<id de la tâche>/logs
 ### Clés ajoutées aux tuiles (ignorées par les anciennes versions de l'app)
 
 - **`"mapStraight"`** donne un chiffre par segment dans l'ordre de la tuile. Un `1` permet au mode Essentiel de dessiner uniquement le trait entre les extrémités. L'absence de cette chaîne ou une longueur incohérente laisse la géométrie complète. Le format des segments ne change pas.
-- **`"hazards"`**, après `"segments"` : lignes `[genre, id du segment, lat, lon, sens]`. Genre 0 passage à niveau, 1 virage dangereux, 2 enfants. Sens 0 les deux, 1 dans le sens du segment, 2 à contre-sens.
+- **`"hazards"`**, après `"segments"` : lignes `[genre, id du segment, lat, lon, sens]`. Genre 0 passage à niveau, 1 virage dangereux, 2 enfants. Sens 0 les deux, 1 dans le sens du segment, 2 à contre-sens. Le point peut être entre deux sommets du segment.
 - **`"patrols"`**, après `"hazards"` : lignes `[id du segment, créneaux]` (une colonne de plus un jour serait ignorée). Créneaux : bits 0 à 7 = les tranches de 3 heures de la journée (0 h, 3 h… 21 h), bits 8 à 14 = les jours de la semaine (lundi d'abord), heure de Paris. La route est « chaude » quand le bit de la tranche et celui du jour sont mis.
 - **`"junctions"`**, après `"patrols"` : lignes `[id du segment, genre, bout]` pour l'entraînement au permis (détail dans `entrainement.md`). Genre 0 stop, 1 cédez le passage, 2 feux, 3 entrée de rond-point, 4 priorité à droite, 5 carrefour sans panneau connu ; bout 1 = dernier point du segment, 2 = premier.
 - **`"tunnels"`**, après `"junctions"` : liste des ids des segments en tunnel, galerie ou route couverte. L'appli y continue la route sans GPS jusqu'à la sortie.
@@ -139,9 +140,10 @@ gh api repos/LightZirconite/zenith/actions/jobs/<id de la tâche>/logs
 ### `radars.json`
 
 - **Zone** : `{"id": "I_01_001", "kind": "ITINERARY", "pts": [lat, lon, ...]}` (itinéraire de contrôle de la carte officielle).
+- Sur un `SECTION_START`, `end` désigne la caméra de fin si elle est identifiée. Champ facultatif, les anciennes versions l’ignorent.
 - **Fin de tronçon sans début** : un `SECTION_END` qui porte `len` n'a pas de début connu ; l'app le place sur la route.
 - **Sens d'un radar, un seul des trois champs** : `dir` = cap des voitures contrôlées quand il est sûr ; `toward` = cap approximatif tiré du seul texte officiel « A vers B » ; `axis` (0 à 180) = la ligne le long de laquelle une caméra OSM regarde, quand rien ne dit quel sens elle contrôle. Sans aucun des trois, ou pour une version de l'app qui ne lit que `dir` : alerte dans les deux sens.
-- **`src`** : trace des sources (`gouv`, `sr`, `osm`, `lufop`, combinées par `+`). **`at`** : date d'un radar mobile (secondes epoch).
+- **`src`** : trace des sources (`gouv`, `sr`, `osm`, `lufop`, `sct`, `bxl`, combinées par `+`). **`at`** : date d'un radar mobile (secondes epoch).
 - **`generated`** : date de fabrication du fichier, affichée à l'accueil.
 
 ## Commandes
@@ -155,18 +157,19 @@ gh api repos/LightZirconite/zenith/actions/jobs/<id de la tâche>/logs
 ./gradlew :core:sweep  --args="radars.json dossier_des_tuiles [variantes] [graine] [id]"   # chaque radar, chaque sens, des variantes
 ./gradlew :core:audit  --args="radars.json dossier_des_tuiles [trajets] [graine]"          # radars ratés, annonces hors route
 
-python pipeline/build_roads.py extrait.osm.pbf out/tiles [--patrols out/patrols.json.gz] [--manifest out/manifest.json]   # --check : contrôle sans écrire
+python pipeline/road_sources.py out/road_sources.json.gz [previous/road_sources.json.gz]
+python pipeline/build_roads.py extrait.osm.pbf out/tiles [--sources out/road_sources.json.gz] [--patrols out/patrols.json.gz] [--manifest out/manifest.json]   # --check : contrôle sans écrire
 python pipeline/build_patrols.py local out/patrols.json.gz mesures.csv [autres.csv]         # fetch = depuis data.gouv (CI)
 python pipeline/build_radars.py osm extrait.osm.pbf out/osm_radars.json [villes.osm.pbf]
-python pipeline/build_radars.py merge out/osm_radars.json out/lufop.json out/radars.json out/official.json   # lufop.json peut être "-"
+python pipeline/build_radars.py merge out/osm_radars.json out/lufop.json out/radars.json out/official.json [--sources out/road_sources.json.gz]   # lufop.json peut être "-"
 python pipeline/check_data.py radars ancien_radars.json out/radars.json --france out/manifest.json   # aussi : osm, tiles
-python -m unittest discover -b -s pipeline/tests                                                      # tests du pipeline (pip install osmium)
+python -m unittest discover -b -s pipeline/tests                                                      # tests du pipeline (pip install -r pipeline/requirements.txt)
 LUFOP_API_KEY=... python pipeline/harvest_lufop.py out/lufop.json 150 [all]   # 150 sur 24 h glissantes ; all = tout le reste d'un coup
 GH_REPO=LightZirconite/zenith LUFOP_DB_KEY=$(cat ~/.zenith/lufop-db.key) pipeline/lufop_db.sh fetch out/lufop.json
 ```
 
 - Extrait des villes pour l'étape `osm` : `osmium tags-filter -R france.osm.pbf n/place=city,town,village r/admin_level=8 -o places.osm.pbf`.
-- Tester le pipeline sur un petit extrait : `https://download.geofabrik.de/europe/france/corse-latest.osm.pbf` (35 Mo, environ 20 s). `pip install osmium` (pyosmium, `pipeline/requirements.txt`) n'est nécessaire que pour `build_roads.py` et l'étape `osm` ; `build_patrols.py` n'utilise que la bibliothèque standard.
+- Tester le pipeline sur un petit extrait : `https://download.geofabrik.de/europe/france/corse-latest.osm.pbf` (35 Mo, environ 20 s). `pip install -r pipeline/requirements.txt` installe `pyproj` pour la collecte des radars catalans et `osmium` (pyosmium) qui n'est nécessaire que pour `build_roads.py` et l'étape `osm` ; `build_patrols.py` n'utilise que la bibliothèque standard.
 - Sans accès à Geofabrik : un petit fichier `.osm` XML écrit à la main se lit pareil (ids triés : nœuds, puis chemins par id croissant).
 - Les bancs (`sweep`, `audit`, `limits`) : usage et derniers résultats dans `docs/agents/alertes.md`.
 

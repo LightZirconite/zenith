@@ -104,8 +104,8 @@ object Bridge {
     private var prefs = AnnouncePrefs()
 
     /** Radars are always announced; each of these can be turned off (see AnnouncePrefs). */
-    fun setAnnounce(speeding: Boolean, passResult: Boolean, zones: Boolean, hazards: Boolean, patrols: Boolean) {
-        prefs = AnnouncePrefs(speeding, passResult, zones, hazards, patrols)
+    fun setAnnounce(speeding: Boolean, passResult: Boolean, zones: Boolean, hazards: Boolean, patrols: Boolean, brake: Boolean) {
+        prefs = AnnouncePrefs(speeding, passResult, zones, hazards, patrols, brake)
     }
 
     /** A CoreLocation fix: a negative accuracy, speed or course means unknown. */
@@ -188,11 +188,11 @@ object Bridge {
 
     // ---- Data ----
 
-    fun radarData(text: String): RadarData? = runCatching { RadarPack.parseAll(text) }.getOrNull()
+    fun radarData(text: String, previous: RadarData?): RadarData? = runCatching { RadarPack.forUse(text, previous) }.getOrNull()
 
     /** France's radars and zones with the radars abroad (radars_abroad.json, no zones). */
     fun withAbroad(home: RadarData, abroad: RadarData): RadarData =
-        RadarData(home.radars + abroad.radars, home.zones, home.generatedMs)
+        home.withAbroad(abroad)
 
     fun radarCount(data: RadarData): Int = data.radars.size
 
@@ -202,8 +202,8 @@ object Bridge {
     fun radarIndex(data: RadarData): RadarIndex = RadarIndex(data.radars)
 
     /** Radars within [radiusM] of the car, for the map. */
-    fun nearbyRadars(index: RadarIndex, lat: Double, lon: Double, radiusM: Double): List<CoreRadar> =
-        runCatching { index.near(LatLon(lat, lon), radiusM).map(CoreRadar::of) }.getOrDefault(emptyList())
+    fun nearbyRadars(index: RadarIndex, lat: Double, lon: Double, radiusM: Double, nowMs: Long): List<CoreRadar> =
+        runCatching { index.currentNear(LatLon(lat, lon), radiusM, nowMs).map(CoreRadar::of) }.getOrDefault(emptyList())
 
     /** Control itineraries whose box meets the [marginM] box around the car, for the map. */
     fun nearbyZones(data: RadarData, lat: Double, lon: Double, marginM: Double): List<CoreZone> = runCatching {

@@ -36,10 +36,10 @@ class WebDrive(
     private var next = pause?.demoNext ?: 0
     private val origin = start - next * 1000L
     private val network get() = demo?.network ?: data.roads
-    private val zones get() = demo?.zones ?: data.home.zones
+    private val zones get() = demo?.zones ?: data.pack.zones
     private val demoIndex = demo?.let { RadarIndex(it.radars) }
-    private val session = DrivingSession({ network }, demo?.radars ?: (data.home.radars + data.abroad), zones = zones)
-    private val announce = AnnouncePrefs(prefs.speeding, prefs.passResult, prefs.zones, prefs.hazards, prefs.patrols)
+    private val session = DrivingSession({ network }, demo?.radars ?: data.pack.radars, zones = zones)
+    private val announce = AnnouncePrefs(prefs.speeding, prefs.passResult, prefs.zones, prefs.hazards, prefs.patrols, prefs.brake != false)
     private val rain = RainDetector()
     private val map = WebMap()
     private val beeps = DangerBeeps()
@@ -70,13 +70,13 @@ class WebDrive(
     init {
         session.practice = practice
         session.profile = DriverProfile(prefs.probationary, false, prefs.earlySpeeding, prefs.possibleRadars)
-        session.keepIgnores(trip, demo?.radars ?: (data.home.radars + data.abroad))
+        session.keepIgnores(trip, demo?.radars ?: data.pack.radars)
         demo?.fixes?.take(next)?.forEach { session.process(it.copy(timeMs = origin + it.timeMs)) }
     }
 
     fun refresh() {
         if (demo == null) {
-            session.setRadars(data.home.radars + data.abroad)
+            session.setRadars(data.pack.radars)
             session.setZones(zones)
             refreshMap()
         }

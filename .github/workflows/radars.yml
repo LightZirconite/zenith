@@ -66,6 +66,7 @@ jobs:
           # (retried first): taken for "nothing there", it would restart the Lufop base from zero.
           assets=$(scripts/release_assets.sh data)
           if grep -qx osm_radars.json <<< "$assets"; then gh release download data -p osm_radars.json -D out; fi
+          if grep -qx road_sources.json.gz <<< "$assets"; then gh release download data -p road_sources.json.gz -D out; fi
           # The neighbouring countries' OSM cameras (data.yml, monthly): merged when they exist.
           if grep -qx osm_abroad.json <<< "$assets"; then gh release download data -p osm_abroad.json -D out; fi
           if grep -qx radars.json <<< "$assets"; then gh release download data -p radars.json -O out/previous_radars.json; fi
@@ -103,7 +104,7 @@ jobs:
         run: |
           if [ -f out/osm_radars.json ]; then
             python pipeline/build_radars.py merge out/osm_radars.json out/lufop.json out/radars.json out/official.json --france out/manifest.json --abroad out/radars_abroad.json \
-              --osm-abroad out/osm_abroad.json
+              --osm-abroad out/osm_abroad.json --sources out/road_sources.json.gz
             python pipeline/check_data.py radars out/previous_radars.json out/radars.json --france out/manifest.json \
               --abroad out/radars_abroad.json --previous-abroad out/previous_abroad.json
           else

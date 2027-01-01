@@ -60,7 +60,7 @@ L'auteur dicte ses demandes à la voix : phrases longues, mots approximatifs, pl
 - **Mieux vaut rien qu'une information fausse ; mais un radar réel ne doit jamais être raté.** Dans le doute sur la route ou le sens d'un radar, on alerte.
 - **Les sources d'abord.** Pour améliorer le fond : d'abord les données (nouvelle source gratuite, justesse de la position, du genre, du sens, de la limite), puis la détection, le reste après.
 - **Prévenir aussi par le son.** Une information qui peut éviter un flash ne reste pas seulement à l'écran (le téléphone est peut-être dans une poche).
-- **Parler seulement quand c'est utile.** Les radars sont toujours annoncés ; le reste se coupe dans les réglages.
+- **Le conducteur choisit.** Zenith informe et laisse le conducteur décider. Les radars sont toujours annoncés. Les autres avertissements, dont « Ralentis » activé par défaut, se règlent séparément.
 - **Tout est dynamique et se règle seul.** Écran, sons, voix, volume et sortie du son (téléphone ou voiture) s'adaptent à la vitesse, au bruit, à l'appareil et à ce qui arrive, sans que le conducteur touche à rien. Un réglage ne sert qu'à forcer un choix.
 - **Bien réglé par défaut.** Un nouveau réglage arrive avec la valeur que l'auteur choisirait. Changer une valeur par défaut = une nouvelle clé (l'ancienne est oubliée), pour que le changement vaille aussi sur les applis déjà installées.
 - **Jamais d'action involontaire.** Un geste doit être volontaire et réversible.

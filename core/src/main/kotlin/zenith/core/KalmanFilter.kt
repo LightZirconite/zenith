@@ -9,7 +9,14 @@ data class GpsFix(
     val accuracyM: Double? = null,
     val speedMps: Double? = null,
     val bearingDeg: Double? = null,
-)
+) {
+    /** A non-finite receiver value would poison the filter and all later road matches. */
+    internal val usable: Boolean get() =
+        position.lat in -90.0..90.0 && position.lon in -180.0..180.0 &&
+            (accuracyM == null || accuracyM.isFinite() && accuracyM >= 0.0) &&
+            (speedMps == null || speedMps.isFinite() && speedMps >= 0.0) &&
+            (bearingDeg == null || bearingDeg.isFinite())
+}
 
 /** Filtered kinematic state. */
 data class KinematicState(val timeMs: Long, val position: LatLon, val speedMps: Double, val headingDeg: Double?)
@@ -33,6 +40,7 @@ class KalmanFilter(
 
     /** Feeds a fix; returns the filtered state, or null if the fix was rejected as an outlier. */
     fun update(fix: GpsFix): KinematicState? {
+        if (!fix.usable) return null
         val f = frame
         if (f == null || fix.timeMs < lastTimeMs) {
             reset(fix)

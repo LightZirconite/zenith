@@ -25,6 +25,29 @@ WAYS = [
 
 @unittest.skipIf(osmium is None, "pyosmium absent")
 class Tiles(unittest.TestCase):
+    def test_inventory_crossing_goes_on_the_right_piece_in_both_way_orders(self):
+        for oneway, segment in (("yes", 10_001), ("-1", 10_000)):
+            with self.subTest(oneway=oneway), tempfile.TemporaryDirectory() as tmp:
+                osm = os.path.join(tmp, "x.osm")
+                nodes = NODES[:3] + [(4, 45.11, 5.101), (5, 45.114, 5.09), (6, 45.114, 5.11)]
+                with open(osm, "w", encoding="utf-8") as file:
+                    file.write('<osm version="0.6">\n')
+                    file.writelines(f'<node id="{i}" version="1" lat="{lat}" lon="{lon}"/>\n' for i, lat, lon in nodes)
+                    file.write(f'''<way id="10" version="1"><nd ref="1"/><nd ref="2"/><nd ref="3"/>
+                        <tag k="highway" v="primary"/><tag k="oneway" v="{oneway}"/></way>
+                        <way id="11" version="1"><nd ref="2"/><nd ref="4"/><tag k="highway" v="secondary"/></way>
+                        <way id="12" version="1"><nd ref="5"/><nd ref="6"/><tag k="railway" v="rail"/></way></osm>''')
+                sources = os.path.join(tmp, "sources.json.gz")
+                with gzip.open(sources, "wt", encoding="utf-8") as file:
+                    json.dump({"crossings": {"rows": [[45.11402, 5.10001]], "credit": "SNCF Réseau"}}, file)
+                tiles, manifest = os.path.join(tmp, "tiles"), os.path.join(tmp, "manifest.json")
+                subprocess.run([sys.executable, "-B", SCRIPT, osm, tiles, "--sources", sources, "--manifest", manifest],
+                               check=True, capture_output=True)
+                with gzip.open(os.path.join(tiles, "roads_90_10.json.gz"), "rt", encoding="utf-8") as file:
+                    self.assertEqual(json.load(file)["hazards"], [[0, segment, 45.114, 5.1, 0]])
+                with open(manifest, encoding="utf-8") as file:
+                    self.assertEqual(json.load(file)["sources"], {"crossings": "SNCF Réseau"})
+
     def test_map_shortcuts(self):
         sys.path.insert(0, os.path.dirname(SCRIPT))
         try:
