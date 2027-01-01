@@ -42,7 +42,7 @@ async function advance(ms=0) {
 
 const notices = []
 const app = {
-    settings:{volume:1,pauseMusic:true,spotifyCanvas:false,flight:true},
+    settings:{volume:1,pauseMusic:true,lowerMusic:true,spotifyCanvas:false,flight:true},
     get level(){return this.fluid.level},fluid:new WebFluid('full',false,null,now),timing:flightTiming(),toast:text=>notices.push(text),
 }
 const device = {id:'car',type:'Speaker',volume_percent:80,supports_volume:true}
@@ -110,6 +110,47 @@ assert.equal(device.volume_percent,20)
 music.release('flight')
 await advance(400)
 assert.deepEqual(writes.splice(0),[20,'pause','play',47,65,75,80])
+
+// Repeated positions are one dip. A real alert may pause, then resumes at the lower volume.
+music.roadMusic(true,6000)
+await advance(4000)
+music.roadMusic(true,6000)
+await advance(3000)
+assert.deepEqual(writes.splice(0),[20])
+music.under(true)
+await advance(660)
+music.release('alert')
+await advance()
+assert.equal(device.volume_percent,20)
+assert.deepEqual(writes.splice(0),['pause','play'])
+music.roadMusic(false)
+await advance(500)
+assert.deepEqual(writes.splice(0),[47,65,75,80])
+
+// Missing GPS cannot strand a speaker at low volume. A manual volume change wins.
+music.roadMusic(true,6000)
+await advance(6500)
+assert.deepEqual(writes.splice(0),[20,47,65,75,80])
+music.roadMusic(true,6000)
+await advance(500)
+device.volume_percent = 43
+music.roadMusic(false)
+await advance(500)
+assert.deepEqual(writes.splice(0),[20])
+device.volume_percent = 80
+app.settings.lowerMusic = false
+music.roadMusic(true,6000)
+await advance()
+assert.deepEqual(writes,[])
+app.settings.lowerMusic = true
+state.is_playing = false
+music.roadMusic(true,6000)
+await advance(1000)
+music.roadMusic(false)
+await advance(1000)
+assert.deepEqual(writes,[])
+assert.equal(state.is_playing,false)
+state.is_playing = true
 
 // An interrupted fade keeps the original volume. Failed starts are retried while low.
 music.under(true)

@@ -331,8 +331,33 @@ async function flight(page) {
     await page.emulateMedia({reducedMotion:'reduce'})
 }
 
+async function automaticTheme(browser, url, origin) {
+    const context = await browser.newContext({viewport:portrait, timezoneId:'Europe/Paris', colorScheme:'dark'})
+    try {
+        await context.route(target => target.origin !== origin, route => route.abort())
+        await context.addInitScript(() => {
+            localStorage.setItem('zenith.settings',JSON.stringify({autoStart:false, weatherFx:false}))
+        })
+        const page = await context.newPage()
+        await page.clock.install({time:new Date('2026-07-14T18:59:15Z')}) // 20:59 in summer
+        await page.goto(url)
+        await page.locator('html[data-theme]').waitFor({state:'attached',timeout:5000})
+        const scheme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)
+        assert.equal(await scheme(),'light')
+        // Cross 21:00 with the page still visible and the phone's setting unchanged.
+        await page.clock.fastForward(50000)
+        assert.equal(await scheme(),'dark')
+        await page.emulateMedia({colorScheme:'light'})
+        await page.clock.setFixedTime(new Date('2026-12-14T19:00:00Z')) // 20:00 in winter
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+        assert.equal(await scheme(),'dark')
+        await page.clock.setFixedTime(new Date('2026-12-15T11:00:00Z'))
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+        assert.equal(await scheme(),'light')
+    } finally { await context.close() }
+}
+
 async function preferences(page) {
-    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark')
     await button(page, 'Réglages').click()
     await button(page, /^Ce qui est annoncé/).click()
     const brake = page.getByRole('switch',{name:/Alerte « Ralentis »/})
@@ -346,11 +371,19 @@ async function preferences(page) {
     await brake.click()
     await button(page.locator('.panel:not([inert])'), 'Retour').click()
     await button(page, /^Son et voix/).click()
+    const lowerMusic = page.getByRole('switch',{name:/Baisser la musique à l’approche/})
+    assert.equal(await lowerMusic.getAttribute('aria-checked'),'true')
+    await lowerMusic.click()
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('zenith.settings')).lowerMusic === false)
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('zenith.settings')).pauseMusic),true)
+    await lowerMusic.click()
     await page.evaluate(() => { window.voiceStarted = false })
     await button(page, /Écouter/).click()
     await page.waitForFunction(() => window.voiceStarted)
     await button(page.locator('.panel:not([inert])'), 'Retour').click()
     await button(page, /^Apparence/).click()
+    await button(page, /^Sombre/).click()
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark')
     await button(page, /^Clair/).click()
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'light')
     await button(page.locator('.panel:not([inert])'), 'Retour').click()
@@ -537,6 +570,7 @@ try {
     await once(server, 'listening')
     const origin = 'http://127.0.0.1:' + server.address().port
     const url = origin + scope
+    await automaticTheme(browser, url, origin)
     await spotifyInvitation(browser, url, origin)
     await Promise.all([false, true].map(slow => locationWelcome(browser, url, origin, slow)))
     await returningShortcut(browser, url, origin)

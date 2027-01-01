@@ -18,6 +18,88 @@ class HazardsTest {
     private fun List<DriveSnapshot>.hazards() = flatMap { it.events }.filterIsInstance<AlertEvent.Hazard>()
 
     @Test
+    fun `toll booths survive the tile cache without adding a sound or practice cue`() {
+        val tile = """{"v":1,"segments":[[17,1,2,0,90,90,0,2,"A 1",[45.0,3.0,45.002,3.0]]],
+            "hazards":[[3,17,45.001,3.0,1]]}"""
+        val roads = RoadTiles.parse(tile)
+        val saved = TilePack.decode(TilePack.encode(roads, 64L)!!, 64L)!!
+        val booth = saved.single().hazards.single()
+        assertEquals(HazardKind.TOLL_BOOTH, booth.kind)
+        assertTrue(booth.applies(true) && !booth.applies(false))
+        assertNull(Announcer.plan(AlertEvent.Hazard(0, booth.kind, 100.0)))
+        val network = RoadNetwork(listOf(road(1, 1, 2, 0.0, 900.0, listOf(booth.copy(offsetM = 500.0)))))
+        val fixes = Sim.drive(listOf(0.0 to 0.0, 0.0 to 850.0), 15.0, noiseM = 0.0, seed = 1)
+        val session = DrivingSession(network, emptyList()).apply { practice = true }
+        val snaps = DrivingSession.replay(fixes, session)
+        assertTrue(snaps.none { it.lowerMusic || it.practice?.buzzes?.isNotEmpty() == true || it.hazard != null })
+    }
+
+    @Test
+    fun `only the booth and the crossing on our side lower music and never hide the crossing alert`() {
+        val mainRoad = road(1, 1, 2, 0.0, 3_000.0, listOf(
+            RoadHazard(HazardKind.TOLL_BOOTH, 400.0, 2),
+            RoadHazard(HazardKind.CURVE, 800.0),
+            RoadHazard(HazardKind.TOLL_BOOTH, 1_300.0, 1),
+            RoadHazard(HazardKind.CHILDREN, 1_800.0),
+            RoadHazard(HazardKind.LEVEL_CROSSING, 2_400.0),
+        ))
+        val parallel = road(2, 3, 4, 0.0, 3_000.0, listOf(RoadHazard(HazardKind.TOLL_BOOTH, 550.0)), x = 70.0)
+        val network = RoadNetwork(listOf(mainRoad, parallel))
+        for (seed in seeds) {
+            val snaps = drive(network, emptyList(), 2_900.0, 20.0, seed)
+            assertEquals(listOf(HazardKind.CURVE, HazardKind.CHILDREN, HazardKind.LEVEL_CROSSING), snaps.hazards().map { it.kind })
+            val changes = snaps.zipWithNext().filter { (a, b) -> a.lowerMusic != b.lowerMusic }
+            assertEquals(4, changes.size, "seed $seed")
+            for ((i, at) in listOf(1_300.0, 2_400.0).withIndex()) {
+                val (on, off) = changes.drop(i * 2).take(2).map { Sim.frame.toXY(it.second.position).y }
+                assertTrue(at - on in 100.0..165.0, "starts at $on")
+                assertTrue(off - at in 20.0..95.0, "ends at $off")
+            }
+        }
+    }
+
+    @Test
+    fun `a turn confirmed at the barrier can still lower music but a stop on the approach cannot`() {
+        val main = road(1, 1, 2, 0.0, 100.0)
+        for (kind in listOf(HazardKind.TOLL_BOOTH, HazardKind.LEVEL_CROSSING)) {
+            val side = road(2, 2, 3, 100.0, 300.0, listOf(RoadHazard(kind, 12.0, 1)))
+            val onMain = HorizonStep(main, true, -99.0)
+            val onSide = HorizonStep(side, true, -5.0)
+            fun run(afterMs: Long, path: List<HorizonStep>, y: Double = 105.0, trusted: Boolean = true): Boolean {
+                val watch = HazardWatch()
+                val moving = KinematicState(1_000, Sim.ll(0.0, 95.0), 5.0, 0.0)
+                val stopped = KinematicState(1_000 + afterMs, Sim.ll(0.0, y), 0.0, 0.0)
+                assertTrue(!watch.step(moving, listOf(onMain), Motion.MOVING, emptyList(), trusted).lowerMusic)
+                return watch.step(stopped, path, Motion.STANDING, emptyList(), true).lowerMusic
+            }
+            assertTrue(run(2_000, listOf(onSide)))
+            assertTrue(!run(2_000, listOf(onMain, HorizonStep(side, true, 1.0)), 99.0))
+            assertTrue(!run(2_000, listOf(onSide), 87.0))
+            assertTrue(!run(2_000, listOf(onSide), trusted = false))
+            assertTrue(!run(8_000, listOf(onSide)))
+        }
+    }
+
+    @Test
+    fun `a car waiting at the booth stays quiet but a parked phone never starts ducking`() {
+        val watch = HazardWatch()
+        val booth = road(1, 1, 2, 0.0, 1_000.0, listOf(RoadHazard(HazardKind.TOLL_BOOTH, 500.0)))
+        fun step(t: Long, y: Double, motion: Motion, trusted: Boolean = true): Boolean = watch.step(
+            KinematicState(t, Sim.ll(0.0, y), if (motion == Motion.MOVING) 10.0 else 0.0, 0.0),
+            listOf(HorizonStep(booth, true, -y)), motion, emptyList(), trusted,
+        ).lowerMusic
+        assertTrue(!step(0, 490.0, Motion.PARKED))
+        assertTrue(!step(1_000, 490.0, Motion.STANDING))
+        assertTrue(!step(2_000, 470.0, Motion.MOVING, false))
+        assertTrue(step(3_000, 470.0, Motion.MOVING))
+        for (i in 4L..38L) assertTrue(step(i * 1000, 504.0, Motion.STANDING))
+        assertTrue(!step(39_000, 504.0, Motion.PARKED))
+        assertTrue(step(40_000, 480.0, Motion.MOVING))
+        assertTrue(!step(41_000, 490.0, Motion.MOVING, false))
+        assertTrue(!step(42_000, 490.0, Motion.STANDING))
+    }
+
+    @Test
     fun `a tile's hazards go on their segment at their node, unknown kinds and strays dropped`() {
         val tile = """{"v":1,"segments":[
             [1000,1,2,0,90,90,0,2,"D 1",[45.0,3.0,45.001,3.0,45.002,3.0]],
@@ -56,7 +138,9 @@ class HazardsTest {
             assertEquals(emptyList(), drive(otherWay, emptyList(), 2_500.0, 25.0, seed).hazards(), "seed $seed")
             assertEquals(emptyList(), drive(bend, emptyList(), 2_500.0, 11.0, seed).hazards(), "seed $seed: bend at 40 km/h")
             assertEquals(1, drive(bend, emptyList(), 2_500.0, 22.0, seed).hazards().size, "seed $seed: bend at 80 km/h")
-            assertEquals(emptyList(), drive(crossing, listOf(radar), 2_500.0, 25.0, seed).hazards(), "seed $seed")
+            val withRadar = drive(crossing, listOf(radar), 2_500.0, 25.0, seed)
+            assertEquals(emptyList(), withRadar.hazards(), "seed $seed")
+            assertTrue(withRadar.any { it.lowerMusic && it.alerts.any { a -> a.radar.id == radar.id } })
         }
     }
 

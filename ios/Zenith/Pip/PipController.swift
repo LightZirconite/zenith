@@ -54,9 +54,8 @@ final class PipController: NSObject {
     private var overlayAt = Date.distantPast
     private var overlayContext: CGContext?
 
-    /** Light or dark, as the app; what the phone would have it be instead, and since when ([followLook]). */
+    /** Same resolved appearance as the main window. */
     private var look = PipLook.dark
-    private var nextLook: (look: PipLook, since: Date)?
 
     /** Points × scale of a frame: wide, 16:9 as on Android; iOS alone decides how large it shows. */
     private static let scale: CGFloat = 2
@@ -245,33 +244,11 @@ final class PipController: NSObject {
         schedule(after: interval)
     }
 
-    /**
-     * The look the driver picked, at once; as the phone (« Automatique »), only once it has held for
-     * two seconds: iOS shows an app both ways for a moment as it is left, for the app switcher's picture.
-     */
     @MainActor
-    private func followLook(now: Date) {
-        let picked = Appearance(rawValue: UserDefaults.standard.string(forKey: Appearance.key) ?? "") ?? .system
-        // The scene's, not the window's: the app sets its own choice on the windows.
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        let phone = scene?.traitCollection.userInterfaceStyle ?? .unspecified
-        let wanted: PipLook
-        switch picked.style == .unspecified ? phone : picked.style {
-        case .light: wanted = .light
-        case .dark: wanted = .dark
-        default: wanted = look
-        }
-        guard wanted != look else {
-            nextLook = nil
-            return
-        }
-        if picked == .system {
-            if nextLook?.look != wanted { nextLook = (wanted, now) }
-            // Nothing on screen yet: right from the first picture.
-            if let since = nextLook?.since, renderer != nil, now.timeIntervalSince(since) < 2 { return }
-        }
+    private func followLook() {
+        let wanted: PipLook = Appearance.current == .light ? .light : .dark
+        guard wanted != look else { return }
         look = wanted
-        nextLook = nil
         overlay = nil
         displayLayer.backgroundColor = wanted.groundColor
     }
@@ -323,7 +300,7 @@ final class PipController: NSObject {
     private func render() {
         let size = Self.size
         let now = Date()
-        followLook(now: now)
+        followLook()
         let content = screen(size: size, now: now, canvasFrame: isActive ? canvasPlayer.frame() : nil, canvasBehind: false)
         let renderer = renderer(for: content, size: size)
         guard let buffer = pixelBuffer(width: Int(size.width * Self.scale), height: Int(size.height * Self.scale)),
@@ -348,7 +325,7 @@ final class PipController: NSObject {
         let height = Int(size.height * Self.scale)
         let alert = DriveModel.shared.snapshot?.alerts.first
         let now = Date()
-        followLook(now: now)
+        followLook()
         let falling = settings.weatherFx && Fluid.shared.level.movingWeather && SkyWatch.shared.look.kind == .snow
         let every: TimeInterval = alert?.overLimit == true ? 0.1 : falling ? 0.125 : 0.25
         if overlay == nil || overlay?.width != width || overlay?.height != height || now.timeIntervalSince(overlayAt) >= every {

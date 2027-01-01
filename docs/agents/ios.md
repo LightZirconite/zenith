@@ -198,7 +198,7 @@ Décision de l'auteur : Zenith y marche le plus possible, ne bloque jamais, dit 
 - **Météo** : la pluie qui tombe sautait à ce rythme ; elle n'y est que des gouttes posées sur la vitre, sans glisser (`WeatherCanvas.still`). La neige garde 8 images/s.
 - **Pas d'allure de lecteur vidéo** : la clé non documentée `controlsStyle` = 1 d'AVKit retire lecture / pause, barre de progression et sauts ; restent la croix et le retour à Zenith. La valeur 2 les retirerait aussi : on ne pourrait plus fermer. Posée seulement si le contrôleur répond à `setControlsStyle:`.
 - Revenir dans Zenith par son icône ferme la petite fenêtre (`didBecomeActive` → `stopPictureInPicture`).
-- Elle suit le thème de l'appli (`PipLook`, donné à `PipScreen` ; `PipController.followLook`). En « Automatique », un changement du téléphone ne compte qu'après 2 s : iOS montre l'appli claire puis sombre un instant quand on la quitte.
+- La petite fenêtre (`PipController.followLook`) suit `Appearance.current`, y compris quand iOS photographie les deux thèmes en quittant l’appli.
 - L'auteur veut la garder (« mieux que rien ») : ne pas la retirer.
 
 ## Activité en direct et Dynamic Island
@@ -217,7 +217,7 @@ Décision de l'auteur : Zenith y marche le plus possible, ne bloque jamais, dit 
 - Un seul verre par groupe (`GlassEffectContainer`) : la rangée Waze · Arrêter · Maps et le dock du paysage.
 - **Interrupteurs** : le `Toggle` d'iOS, montré sans être touché (toute la ligne le bascule).
 - **Pages de réglages** (`SettingsPage`, `MenuRow`) : `safeAreaBar` + `scrollEdgeEffectStyle(.soft)` (les lignes passent sous la barre et s'estompent) ; retour par le bouton rond ou un glissement vers la droite, depuis n'importe où (`EdgeBack`). Les premiers points du geste décident, une fois : défilement ou retour. Dès qu'un doigt glisse, `PageSlide` fait taire les boutons de la page (`LiquidTap`) : sans lui, la ligne sous le doigt prenait le relâchement pour un appui et basculait son interrupteur. Une description n'est jamais coupée : ni `lineLimit(1)` ni texte rétréci.
-- **Thème** (`Theme.swift`, couleurs dynamiques `Zen`) : le choix est posé sur chaque fenêtre (`Appearance.apply`, `overrideUserInterfaceStyle`, `.unspecified` = comme le téléphone). Pas `preferredColorScheme` : une fois passé à sombre, `nil` ne revient pas au réglage du téléphone. L'écran de lancement reste sombre.
+- **Thème** (`Theme.swift`, couleurs dynamiques `Zen`). `Appearance.apply` applique le choix à chaque fenêtre via `overrideUserInterfaceStyle`. La valeur enregistrée `system` désigne le calcul de `ThemeClock`. Actualisation à la première position réelle, au premier plan et chaque minute pendant l’utilisation. Le calendrier et le fuseau locaux donnent l’heure d’été. L’écran de lancement reste sombre.
 - **Batterie** : `UIDevice.batteryLevel` n'est donné qu'à 5 % près (aucune API publique plus fine) ; seule la petite pile est affichée, sans chiffre, relue toutes les 15 s.
 - **Paysage** : le panneau de la scène va jusqu'au bord droit (8 pt), sous l'encoche s'il le faut.
 - **Animations coupées** (`flight_fx`) : le résumé du trajet s'affiche quand même (`reachedMap`).
@@ -239,7 +239,8 @@ Rien ne tourne dans le conteneur, et le Swift n'est compilé que par `ios.yml`. 
 - le volume monté par `MPVolumeView` ;
 - le sens du faisceau de la boussole, téléphone debout sur un support ;
 - le verre liquide, les interrupteurs et l'aspect iOS 27 des commandes ;
-- le thème « Automatique » qui suit le téléphone ;
+- la baisse de musique aux cabines de péage et passages à niveau, y compris si une voix interrompt une baisse (`AudioFocus.roadMusic` et `SpotifyRemoteDuck`),
+- le thème automatique pendant un trajet au crépuscule et la bascule horaire sans GPS, même si le téléphone garde son thème,
 - Spotify baissé puis mis en pause sur un autoradio ou une enceinte (jamais essayé en voiture) ;
 - le démarrage en roulant (passager compris) caché jusqu'à la confirmation, le raccourci « Démarrer la conduite » écran verrouillé, les anciennes automatisations « Voiture connectée », la reprise d'une conduite après que iOS a tué l'appli et sa notification ;
 - tout ce qui touche LiveContainer (reconnaissance, lien de la voiture, notifications, Spotify, Apple Music, petite fenêtre) et le radar en notification avec son bouton « Ignorer » ;

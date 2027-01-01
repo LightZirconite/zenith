@@ -41,7 +41,7 @@ object Announcer {
             }
             is AlertEvent.SectionEnded -> AlertTone.PASSED.takeIf { prefs.passResult }
             is AlertEvent.ZoneEntered -> AlertTone.CHIME.takeIf { prefs.zones }
-            is AlertEvent.Hazard -> AlertTone.CHIME.takeIf { prefs.hazards }
+            is AlertEvent.Hazard -> AlertTone.CHIME.takeIf { prefs.hazards && event.kind.spoken != null }
             is AlertEvent.PatrolEntered -> AlertTone.CHIME.takeIf { prefs.patrols }
             is AlertEvent.LimitChanged, is AlertEvent.ZoneLeft -> null
         } ?: return null
@@ -71,7 +71,7 @@ object Announcer {
         is AlertEvent.LimitChanged -> null
         is AlertEvent.ZoneEntered -> "Itinéraire de contrôle sur ${spokenDistance(event.remainingM)}, radar possible"
         is AlertEvent.ZoneLeft -> null
-        is AlertEvent.Hazard -> "${event.kind.spoken} dans ${spokenDistance(event.distanceM)}"
+        is AlertEvent.Hazard -> event.kind.spoken?.let { "$it dans ${spokenDistance(event.distanceM)}" }
         is AlertEvent.PatrolEntered -> PATROL
     }
 

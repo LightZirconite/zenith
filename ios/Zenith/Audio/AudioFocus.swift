@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import UIKit
+import ZenithCore
 
 /**
  * Makes room for Zenith's sounds, like a navigation app (Android's AudioDucker). The music ducks
@@ -35,6 +36,7 @@ final class AudioFocus {
     private var abandon: DispatchWorkItem?
     private var toPause: DispatchWorkItem?
     private var toDuck: DispatchWorkItem?
+    private var roadTimeout: DispatchWorkItem?
     /** Sentences that wait for the music to be paused before they start (see [acquire]). */
     private var ready: [() -> Void] = []
     /** Every player of the app's own sounds: the session is never handed back while one sounds. */
@@ -46,6 +48,24 @@ final class AudioFocus {
     static let fadeMs = 650
     /** Time for a paused player to start again, ducked, before the volume goes back up. */
     static let riseMs = 700
+
+    /** One non-pausing hold, renewed by fixes. Never change the phone's media volume. */
+    func roadMusic(_ on: Bool) {
+        let had = roadTimeout != nil
+        guard on || had else { return }
+        cancel(&roadTimeout)
+        guard on else { release(holdMs: 0); return }
+        if !had {
+            guard holders > 0 || remoteDucked || session.isOtherAudioPlaying || MusicCenter.shared.media?.playing == true else { return }
+            let handingBack = holders == 0 && remoteDucked
+            acquire()
+            // The marker can arrive during an alert's delayed hand-over.
+            if handingBack { toDuck = schedule(after: 0) { [weak self] in self?.duckNow() } }
+        }
+        roadTimeout = schedule(after: Double(Bridge.shared.musicTimeoutMs()) / 1000) { [weak self] in
+            self?.roadMusic(false)
+        }
+    }
 
     /**
      * [pause]: the music must stop rather than duck (spoken alerts, when the driver asked for it).
@@ -194,6 +214,7 @@ final class AudioFocus {
     /** End of a drive: everything given back now. */
     func shutdown() {
         generation += 1
+        cancel(&roadTimeout)
         cancel(&abandon)
         cancel(&toPause)
         cancel(&toDuck)
@@ -273,12 +294,17 @@ final class AudioFocus {
 
     /** Back from pause to duck: the paused player resumes on the hand-over, then ducks at once. */
     private func duckNow() {
-        guard pausers == 0, holders > 0, held == .pause else { return }
+        guard pausers == 0, holders > 0 else { return }
         // Handing the session over would cut a sound of ours: once they have rung out.
-        if sounding {
+        if held == .pause && sounding {
             toDuck = schedule(after: 0.2) { [weak self] in self?.duckNow() }
             return
         }
+        if roadTimeout != nil {
+            SpotifyRemoteDuck.restore(keepLow: true)
+            MusicCenter.shared.resumeAfterAlert()
+        }
+        guard held == .pause else { return }
         sessionLock.lock()
         defer { sessionLock.unlock() }
         mixable = false

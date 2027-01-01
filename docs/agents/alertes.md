@@ -152,8 +152,9 @@ Tout ce qui suit est dans `core/src/main` (Kotlin pur, compilé aussi pour iOS) 
 
 ## Dangers de la route (`Hazards.kt`, `HazardWatch`)
 
-- Genres (`HazardKind`, mêmes indices que `build_roads.py`) : 0 passage à niveau, 1 virage dangereux, 2 enfants. `TileReader` les pose sur leur segment, avec leur sens.
-- Annoncés seulement sur le chemin probable, dans leur sens, une fois (pas avant 10 min, `FORGET_MS`), environ 12 s avant (`rangeM` : 200 à 450 m) : carillon + « Passage à niveau dans 300 mètres », « Virage dangereux… » (seulement au-dessus de 50 km/h), « Attention, enfants… ».
+- Genres (`HazardKind`, mêmes indices que `build_roads.py`) : 0 passage à niveau, 1 virage dangereux, 2 enfants, 3 cabine de péage silencieuse. `TileReader` les pose sur leur segment, avec leur sens.
+- La baisse de musique concerne les indices 0 et 3 sur la route suivie, ou un radar actif de passage à niveau. En mouvement, environ 7 s avant le point (40 à 200 m). Après un virage, si la voie n’est reconnue qu’au moment de l’arrêt, accepter la barrière sur le segment actuel à 15 m au plus pendant les 4 s qui suivent le roulage. Une branche encore à venir ne suffit pas. Maintien en freinant, puis 3 s pour le franchissement, jusqu’à une minute dans une file à moins de 35 m. Aucune baisse en entraînement, en stationnement ou sur une position estimée ou trop imprécise. La cabine ne produit ni alerte, ni île, ni vibration.
+- Les trois dangers sont annoncés seulement sur le chemin probable, dans leur sens, une fois (pas avant 10 min, `FORGET_MS`), environ 12 s avant (`rangeM` : 200 à 450 m) : carillon + « Passage à niveau dans 300 mètres », « Virage dangereux… » (seulement au-dessus de 50 km/h), « Attention, enfants… ».
 - Regrouper les dangers identiques à moins de 50 m (`SAME_M`). Un passage à niveau est couvert par son radar à 80 m au plus seulement si ce radar est actif dans le sens suivi. Ne pas le répéter après la cabine.
 - État `HAZARD` de l'île jusqu'au passage ; réglage « Dangers de la route » (`say_hazards`, activé).
 - Ne pas refaire : déduire les virages de la géométrie (sur une route de montagne, une annonce par virage).

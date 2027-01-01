@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import zenith.core.HazardWatch
 
 /**
  * Makes room for Zenith's sounds, like a navigation app. The music ducks under the beeps and the
@@ -31,6 +32,8 @@ class AudioDucker(context: Context) {
     private val abandon = Runnable { releaseNow() }
     private val toPause = Runnable { pauseNow() }
     private val toDuck = Runnable { duckNow() }
+    private val roadTimeout = Runnable { roadMusic(false) }
+    private var roadHeld = false
     private var holders = 0
     private var pausers = 0
     private var held: AudioFocusRequest? = null
@@ -39,6 +42,28 @@ class AudioDucker(context: Context) {
     private var remoteDucked = false
     /** The players were asked to stop: checked once the music is given back. */
     private var musicStopped = false
+
+    /** One non-pausing hold, renewed by real fixes. It never writes the phone's media volume. */
+    @Synchronized
+    fun roadMusic(on: Boolean) {
+        if (!on && !roadHeld) return
+        handler.removeCallbacks(roadTimeout)
+        if (!on || audio.mode != AudioManager.MODE_NORMAL) {
+            if (roadHeld) {
+                roadHeld = false
+                release(holdMs = 0)
+            }
+            return
+        }
+        if (!roadHeld) {
+            if (holders == 0 && !musicStopped && !audio.isMusicActive && NowPlaying.state.value?.playing != true) return
+            roadHeld = true
+            acquire()
+            // The marker can arrive during an alert's delayed hand-over.
+            if (holders == 1 && musicStopped) duckNow()
+        }
+        handler.postDelayed(roadTimeout, HazardWatch.MUSIC_TIMEOUT_MS)
+    }
 
     /** [pause]: the music must stop rather than duck (alerts, unless the driver turned it off). */
     @Synchronized
@@ -110,6 +135,7 @@ class AudioDucker(context: Context) {
     @Synchronized
     fun shutdown() {
         handler.removeCallbacksAndMessages(null)
+        roadHeld = false
         holders = 0
         pausers = 0
         releaseNow(atOnce = true)
@@ -130,10 +156,13 @@ class AudioDucker(context: Context) {
         }
         held?.let(audio::abandonAudioFocusRequest)
         held = null
-        if (musicStopped) {
-            musicStopped = false
-            NowPlaying.resumeAfterAlert { audio.mode != AudioManager.MODE_NORMAL }
-        }
+        resumePlayer()
+    }
+
+    private fun resumePlayer() {
+        if (!musicStopped) return
+        musicStopped = false
+        NowPlaying.resumeAfterAlert { audio.mode != AudioManager.MODE_NORMAL }
     }
 
     @Synchronized
@@ -152,8 +181,12 @@ class AudioDucker(context: Context) {
      */
     @Synchronized
     private fun duckNow() {
-        if (pausers > 0 || holders == 0 || held !== pauseFocus) return
-        playDucked()
+        if (pausers > 0 || holders == 0) return
+        if (held === pauseFocus) playDucked()
+        if (roadHeld) {
+            SpotifyPlayer.restoreRemote(keepLow = true)
+            resumePlayer()
+        }
     }
 
     private fun playDucked() {

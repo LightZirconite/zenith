@@ -80,6 +80,32 @@ class DaylightTest {
     private val paris = LatLon(48.857, 2.352)
 
     @Test
+    fun `automatic appearance works without a fix across both local clock changes`() {
+        val clock = ThemeClock()
+        val now = 1_782_043_200_000L
+        assertEquals(listOf(8, 9, 10, 11, 12, 13, 14, 15, 16, 17), (0..23).filterNot { clock.dark(now, it, false) })
+        assertEquals((7..20).toList(), (0..23).filterNot { clock.dark(now, it, true) })
+        assertTrue(clock.dark(now, 20, false))
+        assertTrue(!clock.dark(now, 20, true))
+    }
+
+    @Test
+    fun `a recent location uses the actual sun and expires without a new fix`() {
+        val clock = ThemeClock()
+        val midnightSun = 1_782_082_800_000L
+        clock.locate(midnightSun, 69.65, 18.96)
+        assertTrue(!clock.dark(midnightSun, 1, true))
+        clock.locate(midnightSun + 1, Double.NaN, 0.0)
+        assertTrue(!clock.dark(midnightSun + 1000, 0, false))
+        assertTrue(clock.dark(midnightSun + 3_600_001, 2, true))
+        val night = 1_797_811_200_000L
+        clock.locate(night, paris.lat, paris.lon)
+        assertTrue(clock.dark(night, 12, false)) // even when the phone is set to another time zone
+        assertTrue(clock.dark(night - 2_000, 12, false))
+        assertTrue(!clock.dark(night - 60_000, 12, false))
+    }
+
+    @Test
     fun `day and night in Paris`() {
         // 2026-06-21 12:00 UTC: high summer sun.
         assertTrue(Daylight.sunHeightDeg(paris, 1_782_043_200_000) > 60)

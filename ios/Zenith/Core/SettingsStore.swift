@@ -38,6 +38,7 @@ final class SettingsStore {
     var dangerBeeps: Bool { didSet { defaults.set(dangerBeeps, forKey: "danger_beeps") } }
     /** The music pauses for the voice and the danger beeps (else it only slides down and back up). */
     var pauseMusic: Bool { didSet { defaults.set(pauseMusic, forKey: "alerts_pause") } }
+    var lowerMusic: Bool { didSet { defaults.set(lowerMusic, forKey: "lower_music_stops") } }
     /** The media volume raised to 60 % for a drive when lower, put back after. */
     var raiseVolume: Bool { didSet { defaults.set(raiseVolume, forKey: "raise_volume") } }
     /** A drive started by hand ends by itself once the car is parked. */
@@ -121,6 +122,7 @@ final class SettingsStore {
         // New keys, as on Android: the music now pauses for the alerts and the animations are off
         // by default; the older choices ("voice_pause", "flight") are not kept.
         pauseMusic = bool("alerts_pause", true)
+        lowerMusic = bool("lower_music_stops", true)
         raiseVolume = bool("raise_volume", true)
         autoStop = bool("auto_stop", true)
         // Earlier versions had a switch of its own for the riding: off, nothing started by itself but the shortcuts.

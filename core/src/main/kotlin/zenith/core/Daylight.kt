@@ -3,6 +3,7 @@ package zenith.core
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.round
 import kotlin.math.sin
 
 /**
@@ -32,4 +33,26 @@ object Daylight {
     }
 
     fun isNight(pos: LatLon, timeMs: Long): Boolean = sunHeightDeg(pos, timeMs) < NIGHT_SUN_DEG
+}
+
+/** Automatic appearance. No location request: reuse only a recent, coarse place in memory.
+ * The sun is evaluated in UTC, so a change of time zone or summer time is never applied twice.
+ * With no fix, the device provides the local hour and its own daylight-saving calendar. */
+class ThemeClock {
+    private var place: LatLon? = null
+    private var locatedMs = 0L
+
+    fun locate(atMs: Long, lat: Double, lon: Double) {
+        if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return
+        place = LatLon(round(lat * 10) / 10, round(lon * 10) / 10)
+        locatedMs = atMs
+    }
+
+    fun dark(nowMs: Long, localHour: Int, summer: Boolean): Boolean {
+        val p = place
+        // A GPS receiver can run a few seconds ahead of the phone's clock.
+        if (p != null && nowMs - locatedMs in -10_000L..3_600_000L) return Daylight.isNight(p, nowMs)
+        place = null
+        return localHour !in (if (summer) 7 until 21 else 8 until 18)
+    }
 }

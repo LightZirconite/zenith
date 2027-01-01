@@ -1,11 +1,12 @@
 package zenith.app
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -14,6 +15,15 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import zenith.core.ThemeClock
+import java.util.Calendar
 
 /**
  * The numbers read at a glance (speed, limit, distance, time): Inter's digits, round like the
@@ -22,7 +32,7 @@ import androidx.core.view.WindowCompat
  */
 val Digits = FontFamily(Font(R.font.digits_semibold, FontWeight.SemiBold), Font(R.font.digits_bold, FontWeight.Bold))
 
-/** Light or dark: the phone's choice (the default), or always one of them. Key stored in the settings. */
+/** Keep the stored "system" key for drivers who already chose automatic appearance. */
 enum class Appearance(val key: String, val label: String) {
     SYSTEM("system", "Automatique"),
     LIGHT("light", "Clair"),
@@ -128,10 +138,33 @@ val zen: Palette
     @Composable @ReadOnlyComposable
     get() = LocalPalette.current
 
-/** Whether [appearance] is dark here and now (the phone's setting for [Appearance.SYSTEM]). */
+private val themeClock = ThemeClock()
+
+/** UI thread only. The theme never starts the GPS or uses the demo's simulated location. */
+private fun automaticDark(): Boolean {
+    val now = Calendar.getInstance()
+    DriveState.snapshot.value?.takeUnless { it.estimated || DriveState.demo.value }?.let {
+        themeClock.locate(it.timeMs, it.position.lat, it.position.lon)
+    }
+    return themeClock.dark(now.timeInMillis, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.DST_OFFSET) != 0)
+}
+
+/** Check on first fix, on return to the foreground and at each minute, including in PiP. */
 @Composable
 fun Appearance.isDark(): Boolean = when (this) {
-    Appearance.SYSTEM -> isSystemInDarkTheme()
+    Appearance.SYSTEM -> {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        produceState(remember { automaticDark() }, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                DriveState.snapshot.map { it != null }.distinctUntilChanged().collectLatest {
+                    while (true) {
+                        value = automaticDark()
+                        delay(60_000L - System.currentTimeMillis() % 60_000L)
+                    }
+                }
+            }
+        }.value
+    }
     Appearance.LIGHT -> false
     Appearance.DARK -> true
 }

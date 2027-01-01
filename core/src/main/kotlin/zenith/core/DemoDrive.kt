@@ -29,6 +29,8 @@ object DemoDrive {
     private const val SECTION_LENGTH_M = 800.0
     /** A dangerous bend in the control itinerary, before the village (announced above 50 km/h). */
     private const val BEND_M = 2_250.0
+    /** A simulated toll booth between the bend and the village, for the music dip only. */
+    private const val BOOTH_M = 2_580.0
     /** The pieces of road that start in here are driven by the private radar cars, at any time. */
     private const val PATROL_FROM_M = 2_100.0
     private const val PATROL_TO_M = 2_500.0
@@ -55,14 +57,12 @@ object DemoDrive {
         // Parts of the D 107 have no limit tag: the demo gives them the last known one, so the sign shows.
         var last: Int? = null
         val limits = path.associate { step -> step.segment.id to (step.limitKmh ?: last ?: DEFAULT_KMH).also { last = it } }
-        // The bend sits on the segment that holds BEND_M along the path, in the drive's direction.
-        val bendStep = path.last { it.startM <= BEND_M }
-        val bendAlong = BEND_M - bendStep.startM
-        val bend = RoadHazard(
-            HazardKind.CURVE,
-            if (bendStep.forward) bendAlong else bendStep.segment.lengthM - bendAlong,
-            direction = if (bendStep.forward) 1 else 2,
-        )
+        val markers = listOf(BEND_M to HazardKind.CURVE, BOOTH_M to HazardKind.TOLL_BOOTH).map { (at, kind) ->
+            val step = path.last { it.startM <= at }
+            val offset = at - step.startM
+            step.segment.id to RoadHazard(kind, if (step.forward) offset else step.segment.lengthM - offset,
+                direction = if (step.forward) 1 else 2)
+        }.groupBy({ it.first }, { it.second })
         val patrolled = path.filter { it.startM >= PATROL_FROM_M && it.startM < PATROL_TO_M }.map { it.segment.id }.toSet()
         // Each at the end of the piece of road ending nearest its distance, for the drive's direction.
         val junctions = JUNCTIONS.mapNotNull { (atM, kind) ->
@@ -73,7 +73,7 @@ object DemoDrive {
             raw.segments.map { seg ->
                 val fill = limits[seg.id]?.takeIf { seg.maxspeedForward == null && seg.maxspeedBackward == null }
                 var out = if (fill == null) seg else seg.copy(maxspeedForward = fill, maxspeedBackward = fill, limitSource = LimitSource.EXPLICIT)
-                if (seg.id == bendStep.segment.id) out = out.copy(hazards = listOf(bend))
+                markers[seg.id]?.let { out = out.copy(hazards = it.sortedBy { h -> h.offsetM }) }
                 if (seg.id in patrolled) out = out.copy(patrolSlots = PatrolSlots.ALWAYS)
                 junctions[seg.id]?.let { out = out.copy(junctions = it) }
                 out

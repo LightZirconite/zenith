@@ -10,11 +10,12 @@ enum class LimitSource {
     val reliable: Boolean get() = this == EXPLICIT || this == IMPLICIT
 }
 
-/** A danger of the road worth a word, from OSM ([label] shown, [spoken] said). */
-enum class HazardKind(val label: String, val spoken: String) {
+/** Markers on the road, in tile order. A marker without [spoken] is for music only. */
+enum class HazardKind(val label: String, val spoken: String?) {
     LEVEL_CROSSING("Passage à niveau", "Passage à niveau"),
     CURVE("Virage dangereux", "Virage dangereux"),
     CHILDREN("Enfants", "Attention, enfants"),
+    TOLL_BOOTH("Péage", null),
 }
 
 /**

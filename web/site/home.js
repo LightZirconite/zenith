@@ -896,10 +896,10 @@ Un appui long sur le logo de l’accueil lance un trajet de démo.`),
       case 'menu': return menuGroups()
       case 'appearance': return [
         group(null, [
-          choice('appearance', 'auto', appearance.auto, 'Comme le téléphone', 'appearance', '636366'),
+          choice('appearance', 'auto', appearance.auto, 'Le thème change avec la lumière du jour.', 'appearance', '636366'),
           choice('appearance', 'light', appearance.light, 'Fond clair, carte claire, de jour comme de nuit', 'sun', 'ff9f0a'),
           choice('appearance', 'dark', appearance.dark, 'Fond noir, carte sombre, de jour comme de nuit', 'moon', '5e5ce6'),
-        ], 'En mode automatique, Zenith suit le réglage clair ou sombre du téléphone et change avec lui. Le décollage dans les étoiles reste sombre.'),
+        ], 'En mode automatique, Zenith suit le soleil pendant la conduite. Sans position récente, le thème clair va de 8 h à 18 h en hiver et de 7 h à 21 h en été. Le décollage et l’île d’alerte restent sombres.'),
       ]
       case 'sound': return [
         group('Voix', [
@@ -909,6 +909,8 @@ Un appui long sur le logo de l’accueil lance un trajet de démo.`),
         group('Volume', [
           volume(),
           (spotify.available || spotify.connected) && toggle('pauseMusic', 'pause', 'ff375f', 'Musique en pause pendant les alertes', 'Elle reprend toute seule. Désactivé, elle baisse seulement.'),
+          toggle('lowerMusic', 'music', 'ff2d55', 'Baisser la musique à l’approche', 'Aux péages et aux passages à niveau, le volume baisse puis revient tout seul. ' +
+            'Sur le Web, cela fonctionne avec Spotify sur une enceinte ou un autoradio compatible.'),
           app.output && menu('output', 'volume', '0a84ff', app.output.label || 'Automatique'),
         ], 'Le son est plus discret en ville et plus fort quand tu roules vite. ' + (app.output
           ? 'Le volume du téléphone se règle sur ton appareil.'

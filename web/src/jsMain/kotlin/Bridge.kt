@@ -7,6 +7,14 @@ import kotlin.math.roundToInt
 
 // Only plain numbers, strings and structured-cloneable objects cross the worker boundary.
 // Epoch milliseconds stay Long inside core, Number in JavaScript.
+@JsExport
+class WebTheme {
+    private val clock = ThemeClock()
+
+    fun locate(at: Double, lat: Double, lon: Double) = clock.locate(at.toLong(), lat, lon)
+    fun dark(now: Double, hour: Int, summer: Boolean): Boolean = clock.dark(now.toLong(), hour, summer)
+}
+
 internal fun json(vararg entries: Pair<String, Any?>): dynamic {
     val result = js("({})")
     for ((name, value) in entries) result[name] = value

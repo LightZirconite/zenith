@@ -199,6 +199,14 @@ fun SettingsScreen(
                         icon = Glyphs.pause,
                         tint = Color(0xFFFF375F),
                     ) { on -> onChange { it.copy(pauseMusic = on) } }
+                    Divider()
+                    ToggleRow(
+                        "Baisser la musique à l’approche",
+                        "Aux péages et aux passages à niveau, le volume baisse puis revient tout seul.",
+                        settings.lowerMusic,
+                        icon = Glyphs.music,
+                        tint = Color(0xFFFF2D55),
+                    ) { on -> onChange { it.copy(lowerMusic = on) } }
                     if (!headUnit) {
                         Divider()
                         MenuRow(SettingsPage.OUTPUT, settings.soundChoice.label, Glyphs.link, Color(0xFF0A84FF), null) { page = it }
@@ -691,13 +699,12 @@ private fun MenuRow(page: SettingsPage, value: String?, icon: ImageVector, tint:
     }
 }
 
-/** Light, dark, or as the phone: a list with a check on the choice, as in iOS. */
+/** Light, dark, or automatic: a list with a check on the choice, as in iOS. */
 @Composable
 private fun AppearanceRows(current: Appearance, onPick: (Appearance) -> Unit) {
     Section(
         null,
-        footer = "Automatique : Zenith suit le réglage clair ou sombre du téléphone, et change avec lui (le soir par exemple). " +
-            "La petite fenêtre par-dessus Waze ou Maps aussi. Seul le décollage dans les étoiles reste sombre.",
+        footer = "En mode automatique, Zenith suit le soleil pendant la conduite. Sans position récente, le thème clair va de 8 h à 18 h en hiver et de 7 h à 21 h en été. Le décollage et l’île d’alerte restent sombres.",
     ) {
         Appearance.entries.forEachIndexed { i, appearance ->
             if (i > 0) Divider()
@@ -722,7 +729,7 @@ private fun AppearanceRows(current: Appearance, onPick: (Appearance) -> Unit) {
                     Spacer(Modifier.height(2.dp))
                     Text(
                         when (appearance) {
-                            Appearance.SYSTEM -> "Comme le téléphone"
+                            Appearance.SYSTEM -> "Le thème change avec la lumière du jour."
                             Appearance.LIGHT -> "Fond clair, carte claire, de jour comme de nuit"
                             Appearance.DARK -> "Fond noir, carte sombre, de jour comme de nuit"
                         },

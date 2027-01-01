@@ -226,6 +226,7 @@ export function createMusic(app, render) {
     }
     function stop() {
         clearTimeout(timer)
+        clearTimeout(roadTimer)
         release()
         gate = current = null
         for (const id of videos.keys()) evict(id)
@@ -283,6 +284,17 @@ export function createMusic(app, render) {
         })
     }
     const reasons = new Set()
+    let roadTimer
+    function roadMusic(on,timeoutMs) {
+        clearTimeout(roadTimer)
+        if (!on || !app.settings.lowerMusic) {
+            release('road')
+            return
+        }
+        // lower() checks live playback. The last poll can still show a just-ended pause.
+        if (!reasons.has('road')) under(false,'road')
+        if (reasons.has('road')) roadTimer = setTimeout(()=>release('road'),timeoutMs)
+    }
     const device = id => '?device_id='+encodeURIComponent(id)
     const volume = (id,n) => request(player+'/volume'+device(id)+'&volume_percent='+n,'PUT')
     const playback = (id,action) => request(player+'/'+action+device(id),'PUT')
@@ -385,6 +397,6 @@ export function createMusic(app, render) {
         const h = held
         enqueue(()=>restore(h))
     }
-    return {start, stop, finish, control, under, release, get current(){return snapshot()},
+    return {start, stop, finish, control, under, release, roadMusic, get current(){return snapshot()},
         spotify:{available:!!config.client,get connected(){return !!account},connect,disconnect}}
 }

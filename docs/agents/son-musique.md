@@ -6,6 +6,7 @@ Voisins : la mise en page du Canvas et de la carte, le mode musique selon la vit
 
 ## À ne pas casser
 
+- **Baisser la musique à l’approche** (`lower_music_stops`, activé par défaut). Le péage et le passage à niveau demandent une baisse temporaire, indépendamment de la voix, des bips et de la pause des alertes. Pas de nouveau son. Un seul maintien audio par passage, renouvelé par les positions. Une annonce peut interrompre la musique, puis elle reprend encore basse jusqu’à la sortie. Restituer en cas de perte du GPS, d’arrêt, de désactivation ou après 6 s sans renouvellement (`HazardWatch.MUSIC_TIMEOUT_MS`). Respecter un volume changé à la main. Utiliser les mécanismes de baisse existants du téléphone et de Spotify Connect. Sur le Web, seul un lecteur distant compatible relié à Spotify peut être commandé.
 - **Musique en pause pendant les alertes**, activé par défaut (clé `alerts_pause`) : toute alerte, bip ou voix, met la musique ou la vidéo en pause (« autant la mettre en pause, baissée on ne l'entend pas ») ; désactivé, elle baisse seulement. Les anciennes clés `voice_pause` et `pause_music` sont supprimées au chargement : ne pas les relire.
 - **Jamais de coupure nette** : la musique est baissée d'abord, mise en pause 0,65 s plus tard, relancée encore basse, puis remontée en fondu.
 - **Au décollage, la musique est seulement baissée, jamais en pause.** Ne pas revenir à la pause : un lecteur mis en pause ne repart que s'il le veut bien (YouTube surtout ne repartait pas).

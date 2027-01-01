@@ -75,15 +75,15 @@ enum SpotifyRemoteDuck {
      * Zenith is done: a paused device plays again, still low, then goes back to its volume in a short
      * fade (core SpotifyDuck.rampUp), unless the driver changed it meanwhile.
      */
-    static func restore() {
+    static func restore(keepLow: Bool = false) {
         pauseWanted = false
         let mine = turn
         chain {
-            guard ducked != nil || pausedOn != nil else { return }
+            guard (!keepLow && ducked != nil) || pausedOn != nil else { return }
             let active = await activeDevice()
             // Zenith speaks again already: the end of that alert puts everything back.
             guard await playAgain(active, turn: mine) else { return }
-            guard let d = ducked else { return }
+            guard !keepLow, let d = ducked else { return }
             let now = active.flatMap { $0.1.id == d.deviceId ? $0.1.volumePercent : nil } ?? -1
             let back = Bridge.shared.spotifyRestoreVolume(before: d.before, duckedTo: d.to, now: Int32(now))
             guard back >= 0 else {
@@ -111,7 +111,7 @@ enum SpotifyRemoteDuck {
     private static func playAgain(_ active: (PlayerState, PlayerState.Device)?, turn mine: Int) async -> Bool {
         for _ in 0..<playTries {
             guard let id = pausedOn else { return true }
-            if turn != mine { return false }
+            if pauseWanted || turn != mine { return false }
             var done = !Bridge.shared.spotifyShouldResume(pausedOn: id, activeOn: active?.1.id)
             // 403: Spotify says it plays already.
             if !done, let answer = await playback("play", id) { done = (200..<300).contains(answer.status) || answer.status == 403 }
