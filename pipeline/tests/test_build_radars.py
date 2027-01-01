@@ -147,6 +147,64 @@ class Directions(unittest.TestCase):
         self.assertEqual(out["sec-r7"]["end"], "sec-r7-end")
 
 
+class GroupedSections(unittest.TestCase):
+    @staticmethod
+    def cameras():
+        # A pair of speed cameras beside the endpoints, with no average_speed tag.
+        nodes = [{"type": "node", "id": i, "lat": lat, "lon": lon, "tags": {"maxspeed": "110"}}
+                 for i, (lat, lon) in enumerate([north(10), north(5_260), HERE, north(5_200)])]
+        group = {"type": "relation", "id": 7, "tags": {"enforcement": "maxspeed", "maxspeed": "130"},
+                 "members": [{"type": "node", "ref": i, "role": role}
+                             for i, role in enumerate(["from", "to", "device", "device"])]}
+        cameras, sections = b.osm_items(nodes + [group])
+        assert not sections
+        return json.loads(json.dumps(cameras))
+
+    @staticmethod
+    def end(**overrides):
+        fields = dict(kind="SECTION_END", pos=north(5_180), limit=110, end_len=5_200, said=15)
+        return official(**(fields | overrides))
+
+    def test_confirmed_group_starts_the_official_section_only_once(self):
+        for cams in (self.cameras(), self.cameras()[::-1]):
+            out = merged([self.end()], cams)
+            self.assertEqual(set(out), {"osm-n2", "fr-1"})
+            start = out["osm-n2"]
+            self.assertEqual((start["type"], start["limit"], start.get("len"), start.get("end"), start["dir"]),
+                             ("SECTION_START", 110, 5_200, "fr-1", 0))
+            self.assertNotIn("len", out["fr-1"])  # no second start calculated by the app
+
+    def test_a_camera_pair_alone_or_conflicting_official_data_cannot_start_a_section(self):
+        for overrides in (None, {"end_len": 4_000}, {"said": 180}, {"said": None}, {"limit": 90},
+                          {"kind": "FIXED"}, {"pos": north(5_500)}):
+            with self.subTest(fields=overrides):
+                out = merged([] if overrides is None else [self.end(**overrides)], self.cameras())
+                self.assertEqual(out["osm-n2"]["type"], "FIXED")
+                self.assertNotIn("end", out["osm-n2"])
+
+    def test_conflicting_endpoints_and_directions_do_not_create_a_section(self):
+        for other in ({"dir": 180, "sure": True}, {"group_ends": [3, 4]}, {"limit": 90}):
+            with self.subTest(other=other):
+                cams = self.cameras()
+                cams[0].update(other)
+                out = merged([self.end()], cams)
+                self.assertEqual(out["osm-n2"]["type"], "FIXED")
+                self.assertEqual(out["fr-1"]["len"], 5_200)
+
+    def test_multiple_candidates_for_the_same_end_keep_the_virtual_start(self):
+        cams = self.cameras()
+        cams.append(dict(cams[0], id=4, pos=north(25)))
+        out = merged([self.end()], cams)
+        self.assertNotIn("SECTION_START", {r["type"] for r in out.values()})
+        self.assertEqual(out["fr-1"]["len"], 5_200)
+
+    def test_an_explicit_section_wins_over_a_pair_of_cameras(self):
+        section = {"id": 9, "from": HERE, "to": north(5_200), "limit": 110}
+        out = merged([self.end()], self.cameras(), [section])
+        self.assertEqual(set(out), {"sec-r9", "fr-1"})
+        self.assertEqual(out["sec-r9"]["end"], "fr-1")
+
+
 class Sources(unittest.TestCase):
     def test_bad_positions_and_duplicates_cannot_poison_either_official_cache(self):
         zone = {"id": "z", "pts": [HERE, north(500)]}

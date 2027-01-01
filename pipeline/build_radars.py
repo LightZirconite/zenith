@@ -599,7 +599,8 @@ def osm_items(elements):
             continue
         # Count declared devices even at an extract boundary. A group's limit can be out of
         # date for every camera (A27) or cover roads with different limits (D607).
-        grouped = len({(m["type"], m["ref"]) for m in r["members"] if m["role"] == "device"}) > 1
+        devices = {(m["type"], m["ref"]) for m in r["members"] if m["role"] == "device"}
+        grouped = len(devices) > 1
         limit = None if grouped else limit_kmh(t.get("maxspeed"))
         for ref, device in zip(members["device"], roles["device"]):
             headings = [bearing(p, device) for p in roles.get("from", []) if distance(p, device) > 5]
@@ -617,6 +618,16 @@ def osm_items(elements):
             if "maxspeed" in kinds:
                 measured.add(ref)
             item["type"] = "FIXED" if ref in measured else "RED_LIGHT"
+        # Some section cameras are mapped as a pair of maxspeed devices (A27). Record
+        # the link only; the official inventory must independently confirm the section.
+        if (kinds == {"maxspeed"} and len(devices) == len(members["device"]) == 2
+                and len(roles.get("from", [])) == len(roles.get("to", [])) == 1
+                and sum(m["role"] in ("from", "to") for m in r["members"]) == 2):
+            def at(endpoint):
+                return [ref for ref in members["device"] if distance(items[ref]["pos"], endpoint) <= TWIN_M]
+            start, end = at(roles["from"][0]), at(roles["to"][0])
+            if len(start) == len(end) == 1 and start != end:
+                items[start[0]].setdefault("group_ends", []).append(end[0])
     for ref, headings in seen.items():
         if not headings:
             continue
@@ -754,6 +765,41 @@ def other_camera(radar, item):
     return apart > OTHER_CAMERA_DEG
 
 
+def link_grouped_sections(osm, extra, nearby):
+    """Keep the upstream camera's id, but announce it as the start of the confirmed section.
+    Otherwise the app also announces a virtual start calculated from the official length."""
+    linked = [c for c in osm if c.get("group_ends")]
+    if not linked:
+        return
+    cameras = {c["id"]: c for c in osm if "id" in c}
+    starts = {c["id"]: c for c in extra if c["type"] == "FIXED"}
+    matches = {}
+    for camera in linked:
+        peers = set(camera["group_ends"])
+        if len(peers) != 1 or not camera["limit"]:
+            continue
+        start, peer = starts.get(f"osm-n{camera['id']}"), cameras.get(peers.pop())
+        if not start or not peer or peer["type"] != "FIXED" or peer["limit"] != camera["limit"]:
+            continue
+        ends = [e for e in nearby(peer["pos"], MERGE_M) if e["type"] == "SECTION_END"]
+        if len(ends) != 1:
+            continue
+        end = ends[0]
+        length = end.get("end_len")
+        heading = bearing(start["pos"], peer["pos"])
+        if (end.get("has_start") or not length or length < 200 or end["limit"] != camera["limit"]
+                or abs(distance(start["pos"], peer["pos"]) - length) > MERGE_M
+                or end.get("said") is None or angle_diff(end["said"], heading) > SAME_WAY_DEG
+                or any(c.get("dir_sure") and angle_diff(c["dir"], heading) > SAME_WAY_DEG for c in (start, end))):
+            continue
+        matches.setdefault(end["id"], []).append((start, end, heading))
+    for pairs in matches.values():
+        if len(pairs) == 1:
+            start, end, heading = pairs[0]
+            start.update(type="SECTION_START", end=end["id"], len=end["end_len"], dir=heading, dir_sure=True)
+            end["has_start"] = True
+
+
 def merge(official_radars, osm, sections, lufop=(), places=None, inventories=None):
     """Without a town index, still distinguish a camera's look from the traffic direction."""
     cell = lambda p: (round(p[0] * 100), round(p[1] * 100))  # ~1 km buckets
@@ -868,6 +914,7 @@ def merge(official_radars, osm, sections, lufop=(), places=None, inventories=Non
         if not ends:
             radars.append({"id": f"{name}-end", "pos": s["to"], "type": "SECTION_END", "limit": limit, "dir": d_to, "dir_sure": True,
                            "src": ["osm"]})
+    link_grouped_sections(osm, extra, nearby)
     # A section end without a known start carries the section length: the app places the start on
     # the road behind it (and can pick up a section already under way).
     for r in radars:

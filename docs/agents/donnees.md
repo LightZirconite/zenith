@@ -89,6 +89,7 @@ Citer les [sources et licences](../README.md) dans les fichiers de données et l
 - Quand plusieurs appareils partagent une relation, même si l’extrait n’en contient qu’un, chacun garde sa propre limite. Sans limite individuelle, la route peut fournir la vitesse. Une valeur commune périmée avait remplacé les deux 110 de l’A27 par 130. Si le sens à l’approche d’un appareil et celui à sa sortie divergent de plus de 60°, ce groupe ne permet pas de trancher le sens.
 - Identifiants stables : `osm-n<nœud>`, `sec-r<relation>`. Pas de numéros d'ordre, ils changeraient chaque semaine.
 - **Tronçons** : le sens n'est pas la ligne droite entre les deux caméras (faux sur un tronçon courbe). L'étape relève le sens de la route à chaque caméra (`from_dir`, `to_dir`) : la route qui passe par le nœud, dans le sens le plus proche de la ligne droite, à 75° au plus (`ROAD_CHORD_MAX_DEG`) ; sinon la ligne droite. La clé `end` du début désigne la fin créée ou l’unique fin correspondante. La longueur est celle de la carte officielle quand elle dépasse la ligne droite, jusqu'à 1,5 fois (`SECTION_LEN_MAX_RATIO`).
+- Certains tronçons (A27) ont deux caméras OSM de vitesse simple, une par borne. Une seule paire peut compléter une fin officielle sans début. Les deux limites doivent concorder avec celle du tronçon, le sens officiel avec le trajet et la distance avec la longueur officielle à 80 m près. Le début garde son identifiant et pointe sur cette fin. Sinon, le calcul du début par l’application reste inchangé.
 
 ## Inventaires complémentaires (`road_sources.py`)
 
