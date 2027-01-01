@@ -71,9 +71,15 @@ class KalmanFilter(
         }
         rejects = 0
 
-        val hasVelocity = fix.speedMps != null && fix.bearingDeg != null && fix.speedMps > 0.5
-        if (hasVelocity) {
-            val v = Vec2.fromHeading(fix.bearingDeg) * fix.speedMps
+        // A measured stop needs no bearing. Otherwise position jitter alone can steer a car
+        // stopped in a tunnel onto the street above it. Missing speed is still unknown.
+        val v = when {
+            fix.speedMps == null -> null
+            fix.speedMps <= 0.5 -> Vec2(0.0, 0.0)
+            fix.bearingDeg != null -> Vec2.fromHeading(fix.bearingDeg) * fix.speedMps
+            else -> null
+        }
+        if (v != null) {
             val rv = 1.0 // (1 m/s)^2
             correct(doubleArrayOf(z.x, z.y, v.x, v.y), doubleArrayOf(r, r, rv, rv), intArrayOf(0, 1, 2, 3))
         } else {
