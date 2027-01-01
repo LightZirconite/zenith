@@ -3,8 +3,7 @@ package zenith.core
 import kotlin.math.roundToInt
 
 /**
- * What the driver chose to hear besides the radars, which are always announced (radar ahead,
- * "Ralentis", section start). Some only want the radars: each of these can be turned off.
+ * What the driver chose to hear besides the detection itself (radar ahead, section start).
  */
 data class AnnouncePrefs(
     /** "Limite 80" when too fast for the road, away from any radar. */
@@ -17,6 +16,8 @@ data class AnnouncePrefs(
     val hazards: Boolean = true,
     /** "Voiture radar possible sur cette route". */
     val patrols: Boolean = true,
+    /** The separate "Ralentis" cue and voice. Approach and progressive beeps are independent. */
+    val brake: Boolean = true,
 )
 
 /** [cue]: the sound before the voice. [urgent]: changes the driver's speed now, so it goes first and older announcements still queued are dropped. [note]: on screen with or without the voice. */
@@ -31,7 +32,7 @@ object Announcer {
         val cue = when (event) {
             is AlertEvent.Approach -> if (event.radar.type.measuresSpeed) AlertTone.APPROACH else AlertTone.CHIME
             is AlertEvent.SectionStarted -> AlertTone.APPROACH
-            is AlertEvent.Brake -> AlertTone.BRAKE
+            is AlertEvent.Brake -> AlertTone.BRAKE.takeIf { prefs.brake }
             is AlertEvent.Overspeed -> AlertTone.OVERSPEED.takeIf { event.level == OverspeedLevel.WARN && prefs.speeding }
             // The notes mark the location, even when the cabin is only possible. Section
             // boundaries have their own announcements, including one tone with the average.

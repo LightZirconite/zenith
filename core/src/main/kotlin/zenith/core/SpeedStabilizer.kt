@@ -35,6 +35,7 @@ class SpeedStabilizer(
 
     /** Displayed km/h, or null while waiting for a usable GPS fix. */
     fun update(fix: GpsFix, filteredMps: Double): Int? {
+        if (!fix.usable || (fix.speedMps == null && !filteredMps.isFinite())) return null
         val accurate = (fix.accuracyM ?: 0.0) <= maxAccuracyM
         if (!ready && !accurate) return null
         if (!ready) firstMs = fix.timeMs

@@ -755,7 +755,7 @@ class DriveService : Service(), LocationListener {
             }.map { it.first }
             val patrols = roads()?.patrolled(snapshot.position, PATROLS_AROUND_M, System.currentTimeMillis())
                 ?.map { it.points }.orEmpty()
-            DriveState.nearby(radarIndex.near(snapshot.position, 3_000.0), zones, patrols)
+            DriveState.nearby(radarIndex.currentNear(snapshot.position, 3_000.0, snapshot.timeMs), zones, patrols)
         }
         snapshot.events.forEach { announce(it, snapshot.section != null) }
         snapshot.practice?.buzzes?.forEach { Buzzer.play(this, it, UserSettings.state.value.buzzStrength) }

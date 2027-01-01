@@ -9,7 +9,14 @@ data class GpsFix(
     val accuracyM: Double? = null,
     val speedMps: Double? = null,
     val bearingDeg: Double? = null,
-)
+) {
+    /** A non-finite receiver value would poison the filter and all later road matches. */
+    internal val usable: Boolean get() =
+        position.lat in -90.0..90.0 && position.lon in -180.0..180.0 &&
+            (accuracyM == null || accuracyM.isFinite() && accuracyM >= 0.0) &&
+            (speedMps == null || speedMps.isFinite() && speedMps >= 0.0) &&
+            (bearingDeg == null || bearingDeg.isFinite())
+}
 
 /** Filtered kinematic state. */
 data class KinematicState(val timeMs: Long, val position: LatLon, val speedMps: Double, val headingDeg: Double?)
@@ -33,6 +40,7 @@ class KalmanFilter(
 
     /** Feeds a fix; returns the filtered state, or null if the fix was rejected as an outlier. */
     fun update(fix: GpsFix): KinematicState? {
+        if (!fix.usable) return null
         val f = frame
         if (f == null || fix.timeMs < lastTimeMs) {
             reset(fix)
@@ -63,9 +71,15 @@ class KalmanFilter(
         }
         rejects = 0
 
-        val hasVelocity = fix.speedMps != null && fix.bearingDeg != null && fix.speedMps > 0.5
-        if (hasVelocity) {
-            val v = Vec2.fromHeading(fix.bearingDeg) * fix.speedMps
+        // A measured stop needs no bearing. Otherwise position jitter alone can steer a car
+        // stopped in a tunnel onto the street above it. Missing speed is still unknown.
+        val v = when {
+            fix.speedMps == null -> null
+            fix.speedMps <= 0.5 -> Vec2(0.0, 0.0)
+            fix.bearingDeg != null -> Vec2.fromHeading(fix.bearingDeg) * fix.speedMps
+            else -> null
+        }
+        if (v != null) {
             val rv = 1.0 // (1 m/s)^2
             correct(doubleArrayOf(z.x, z.y, v.x, v.y), doubleArrayOf(r, r, rv, rv), intArrayOf(0, 1, 2, 3))
         } else {

@@ -19,6 +19,7 @@ final class SettingsStore {
     var voice: Bool { didSet { defaults.set(voice, forKey: "voice") } }
     /** "Limite 80" when too fast for the road; off: the radars only. */
     var speeding: Bool { didSet { defaults.set(speeding, forKey: "say_speeding") } }
+    var brake: Bool { didSet { defaults.set(brake, forKey: "say_brake") } }
     /** Too fast from 3 km/h over the limit, instead of from the speed a radar flashes at. */
     var earlySpeeding: Bool { didSet { defaults.set(earlySpeeding, forKey: "early_speeding") } }
     /** After a radar or a section: "flash probable", the average. */
@@ -108,6 +109,7 @@ final class SettingsStore {
         probationary = bool("probationary", false)
         voice = bool("voice", true)
         speeding = bool("say_speeding", true)
+        brake = bool("say_brake", true)
         earlySpeeding = bool("early_speeding", false)
         passResult = bool("say_pass", true)
         zones = bool("say_zones", true)

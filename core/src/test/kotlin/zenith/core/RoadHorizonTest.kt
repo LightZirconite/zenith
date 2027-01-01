@@ -155,6 +155,10 @@ class RoadHorizonTest {
         val from = network.candidates(Sim.ll(0.0, 100.0), 10.0).single { it.forward }
         assertEquals(listOf(1L), RoadHorizon.mostProbablePath(network, from, 5_000.0).map { it.segment.id })
         assertEquals(setOf(1L, 2L, 3L), RoadHorizon.reachable(network, from, 5_000.0).keys.map { it.first }.toSet())
+        val search = RoadHorizon.Search(network, from, 5_000.0)
+        assertEquals(setOf(1L to true), search.through(350.0).keys)
+        assertEquals(RoadHorizon.reachable(network, from, 5_000.0), search.through(450.0))
+        assertEquals(setOf(1L to true), RoadHorizon.Search(network, from, 350.0).through(1_000.0).keys)
     }
 
     @Test

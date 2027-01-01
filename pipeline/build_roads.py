@@ -51,7 +51,10 @@ bit 8 + d for the week day d (Monday first), Paris time.
 With "--manifest manifest.json", also writes the list of the tiles the apps read (write_manifest),
 with what the tiles hold in all: check_data.py compares it with the published one.
 
-Usage: build_roads.py <extract.osm.pbf> <out_dir> [--check] [--patrols <patrols.json.gz>] [--manifest <manifest.json>]
+With "--sources road_sources.json.gz", match official town signs to untagged built-up
+boundaries and add missing public crossings only where road and railway intersect at grade.
+
+Usage: build_roads.py <extract.osm.pbf> <out_dir> [--check] [--patrols <patrols.json.gz>] [--manifest <manifest.json>] [--sources <file>]
 """
 import gzip
 import json
@@ -463,7 +466,7 @@ class LimitCheck:
 class JunctionCounter(osmium.SimpleHandler):
     """Pass 1: finds nodes used more than once by drivable ways, and the built-up areas."""
 
-    def __init__(self, hazards=None):
+    def __init__(self, hazards=None, points=None):
         super().__init__()
         self.seen = osmium.index.IdSet()
         self.junction = osmium.index.IdSet()
@@ -473,6 +476,7 @@ class JunctionCounter(osmium.SimpleHandler):
         # Hazard node -> arms: road edges leaving it, over the ways written to the tiles.
         self.hazards = hazards or {}
         self.arms = {}
+        self.points = points
 
     def area(self, a):
         if a.tags.get("landuse") not in BUILTUP_LANDUSE:
@@ -487,10 +491,22 @@ class JunctionCounter(osmium.SimpleHandler):
         fill(rings, self.cells)
 
     def way(self, w):
-        if w.tags.get("highway") not in CLASS_INDEX:
+        highway = w.tags.get("highway")
+        rail = self.points is not None and w.tags.get("railway") == "rail"
+        if highway not in CLASS_INDEX and not rail:
             return
+        if self.points is not None:
+            at_grade = not is_tunnel(w.tags) and w.tags.get("bridge", "no") == "no" and w.tags.get("layer", "0") == "0"
+            if not rail or at_grade:
+                eligible = highway in AREA_CLASSES or highway in ("residential", "living_street")
+                if eligible and any(w.tags.get(key) in ("no", "private") for key in ("motorcar", "motor_vehicle", "vehicle")):
+                    eligible = False
+                coords = [(n.location.lat, n.location.lon) for n in w.nodes if n.location.valid()]
+                self.points.way(w.id, coords, rail, eligible and at_grade and not left_out(w.tags))
+            if highway not in CLASS_INDEX:
+                return
         refs = [n.ref for n in w.nodes]
-        if w.tags.get("highway") in ("residential", "living_street"):
+        if highway in ("residential", "living_street"):
             for n in w.nodes:
                 if n.location.valid():
                     self.streets.add(cell_key(n.location.lat, n.location.lon))
@@ -513,6 +529,7 @@ class HazardNodes(osmium.SimpleHandler):
     def __init__(self):
         super().__init__()
         self.kinds = {}
+        self.crossings = []
         self.town_signs = set()
         self.controls = {}  # node -> (CONTROL_*, all ways, direction)
 
@@ -520,6 +537,8 @@ class HazardNodes(osmium.SimpleHandler):
         kind = hazard_of(n.tags)
         if kind is not None:
             self.kinds[n.id] = (kind, hazard_direction(n.tags))
+            if kind == HAZARD_LEVEL_CROSSING and n.location.valid():
+                self.crossings.append((n.location.lat, n.location.lon))
         if is_town_sign(n.tags):
             self.town_signs.add(n.id)
         control = control_of(n.tags)
@@ -629,7 +648,7 @@ class TileWriter:
             f.write("}\n")
             f.close()
 
-    def write_manifest(self, path):
+    def write_manifest(self, path, credits=None):
         """The tiles and their sizes (how the apps see that one was rebuilt), once closed."""
         names = sorted(f"roads_{i}_{j}.json.gz" for i, j in self.files)
         manifest = {
@@ -637,6 +656,8 @@ class TileWriter:
             "tiles": {name: os.path.getsize(os.path.join(self.out_dir, name)) for name in names},
             "counts": dict(self.counts), "mean_kmh": round(self.kmh / max(self.counts["limited"], 1), 1),
         }
+        if credits:
+            manifest["sources"] = credits
         with open(path, "w", encoding="utf-8") as f:
             json.dump(manifest, f, separators=(",", ":"))
 
@@ -645,7 +666,7 @@ class SegmentBuilder(osmium.SimpleHandler):
     """Pass 2: splits ways at junctions (and built-up edges) and writes segments to tiles."""
 
     def __init__(self, junction, place, writer, check=None, hazards=None, town_signs=None, arms=None, patrols=None,
-                 controls=None):
+                 controls=None, signs_by_way=None, crossings_by_way=None):
         super().__init__()
         self.controls = controls or {}
         # Junction node -> its arms, packed one after the other (pack_arm): written by write_junctions.
@@ -657,6 +678,9 @@ class SegmentBuilder(osmium.SimpleHandler):
         self.arms = arms or {}
         self.handled = set()  # hazard nodes met on a way already written
         self.town_signs = town_signs or set()
+        self.signs_by_way = signs_by_way or {}
+        self.crossings_by_way = crossings_by_way or {}
+        self.extra_signs = self.extra_crossings = 0
         self.snapped = 0
         self.hazard_counts = [0] * len(HAZARD_NAMES)
         self.junction = junction
@@ -803,10 +827,15 @@ class SegmentBuilder(osmium.SimpleHandler):
             coords_all = [(loc.lat, loc.lon) for _, loc in nodes]
             flags = self.place.along(coords_all)
             signs = [k for k, (ref, _) in enumerate(nodes) if ref in self.town_signs]
+            mapped = bool(signs)
+            if not mapped and w.id in self.signs_by_way:
+                signs = sorted(len(nodes) - 1 - k if reversed_way else k for k in self.signs_by_way[w.id])
             snapped = snap_to_signs(flags, coords_all, signs)
             self.snapped += snapped != flags
+            self.extra_signs += not mapped and snapped != flags
             flags = snapped
         hazard_rows = self.hazard_rows(nodes, reversed_way)
+        crossings = self.crossings_by_way.get(w.id, ())
         along = [0.0]
         for k in range(1, len(nodes)):
             along.append(along[-1] + metres((nodes[k - 1][1].lat, nodes[k - 1][1].lon), (nodes[k][1].lat, nodes[k][1].lon)))
@@ -851,6 +880,11 @@ class SegmentBuilder(osmium.SimpleHandler):
                     )
                 # A hazard node shared by two pieces goes to the first one only (the last node of
                 # a piece is the first of the next, except at the end of the way).
+                for edge, (lat, lon) in crossings:
+                    if start <= (len(nodes) - 2 - edge if reversed_way else edge) < k:
+                        self.writer.hazard([HAZARD_LEVEL_CROSSING, seg_id, lat, lon, 0])
+                        self.hazard_counts[HAZARD_LEVEL_CROSSING] += 1
+                        self.extra_crossings += 1
                 for n in range(start, k + 1 if k == len(nodes) - 1 else k):
                     if n not in hazard_rows:
                         continue
@@ -877,8 +911,19 @@ def main():
     hazards = HazardNodes()
     if not only_check:
         hazards.apply_file(pbf, filters=[osmium.filter.KeyFilter("railway", "hazard", "traffic_sign", "highway")])
-    counter = JunctionCounter(hazards.kinds)
+    points, credits = None, {}
+    if "--sources" in sys.argv[3:] and not only_check:
+        from road_points import RoadPoints
+        from road_sources import read
+        sources = read(sys.argv[sys.argv.index("--sources") + 1])
+        credits = {k: v["credit"] for k, v in sources.items() if k in ("signs", "crossings")}
+        if credits:
+            points = RoadPoints(sources, hazards.crossings)
+        del sources
+    counter = JunctionCounter(hazards.kinds, points)
     counter.apply_file(pbf, locations=True, idx="flex_mem")
+    signs, crossings = points.matches() if points else ({}, {})
+    counter.points = points = None
     cells = counter.cells | street_blocks(counter.streets, STREET_CELLS)
     del counter.streets
     raw = len(cells)
@@ -891,17 +936,19 @@ def main():
         os.makedirs(out_dir, exist_ok=True)
         writer = TileWriter(out_dir)
     builder = SegmentBuilder(counter.junction, place, writer, check, hazards.kinds, hazards.town_signs, counter.arms, patrols,
-                             hazards.controls)
+                             hazards.controls, signs, crossings)
     builder.apply_file(pbf, locations=True, idx="flex_mem")
     if writer:
         builder.write_junctions()
         writer.close()
         if "--manifest" in sys.argv[3:]:
-            writer.write_manifest(sys.argv[sys.argv.index("--manifest") + 1])
+            writer.write_manifest(sys.argv[sys.argv.index("--manifest") + 1], credits)
         print(f"{writer.counts['segments']} segments ({builder.area_segments} avec la limite par défaut du lieu), {len(writer.files)} tiles")
         print("dangers sur les routes : " + ", ".join(f"{n} {name}" for n, name in zip(builder.hazard_counts, HAZARD_NAMES))
               + f" ({len(hazards.kinds)} nœuds balisés dans l'extrait)")
         print(f"panneaux d'agglomération : {len(hazards.town_signs)} dans l'extrait, {builder.snapped} routes calées dessus")
+        if credits:
+            print(f"compléments : routes calées sur les panneaux DSR {builder.extra_signs}, passages à niveau SNCF ajoutés {builder.extra_crossings}")
         print("carrefours (entraînement au permis), par route d'arrivée : "
               + ", ".join(f"{n} {name}" for n, name in zip(builder.junction_counts, JUNCTION_NAMES))
               + f" ({len(hazards.controls)} stops, cédez-le-passage et feux dans l'extrait)")

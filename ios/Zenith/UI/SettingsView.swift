@@ -199,7 +199,7 @@ struct SettingsView: View {
             SettingsSeparator()
             MenuRow(page: .sound, value: settings.voice ? "Voix" : "Bips seuls", icon: .voice, selected: selected, open: pick)
             SettingsSeparator()
-            MenuRow(page: .announced, value: told == 8 ? "Tout" : "Radars + \(told)", icon: .announced, selected: selected, open: pick)
+            MenuRow(page: .announced, value: told == 9 ? "Tout" : "Radars + \(told)", icon: .announced, selected: selected, open: pick)
             SettingsSeparator()
             MenuRow(page: .limits, value: settings.probationary ? "Jeune permis" : nil, icon: .limits, selected: selected, open: pick)
         }
@@ -237,10 +237,10 @@ struct SettingsView: View {
         }
     }
 
-    /** How many of the eight things besides the radars are said. */
+    /** How many optional alerts are enabled. */
     private var told: Int {
         [
-            settings.speeding, settings.dangerBeeps, settings.passResult, settings.zones, settings.hazards,
+            settings.speeding, settings.brake, settings.dangerBeeps, settings.passResult, settings.zones, settings.hazards,
             settings.possibleRadars, settings.patrols, settings.sayGps,
         ].filter { $0 }.count
     }
@@ -341,8 +341,16 @@ struct SettingsView: View {
     /** What is said besides the radars: each can be turned off, for those who want the radars only. */
     @ViewBuilder
     private var announced: some View {
-        SettingsGroup("Ta vitesse", footer: "Trop vite : à la vitesse où un radar flasherait (56 dans un 50, 96 dans un 90, 138 dans un 130).") {
+        SettingsGroup("Ta vitesse", footer: settings.earlySpeeding ? "Zenith te prévient dès 3 km/h au-dessus de la limite." :
+            "Le seuil d’alerte tient compte d’une marge estimée. Il est de 56 km/h pour 50, de 96 pour 90 et de 138 pour 130.") {
             SettingsToggleRow(icon: .speeding, title: "Excès de vitesse", text: "« Limite 80 » quand tu roules trop vite", on: settings.speeding) { settings.speeding = $0 }
+            SettingsSeparator()
+            SettingsToggleRow(
+                icon: .announced,
+                title: "Alerte « Ralentis »",
+                text: "Si ta vitesse atteint le seuil d’alerte près d’un radar, Zenith peut dire « Ralentis ». Couper ce signal et sa voix ne change ni les bips ni l’annonce du radar.",
+                on: settings.brake
+            ) { settings.brake = $0 }
             SettingsSeparator()
             SettingsToggleRow(
                 icon: .danger,
@@ -460,7 +468,7 @@ struct SettingsView: View {
             SettingsToggleRow(
                 icon: .early,
                 title: "Prévenir dès 3 km/h au-dessus",
-                text: "Dès 53 dans un 50, sans attendre la vitesse où un radar flashe",
+                text: "Pour une limite de 50 km/h, l’alerte commence dès 53 km/h.",
                 on: settings.earlySpeeding
             ) { settings.earlySpeeding = $0 }
         }
@@ -820,7 +828,9 @@ struct SettingsView: View {
 
     private var footer: some View {
         Text(verbatim: "Zenith \(updater.currentVersion)\nCartes © OpenFreeMap © OpenMapTiles © OpenStreetMap\n" +
-            "Radars et voitures radar : data.gouv.fr (Licence Ouverte), OpenStreetMap (ODbL), Lufop\n" +
+            "Radars et voitures radar · data.gouv.fr (Licence Ouverte), OpenStreetMap (ODbL), Lufop, Bruxelles Mobilité (CC0)\n" +
+            "Routes · SNCF Réseau (ODbL), ministère de l’Intérieur, DSR (Licence ouverte 2.0)\n" +
+            "Radars de Catalogne · Generalitat de Catalunya. Departament d’Interior i Seguretat Pública. Servei Català de Trànsit\n" +
             "Astuce : appui long sur le logo de l'accueil pour un trajet de démo.")
             .font(.system(size: 12))
             .lineSpacing(2)

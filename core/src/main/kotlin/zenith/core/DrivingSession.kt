@@ -88,7 +88,7 @@ class DrivingSession(
     private val matcher = MapMatcher(network)
     private val effective: (Int) -> Int = { SpeedRules.effectiveLimit(it, rules.raining, rules.probationary) }
     private val engine = AlertEngine(RadarIndex(radars), settings, effective)
-    private var zoneTracker = ZoneTracker(zones)
+    private val zoneTracker = ZoneTracker(zones)
     private val motion = MotionGate()
     private val hazards = HazardWatch()
     private val patrols = PatrolWatch()
@@ -102,13 +102,12 @@ class DrivingSession(
 
     /** Swaps in a newer radar list (e.g. after a pack download) without resetting the drive. */
     fun setRadars(radars: List<Radar>) {
-        engine.radars = RadarIndex(radars)
-        engine.rememberIgnored(radars)
+        engine.replaceRadars(radars)
     }
 
-    /** Swaps in newer control zones; the zone being driven is picked up again after a few fixes. */
+    /** A refresh never repeats the announcement of the zone being driven. */
     fun setZones(zones: List<ControlZone>) {
-        zoneTracker = ZoneTracker(zones)
+        zoneTracker.replace(zones)
     }
 
     /**
@@ -125,7 +124,7 @@ class DrivingSession(
         return before.copy(
             alerts = before.alerts.filterNot { engine.ignores(it.radar) },
             upcoming = before.upcoming?.takeUnless { engine.ignores(it.radar) },
-            section = before.section?.takeUnless { radar.type == RadarType.SECTION_END },
+            section = before.section?.takeUnless { engine.sectionMuted },
             events = emptyList(),
             practice = before.practice?.copy(buzzes = emptyList()),
             ignored = radar,
@@ -152,6 +151,8 @@ class DrivingSession(
 
     /** Processes one fix; null when the filter rejected it as an outlier. */
     fun process(fix: GpsFix): DriveSnapshot? {
+        // A delayed batch must not rewind the drive. A real fix may however supersede a coast estimate.
+        if (!fix.usable || lastRealFixMs?.let { fix.timeMs <= it } == true) return null
         last?.takeIf { it.estimated }?.let { guess ->
             // Out of the tunnel, away from the estimate (a jam inside, a slower drive) or long after
             // it stopped: the fix is right, and radars the estimate alone went past may still be ahead.
@@ -205,10 +206,10 @@ class DrivingSession(
         engine.possibleRadars = profile.possibleRadars
         val out = engine.step(state, road, net, motion = moving, shownKmh = shown, estimated = estimated, accuracyM = fix.accuracyM)
         // A phone at home next to a control itinerary must not enter it either.
-        val zone = if (moving == Motion.MOVING) zoneTracker.step(state) else zoneTracker.idle()
-        val radars = engine.radars
+        val zone = if (moving == Motion.MOVING) zoneTracker.step(state, road, net) else zoneTracker.idle()
         val (hazard, hazardEvents) = hazards.step(state.timeMs, out.path, moving == Motion.MOVING, state.speedMps * 3.6) { p ->
-            radars.near(p, HAZARD_RADAR_M).any { it.type == RadarType.LEVEL_CROSSING }
+            // A camera on the other approach or a side street never speaks for this crossing.
+            out.active.any { it.radar.type == RadarType.LEVEL_CROSSING && Geo.distanceM(p, it.radar.position) <= HAZARD_RADAR_M }
         }
         val (patrol, patrolEvents) = patrols.step(state.timeMs, state.position, road?.segment?.takeIf { sure }, moving == Motion.MOVING)
         val practiceStatus = if (practicing) {

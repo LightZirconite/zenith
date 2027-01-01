@@ -46,9 +46,19 @@ data class Radar(
     val reportedAtMs: Long? = null,
     val towardDeg: Double? = null,
     val axisDeg: Double? = null,
+    /** End camera of an identified section (absent from older packs). */
+    val sectionEndId: String? = null,
 ) {
     /** Some source says which way of the road it measures. */
     val senseKnown: Boolean get() = directionDeg != null || towardDeg != null
+
+    /** Undated, expired and future reports cannot establish that a mobile camera is there now. */
+    fun currentAt(nowMs: Long, maxAgeMs: Long = MOBILE_MAX_AGE_MS): Boolean =
+        !type.mobile || (reportedAtMs != null && nowMs - reportedAtMs in 0..maxAgeMs)
+
+    companion object {
+        const val MOBILE_MAX_AGE_MS = 3 * 3_600_000L
+    }
 }
 
 class RadarIndex(radars: Collection<Radar>) {
@@ -60,4 +70,7 @@ class RadarIndex(radars: Collection<Radar>) {
 
     fun near(p: LatLon, radiusM: Double): List<Radar> =
         index.query(BBox.around(p, radiusM)).filter { Geo.distanceM(p, it.position) <= radiusM }
+
+    fun currentNear(p: LatLon, radiusM: Double, nowMs: Long): List<Radar> =
+        near(p, radiusM).filter { it.currentAt(nowMs) }
 }

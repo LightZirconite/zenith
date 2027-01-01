@@ -2,10 +2,64 @@ package zenith.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DataPacksTest {
     private val tileText = javaClass.getResource("/demo/roads_85_19.json")!!.readText()
+
+    @Test
+    fun `a border change keeps the newer camera and the home zones and date`() {
+        val camera = Radar("shared", LatLon(42.4, 3.0), RadarType.FIXED, 70)
+        val updated = camera.copy(limitKmh = 80)
+        val zone = ControlZone("Z", listOf(camera.position, LatLon(42.5, 3.0)))
+        val home = RadarData(listOf(camera, camera.copy(id = "here")), listOf(zone), 100L)
+        val away = RadarData(listOf(updated, updated.copy(id = "there")), emptyList(), 200L)
+        val combined = home.withAbroad(away)
+        assertEquals(3, combined.radars.size)
+        assertEquals(setOf("here", "there", "shared"), combined.radars.map { it.id }.toSet())
+        assertEquals(updated, combined.radars.single { it.id == "shared" })
+        assertEquals(home.zones, combined.zones)
+        assertEquals(home.generatedMs, combined.generatedMs)
+        for (day in listOf(null, 50L, 100L)) {
+            assertEquals(camera, home.withAbroad(away.copy(generatedMs = day)).radars.single { it.id == "shared" })
+        }
+    }
+
+    @Test
+    fun `malformed points and duplicate identifiers stay out of spatial indexes`() {
+        val pack = RadarPack.parseAll(
+            """{"radars":[null,{"id":"","lat":45,"lon":3,"type":"FIXED"},{"id":"empty","lat":0,"lon":0,"type":"FIXED"},
+                {"id":"a","lat":"NaN","lon":3,"type":"FIXED"},{"id":"a","lat":45,"lon":181,"type":"FIXED"},
+                {"id":"a","lat":45,"lon":3,"type":"SECTION_START","end":"b","dir":-90,"len":-1,"limit":500},
+                {"id":"a","lat":45,"lon":4,"type":"FIXED"}],
+                "zones":[{"id":"bad","pts":[45,3,46,80]},{"id":"bad","pts":[45,"NaN",46,3]},
+                {"id":"point","pts":[45,3,45,3]},
+                {"id":"ok","pts":[45,3,45.1,3]},{"id":"ok","pts":[45,3,45.2,3]}]}""",
+        )
+        val start = pack.radars.single()
+        assertEquals("b", start.sectionEndId)
+        assertNull(start.directionDeg)
+        assertNull(start.limitKmh)
+        assertNull(start.sectionLengthM)
+        assertEquals("ok", pack.zones.single().id)
+    }
+
+    @Test
+    fun `a damaged or older update cannot replace the last usable list`() {
+        fun text(size: Int, day: Int, zones: Boolean = true): String {
+            val rows = (1..size).joinToString(",") { """{"id":"r-$it","type":"FIXED","lat":45,"lon":3}""" }
+            val line = if (zones) """{"id":"Z","pts":[45,3,45.1,3]}""" else ""
+            return """{"generated":"2026-12-${day}T08:00:00+00:00","radars":[$rows],"zones":[$line]}"""
+        }
+        val cached = RadarPack.forUse(text(10, 15))
+        assertFailsWith<IllegalArgumentException> { RadarPack.forUse(text(0, 16)) }
+        assertFailsWith<IllegalArgumentException> { RadarPack.forUse(text(10, 14), cached) }
+        assertFailsWith<IllegalArgumentException> { RadarPack.forUse(text(8, 16), cached) }
+        assertFailsWith<IllegalArgumentException> { RadarPack.forUse(text(10, 16, false), cached) }
+        assertEquals(9, RadarPack.forUse(text(9, 16), cached).radars.size)
+    }
 
     @Test
     fun `parses a radar pack and skips unknown types`() {

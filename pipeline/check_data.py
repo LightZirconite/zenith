@@ -22,7 +22,7 @@ import os
 import sys
 from collections import Counter
 
-from build_radars import angle_diff, distance, family, flag, france_tiles, in_france, summary
+from build_radars import OFFICIAL_TYPES, angle_diff, distance, family, flag, france_tiles, in_france, summary, valid_point, valid_zone
 
 # Shares lost beyond which a file is refused.
 MAX_LOSS = 0.10
@@ -38,6 +38,8 @@ CHANGED_MIN = 20
 MAX_MEAN_SHIFT = 3  # km/h, average limit of the roads that have one
 # The same camera, whatever its id has become (as TWIN_M in build_radars.py).
 SAME_M = 150
+MOBILE_TYPES = {"MOBILE", "MOBILE_VEHICLE", "POLICE"}
+RADAR_TYPES = set(OFFICIAL_TYPES.values()) | MOBILE_TYPES | {"WORKZONE", "SECTION_START"}
 
 FLOORS = {
     "france": {"radars": 8_000, "FIXED": 5_000, "RED_LIGHT": 900, "DISCRIMINANT": 400, "SECTION_END": 180,
@@ -123,10 +125,45 @@ def compare(verdict, old, new):
     return len(lost)
 
 
-def check_pack(verdict, which, previous, current, keep=lambda r: True):
+def check_pack(verdict, which, previous, current, ids, ends, keep):
     """One published pack of radars against the previous one."""
+    invalid = 0
+    for r in current["radars"]:
+        if not isinstance(r, dict):
+            invalid += 1
+            continue
+        rid = r.get("id")
+        if (not isinstance(rid, str) or not rid.strip() or rid in ids or
+                not isinstance(r.get("type"), str) or r["type"] not in RADAR_TYPES or
+                not valid_point(r.get("lat"), r.get("lon")) or
+                sum(k in r for k in ("dir", "toward", "axis")) > 1 or
+                any(key in r and not (type(r[key]) in (int, float) and 0 <= r[key] <= maximum)
+                    for key, maximum in (("dir", 360), ("toward", 360), ("axis", 180))) or
+                ("len" in r and not (type(r["len"]) in (int, float) and math.isfinite(r["len"]) and r["len"] > 0)) or
+                ("limit" in r and not (type(r["limit"]) is int and 5 <= r["limit"] <= 130))):
+            invalid += 1
+        else:
+            ids.add(rid)
+        if "end" in r and (r.get("type") != "SECTION_START" or not isinstance(r["end"], str) or r["end"] not in ends):
+            verdict.reasons.append(f"{rid} : fin de tronçon absente ou invalide")
+    if invalid:
+        verdict.reasons.append(f"{invalid} radars avec identifiant en double ou données invalides")
+        return [f"{invalid} radars invalides"]
+    zone_ids = set()
+    for zone in current.get("zones", []):
+        if not isinstance(zone, dict):
+            invalid += 1
+            continue
+        zid, pts = zone.get("id"), zone.get("pts")
+        if (not isinstance(zid, str) or not zid.strip() or zid in zone_ids or not isinstance(pts, list) or
+                len(pts) % 2 or not valid_zone(list(zip(pts[::2], pts[1::2])))):
+            invalid += 1
+        else:
+            zone_ids.add(zid)
+    if invalid:
+        verdict.reasons.append(f"{invalid} itinéraires de contrôle en double ou invalides")
     # Reports of mobile radars come and go by nature.
-    listed = lambda doc: [r for r in doc["radars"] if r["type"] != "MOBILE" and keep(r)]
+    listed = lambda doc: [r for r in doc["radars"] if r["type"] not in MOBILE_TYPES and keep(r)]
     items = lambda rs: [(r["id"], (r["lat"], r["lon"]), family(r["type"])) for r in rs]
     new, zones = listed(current), len(current.get("zones", []))
     counts = Counter(r["type"] for r in new)
@@ -160,12 +197,16 @@ def check_radars(previous, current, manifest, previous_abroad=None, abroad=None)
         sys.exit(f"::error::{manifest} absent ou illisible : liste des tuiles de France inconnue")
     # The previous pack may still hold radars now published apart.
     home = lambda r: in_france(r["lat"], r["lon"], tiles)
-    verdict = Verdict(os.path.basename(current))
-    report(verdict, check_pack(verdict, "france", load_previous(previous), load(current), home))
-    verdicts = [verdict]
+    packs = [("france", current, previous, load(current), home)]
     if abroad:
-        verdict = Verdict(os.path.basename(abroad))
-        report(verdict, check_pack(verdict, "abroad", load_previous(previous_abroad), load(abroad)))
+        packs.append(("abroad", abroad, previous_abroad, load(abroad), lambda r: True))
+    # A border may split a pair of cameras between the two files.
+    ends = {r["id"] for _, _, _, doc, _ in packs for r in doc["radars"]
+            if isinstance(r, dict) and r.get("type") == "SECTION_END" and isinstance(r.get("id"), str)}
+    ids, verdicts = set(), []
+    for which, path, old, doc, keep in packs:
+        verdict = Verdict(os.path.basename(path))
+        report(verdict, check_pack(verdict, which, load_previous(old), doc, ids, ends, keep))
         verdicts.append(verdict)
     return verdicts
 

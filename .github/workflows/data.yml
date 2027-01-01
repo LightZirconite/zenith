@@ -51,7 +51,7 @@ jobs:
         run: |
           mkdir -p previous
           assets=$(scripts/release_assets.sh data)
-          for name in osm_radars.json manifest.json; do
+          for name in osm_radars.json manifest.json road_sources.json.gz; do
             if grep -qx "$name" <<< "$assets"; then gh release download data -p "$name" -D previous; fi
           done
 
@@ -62,7 +62,7 @@ jobs:
           # gave up), or stops sending without closing (14/12/2026: three hours lost, until the job's
           # limit): under 100 kB/s for two minutes, the download is cut and tried again.
           curl -sSL --fail --retry 8 --retry-delay 90 --retry-all-errors --connect-timeout 30 --speed-limit 100000 --speed-time 120 -o france.osm.pbf https://download.geofabrik.de/europe/france-latest.osm.pbf
-          osmium tags-filter france.osm.pbf w/highway n/highway=speed_camera r/type=enforcement \
+          osmium tags-filter france.osm.pbf w/highway w/railway=rail n/highway=speed_camera r/type=enforcement \
             wr/landuse=residential,retail,commercial -o drive.osm.pbf
           # Towns and communes, to read the official "from A to B" of each radar (build_radars.py
           # text_heading): their own small extract, without the boundaries' ways (-R), which the
@@ -73,6 +73,9 @@ jobs:
 
       - name: OSM radars
         run: python pipeline/build_radars.py osm drive.osm.pbf out/osm_radars.json places.osm.pbf
+
+      - name: Official crossings, town signs and regional cameras
+        run: python pipeline/road_sources.py out/road_sources.json.gz previous/road_sources.json.gz
 
       # Where and when the private radar cars keep driving (build_patrols.py), from the official
       # measurements: hundreds of megabytes, read again only when the dataset changes. Best
@@ -103,7 +106,7 @@ jobs:
         run: |
           patrols=()
           if [ -s out/patrols.json.gz ]; then patrols=(--patrols out/patrols.json.gz); fi
-          python pipeline/build_roads.py drive.osm.pbf out/tiles --manifest out/manifest.json "${patrols[@]}"
+          python pipeline/build_roads.py drive.osm.pbf out/tiles --manifest out/manifest.json --sources out/road_sources.json.gz "${patrols[@]}"
 
       # Nothing is sent before everything has been checked: phones fetch these files by themselves.
       - name: Check
@@ -120,7 +123,7 @@ jobs:
               --notes "Radars (data.gouv.fr et radars.securite-routiere.gouv.fr, Licence Ouverte + OpenStreetMap, ODbL + Lufop) et limitations de vitesse (OpenStreetMap, ODbL). Mis à jour automatiquement." \
               || gh release view data >/dev/null  # a listing hiccup above: the release was there all along
           fi
-          scripts/release_upload.sh data out/osm_radars.json
+          scripts/release_upload.sh data out/osm_radars.json out/road_sources.json.gz
           scripts/release_upload.sh data out/tiles/*.json.gz
           # After the tiles, once they are all there: it tells the phones which ones were rebuilt.
           scripts/release_upload.sh data out/manifest.json
@@ -213,13 +216,14 @@ jobs:
           # A listing that fails stops the job (retried first), never taken for "nothing there".
           assets=$(scripts/release_assets.sh data)
           gh release download data -p osm_radars.json -p manifest.json -D out
+          if grep -qx road_sources.json.gz <<< "$assets"; then gh release download data -p road_sources.json.gz -D out; fi
           if grep -qx osm_abroad.json <<< "$assets"; then gh release download data -p osm_abroad.json -D out; fi
           if grep -qx radars.json <<< "$assets"; then gh release download data -p radars.json -O out/previous_radars.json; fi
           if grep -qx radars_abroad.json <<< "$assets"; then gh release download data -p radars_abroad.json -O out/previous_abroad.json; fi
           if grep -qx official.json <<< "$assets"; then gh release download data -p official.json -D out; fi
           pipeline/lufop_db.sh fetch out/lufop.json
           python pipeline/build_radars.py merge out/osm_radars.json out/lufop.json out/radars.json out/official.json --france out/manifest.json --abroad out/radars_abroad.json \
-            --osm-abroad out/osm_abroad.json
+            --osm-abroad out/osm_abroad.json --sources out/road_sources.json.gz
 
       - name: Publish radars
         if: hashFiles('out/radars.json') != ''

@@ -36,7 +36,17 @@ class HazardWatch {
         val events = ArrayList<AlertEvent>(1)
         var shown: Found? = found.firstOrNull { it.key == shownKey }
         if (moving) {
-            val next = found.firstOrNull { it.distanceM <= rangeM(speedKmh) && !alreadySaid(it) && worth(it, speedKmh, hasRadarNear) }
+            val next = found.firstOrNull { f ->
+                when {
+                    f.distanceM > rangeM(speedKmh) || alreadySaid(f) -> false
+                    f.kind == HazardKind.LEVEL_CROSSING && hasRadarNear(f.at) -> {
+                        // The radar may be passed a few metres before the rails.
+                        said += Said(f.key, f.kind, f.at, nowMs)
+                        false
+                    }
+                    else -> f.kind != HazardKind.CURVE || speedKmh >= CURVE_MIN_KMH
+                }
+            }
             if (next != null) {
                 said += Said(next.key, next.kind, next.at, nowMs)
                 events += AlertEvent.Hazard(nowMs, next.kind, next.distanceM)
@@ -49,12 +59,6 @@ class HazardWatch {
 
     private fun alreadySaid(f: Found): Boolean =
         said.any { it.key == f.key || (it.kind == f.kind && Geo.distanceM(it.at, f.at) <= SAME_M) }
-
-    private fun worth(f: Found, speedKmh: Double, hasRadarNear: (LatLon) -> Boolean): Boolean = when (f.kind) {
-        HazardKind.LEVEL_CROSSING -> !hasRadarNear(f.at)
-        HazardKind.CURVE -> speedKmh >= CURVE_MIN_KMH
-        HazardKind.CHILDREN -> true
-    }
 
     /** Every hazard of the path in the travel direction, from the car up to [maxM], nearest first. */
     private fun ahead(path: List<HorizonStep>, maxM: Double): List<Found> {

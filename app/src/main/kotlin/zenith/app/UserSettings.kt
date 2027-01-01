@@ -26,6 +26,7 @@ data class SettingsState(
     val soundChoice: SoundChoice = SoundChoice.AUTO,
     /** "Limite 80" when too fast for the road; off: the radars only. */
     val speeding: Boolean = true,
+    val brake: Boolean = true,
     /** Too fast from 3 km/h over the limit, instead of from the speed a radar flashes at. */
     val earlySpeeding: Boolean = false,
     /** After a radar or a section: "flash probable", the average. */
@@ -82,7 +83,7 @@ data class SettingsState(
         get() = DriverProfile(probationary = probationary, raining = raining, earlySpeeding = earlySpeeding, possibleRadars = possibleRadars)
 
     val announce: AnnouncePrefs
-        get() = AnnouncePrefs(speeding = speeding, passResult = passResult, zones = zones, hazards = hazards, patrols = patrols)
+        get() = AnnouncePrefs(speeding = speeding, passResult = passResult, zones = zones, hazards = hazards, patrols = patrols, brake = brake)
 
     /** Zenith starts by itself as soon as the phone rides ([Motion]), and not only with the paired car. */
     val motionWanted: Boolean get() = autoStart && !(carOnly && cars.isNotEmpty())
@@ -121,6 +122,7 @@ object UserSettings {
             voice = p.getBoolean("voice", true),
             soundChoice = SoundChoice.entries.firstOrNull { it.name == p.getString("sound_choice", null) } ?: SoundChoice.AUTO,
             speeding = p.getBoolean("say_speeding", true),
+            brake = p.getBoolean("say_brake", true),
             earlySpeeding = p.getBoolean("early_speeding", false),
             passResult = p.getBoolean("say_pass", true),
             zones = p.getBoolean("say_zones", true),
@@ -165,6 +167,7 @@ object UserSettings {
             putBoolean("voice", next.voice)
             putString("sound_choice", next.soundChoice.name)
             putBoolean("say_speeding", next.speeding)
+            putBoolean("say_brake", next.brake)
             putBoolean("early_speeding", next.earlySpeeding)
             putBoolean("say_pass", next.passResult)
             putBoolean("say_zones", next.zones)

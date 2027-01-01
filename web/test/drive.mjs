@@ -83,6 +83,63 @@ assert.equal(notice.update('demo-1',false),'NONE')
 assert.equal(releaseText('## Corrections\n- bips\n## Nouveautés\n- essai\n- essai'),'Nouveautés\n• Essai\n\nCorrections\n• Bips')
 assert.equal(releaseText('- voir [le guide](https://example.org/)'),'Nouveautés\n• Voir le guide')
 const data = new WebData()
+const cached = new WebData()
+const radarList = (day, count) => JSON.stringify({
+    generated:'2026-12-' + day + 'T09:00:00+00:00',
+    radars:Array.from({length:count}, (_,i) => ({id:'a'+i,type:'FIXED',lat:45+i*.001,lon:3})),
+})
+assert.equal(cached.radars(radarList(15,10),false).count,10)
+assert.throws(() => cached.radars(radarList(16,0),false))
+assert.throws(() => cached.radars(radarList(16,1),false))
+assert.throws(() => cached.radars(radarList(14,10),false))
+assert.equal(cached.radars(radarList(12,2).replaceAll('"id":"a','"id":"b'),true).count,12)
+assert.equal(cached.radars(radarList(16,10),false).count,12)
+assert.equal(cached.radars(radarList(16,2),true).count,10, 'Une caméra déplacée dans l’autre liste reste unique')
+// Drive across the border without a foreign list, then with a usable but stale one.
+{
+    const fetch = globalThis.fetch, now = Date.now
+    let time = now(), requests = 0, online = false, count
+    try {
+        globalThis.self = globalThis
+        const {sources} = await import('../build/site/data.js')
+        Date.now = () => time
+        globalThis.fetch = async url => {
+            if (url.endsWith('manifest.json')) return Response.json({tiles:{home:1}})
+            if (url.endsWith('radars.json.gz')) return new Response(radarList(15,10))
+            assert.ok(url.endsWith('radars_abroad.json.gz'))
+            requests++
+            return online ? new Response(radarList(15,2).replaceAll('"id":"a','"id":"b')) : Response.error()
+        }
+        const db = sources(new WebData(), stats => { count = stats.count }, () => {})
+        await db.refresh(false)
+        db.around(41.38,2.1,45)
+        await new Promise(resolve => setImmediate(resolve))
+        assert.ok(db.retry, 'Une liste étrangère manquante doit être redemandée')
+        online = true
+        time += 60000
+        await db.refresh(false)
+        assert.equal(count,12)
+        assert.equal(db.retry,false)
+        online = false
+        time += 8*86400000
+        await db.refresh(false)
+        assert.equal(count,12)
+        assert.equal(db.retry,false, 'La liste étrangère reste disponible après une panne')
+        time += 60000
+        await db.refresh(false)
+        assert.equal(requests,3, 'Ne pas recharger une copie de secours à chaque minute')
+        time += 9*60000
+        assert.ok(db.retry)
+        online = true
+        await db.refresh(false)
+        assert.equal(requests,4)
+        assert.equal(db.retry,false)
+    } finally {
+        globalThis.fetch = fetch
+        Date.now = now
+        delete globalThis.self
+    }
+}
 const unit = (practice=false, resume=null, events=[]) => new WebDrive(data,settings,demo,practice,start,resume,e=>events.push(e))
 
 assert.equal(layout(390,844,'STOPPED').ring,118)
@@ -92,8 +149,8 @@ assert.equal(flightAudio(1).length,88200)
 for (const name of audioOptions().sample) assert.ok(sounds['voice/'+name])
 
 // Drive the actual Kotlin/JS build through the same D 107 as DemoDriveTest.
-function replay(practice) {
-    const events = [], views = [], session = unit(practice,null,events)
+function replay(practice, prefs=settings) {
+    const events = [], views = [], session = new WebDrive(data,prefs,demo,practice,start,null,e=>events.push(e))
     for (let second=0;second<280;second++) {
         const now = start+second*1000
         session.tick(now)
@@ -116,6 +173,11 @@ for (const state of ['APPROACH','SLOW_DOWN','SECTION','PASSED','HAZARD','NOTE'])
 assert.equal(events.filter(e=>e.cue === 'passed').length,3)
 assert.ok(events.some(e=>e.type === 'beep'))
 assert.ok(events.some(e=>e.cue === 'brake'))
+const quiet = replay(false,{...settings,brake:false})
+assert.ok(!quiet.events.some(e=>e.cue === 'brake'))
+assert.ok(quiet.events.some(e=>e.type === 'beep'))
+assert.deepEqual(quiet.events.filter(e=>e.cue === 'approach'),events.filter(e=>e.cue === 'approach'))
+assert.deepEqual(quiet.views.map(s=>s.island.state),views.map(s=>s.island.state))
 for (const evt of events.filter(e=>e.type === 'say')) {
     assert.ok(sounds['tones/'+evt.cue])
     for (const name of evt.clips || []) assert.ok(sounds['voice/'+name],name)

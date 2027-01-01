@@ -841,7 +841,8 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
     /** Licence, rain and "too fast" rules, and what is announced, follow the settings during the drive. */
     private func applyProfile() {
         Bridge.shared.setAnnounce(
-            speeding: settings.speeding, passResult: settings.passResult, zones: settings.zones, hazards: settings.hazards, patrols: settings.patrols
+            speeding: settings.speeding, passResult: settings.passResult, zones: settings.zones, hazards: settings.hazards,
+            patrols: settings.patrols, brake: settings.brake
         )
         let p = (settings.probationary, settings.raining, settings.earlySpeeding, settings.possibleRadars)
         if let a = appliedProfile, a == p { return }
@@ -865,7 +866,7 @@ final class DriveEngine: NSObject, CLLocationManagerDelegate {
         let due = lastNearbyMs == 0 || s.timeMs - lastNearbyMs >= 3_000
         if due {
             lastNearbyMs = s.timeMs
-            let radars = radarIndex.map { Bridge.shared.nearbyRadars(index: $0, lat: s.position.lat, lon: s.position.lon, radiusM: 3_000).map(RadarInfo.init) } ?? []
+            let radars = radarIndex.map { Bridge.shared.nearbyRadars(index: $0, lat: s.position.lat, lon: s.position.lon, radiusM: 3_000, nowMs: s.timeMs).map(RadarInfo.init) } ?? []
             let zones = radarData.map { Bridge.shared.nearbyZones(data: $0, lat: s.position.lat, lon: s.position.lon, marginM: 4_000).map(ZoneInfo.init) } ?? []
             nearby = (radars, zones)
             patrols = Bridge.shared.patrolRoads(network: roadNetwork(), lat: s.position.lat, lon: s.position.lon, radiusM: 3_000, nowMs: Self.nowMs()).map(RoadLine.init)

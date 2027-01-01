@@ -41,23 +41,37 @@ class ZoneTracker(
 ) {
     private class Match(val zone: ControlZone, val remainingM: Double)
 
-    private val index = GridIndex<Pair<ControlZone, Int>>(cellDeg = 0.01)
+    private var indexed = zones
+    private var index = buildIndex(zones)
     private var current: Match? = null
     private var pendingId: String? = null
     private var pendingCount = 0
     private var misses = 0
     private val leftAtMs = HashMap<String, Long>()
 
-    init {
+    private fun buildIndex(zones: Collection<ControlZone>): GridIndex<Pair<ControlZone, Int>> {
+        val result = GridIndex<Pair<ControlZone, Int>>(cellDeg = 0.01)
         for (z in zones) {
-            for (k in 0 until z.points.size - 1) index.insert(BBox.of(listOf(z.points[k], z.points[k + 1])), z to k)
+            for (k in 0 until z.points.size - 1) result.insert(BBox.of(listOf(z.points[k], z.points[k + 1])), z to k)
         }
+        return result
     }
 
-    fun step(state: KinematicState): ZoneStep {
+    /** A refresh can add unrelated zones. Keep entry confirmations and the current itinerary. */
+    fun replace(zones: Collection<ControlZone>) {
+        if (indexed == zones) return
+        index = buildIndex(zones)
+        indexed = zones
+        current = current?.let { old ->
+            zones.firstOrNull { it.id == old.zone.id }?.let { Match(it, old.remainingM.coerceAtMost(it.lengthM)) }
+        }
+        if (pendingId != null && zones.none { it.id == pendingId }) pendingId = null
+    }
+
+    fun step(state: KinematicState, road: RoadCandidate? = null, network: RoadNetwork? = null): ZoneStep {
         val now = state.timeMs
         val heading = state.headingDeg.takeIf { state.speedMps > MIN_SPEED_MPS }
-        val match = heading?.let { match(state.position, it) }
+        val match = heading?.let { match(state.position, it, road, network) }
         val events = mutableListOf<AlertEvent>()
         val cur = current
         if (cur != null) {
@@ -92,7 +106,7 @@ class ZoneTracker(
     }
 
     /** Closest zone the car runs along, either way, with the distance left to its end. */
-    private fun match(p: LatLon, heading: Double): Match? {
+    private fun match(p: LatLon, heading: Double, road: RoadCandidate?, network: RoadNetwork?): Match? {
         val frame = LocalFrame(p)
         var best: Match? = null
         var bestD = maxDistanceM
@@ -102,7 +116,8 @@ class ZoneTracker(
             val len2 = ab.dot(ab)
             if (len2 == 0.0) continue
             val t = ((Vec2(0.0, 0.0) - a).dot(ab) / len2).coerceIn(0.0, 1.0)
-            val d = (a + ab * t).length()
+            val closest = a + ab * t
+            val d = closest.length()
             if (d > bestD) continue
             val along = Geo.headingDiffDeg(heading, ab.headingDeg())
             val forward = when {
@@ -110,6 +125,15 @@ class ZoneTracker(
                 180 - along <= headingToleranceDeg -> false
                 else -> continue
             }
+            // A simplified zone can cut a bend. Reject a parallel street only with both roads
+            // clearly identified, and never distinguish the two carriageways of the same road.
+            if (d >= 20 && network != null && road != null && road.distanceM <= 8 && !road.segment.name.isNullOrBlank() &&
+                Geo.headingDiffDeg(heading, road.bearingDeg) <= 25 &&
+                network.candidates(frame.toLatLon(closest), 7.0).any {
+                    it.segment.id != road.segment.id && !it.segment.name.isNullOrBlank() && it.segment.name != road.segment.name &&
+                        Geo.headingDiffDeg(it.bearingDeg, heading) <= 25
+                }
+            ) continue
             val offset = zone.cumulative[k] + t * (zone.cumulative[k + 1] - zone.cumulative[k])
             best = Match(zone, if (forward) zone.lengthM - offset else offset)
             bestD = d

@@ -9,6 +9,8 @@ internal class MinHeap<T>(private val comparator: Comparator<in T>) {
 
     fun isNotEmpty() = items.isNotEmpty()
 
+    fun peek(): T = items[0]
+
     operator fun plusAssign(item: T) {
         items.add(item)
         var k = items.size - 1

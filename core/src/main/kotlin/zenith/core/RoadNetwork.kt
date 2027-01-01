@@ -2,9 +2,13 @@ package zenith.core
 
 /**
  * How a speed limit was obtained, from most to least trustworthy. [AREA]: no tag at all, French
- * default of the place (50 in a built-up area, 80 outside), shown but never spoken.
+ * default of the place. AREA and INFERRED may be displayed but cannot establish a radar limit.
  */
-enum class LimitSource { EXPLICIT, IMPLICIT, INFERRED, AREA }
+enum class LimitSource {
+    EXPLICIT, IMPLICIT, INFERRED, AREA;
+
+    val reliable: Boolean get() = this == EXPLICIT || this == IMPLICIT
+}
 
 /** A danger of the road worth a word, from OSM ([label] shown, [spoken] said). */
 enum class HazardKind(val label: String, val spoken: String) {
@@ -166,7 +170,7 @@ class RoadNetwork(segments: Collection<RoadSegment>) {
         val frame = LocalFrame(p)
         val out = mutableListOf<RoadCandidate>()
         for (s in index.query(BBox.around(p, radiusM))) {
-            val proj = project(frame, s) ?: continue
+            val proj = s.project(frame) ?: continue
             if (proj.distance > radiusM) continue
             out += RoadCandidate(s, true, proj.offset, proj.distance, proj.bearing, proj.point)
             if (!s.oneway) {
@@ -175,31 +179,34 @@ class RoadNetwork(segments: Collection<RoadSegment>) {
         }
         return out
     }
+}
 
-    private class Projection(val offset: Double, val distance: Double, val bearing: Double, val point: LatLon)
+/** The location along the segment, the lateral error, the road heading and the projected point. */
+internal class RoadProjection(val offset: Double, val distance: Double, val bearing: Double, val point: LatLon)
 
-    /** Closest point of [s] to the frame origin, with forward offset and bearing. */
-    private fun project(frame: LocalFrame, s: RoadSegment): Projection? {
-        var best: Projection? = null
-        var along = 0.0
-        val pts = s.points.map(frame::toXY)
-        for (i in 0 until pts.size - 1) {
-            val a = pts[i]
-            val ab = pts[i + 1] - a
-            val len2 = ab.dot(ab)
+/** Closest point to the frame origin, shared by live fixes and point hazards in a tile. */
+internal fun RoadSegment.project(frame: LocalFrame): RoadProjection? {
+    var best: RoadProjection? = null
+    var along = 0.0
+    var a = frame.toXY(points.first())
+    for (i in 1 until points.size) {
+        val b = frame.toXY(points[i])
+        val ab = b - a
+        val len2 = ab.dot(ab)
+        if (len2 > 0) {
             val len = kotlin.math.sqrt(len2)
-            if (len2 == 0.0) continue
-            val t = ((Vec2(0.0, 0.0) - a).dot(ab) / len2).coerceIn(0.0, 1.0)
+            val t = (-a.dot(ab) / len2).coerceIn(0.0, 1.0)
             val q = a + ab * t
             val d = q.length()
             if (best == null || d < best.distance) {
-                best = Projection(along + t * len, d, ab.headingDeg(), frame.toLatLon(q))
+                best = RoadProjection(along + t * len, d, ab.headingDeg(), frame.toLatLon(q))
             }
             along += len
         }
-        // Planar lengths differ slightly from haversine lengths; rescale offsets to the latter.
-        return best?.let { if (along > 0) Projection(it.offset * s.lengthM / along, it.distance, it.bearing, it.point) else it }
+        a = b
     }
+    // Planar lengths differ slightly from haversine lengths; rescale offsets to the latter.
+    return best?.let { RoadProjection(it.offset * lengthM / along, it.distance, it.bearing, it.point) }
 }
 
 /** Sorts the positions [order] by [keys], equal keys kept in their order (merge sort, no boxing). */

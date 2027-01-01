@@ -120,8 +120,8 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
                 delay(RADARS_CHECK_MS)
                 continue
             }
-            runCatching { downloadRadars("radars.json", radarFile) }
-                .onSuccess { publishRadars() }
+            runCatching { downloadRadars("radars.json", radarFile, france) }
+                .onSuccess { publishRadars(it) }
                 // With a cached list the drive goes on with it: nothing to warn about.
                 .onFailure { if (radarFile.exists()) Log.w("Zenith", "data radars refresh", it) else fail("radars", it) }
             delay(RETRY_MS)
@@ -332,22 +332,31 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
         Json.parseToJsonElement(manifest.readText()).jsonObject.getValue("tiles").jsonObject.mapValues { (_, size) -> size.jsonPrimitive.longOrNull }
 
     private fun publishRadars() {
-        val pack = runCatching { RadarPack.parseAll(radarFile.readText()) }.onFailure {
+        val pack = runCatching { RadarPack.forUse(radarFile.readText()) }.onFailure {
             fail("radars", it)
             // A damaged cached list would look fresh for up to 4 h: gone, it is fetched again at once.
             radarFile.delete()
         }.getOrNull() ?: return
+        publishRadars(pack)
+    }
+
+    private fun publishRadars(pack: RadarData) {
         france = pack
         // How old the radars are, not when the file came: a broken data chain shows an orange dot.
         _status.update { it.copy(radarsUpdatedMs = pack.generatedMs ?: radarFile.lastModified(), radarError = null) }
         deliver()
     }
 
-    /** France's radars, with those abroad once loaded, to the drive. */
+    /** Both downloads run on IO. An older callback must not overwrite an already combined list. */
+    @Synchronized
     private fun deliver() {
-        val home = france ?: return
+        val home = france
         val away = abroad
-        val pack = if (away == null) home else RadarData(home.radars + away.radars, home.zones, home.generatedMs)
+        val pack = when {
+            away == null -> home ?: return
+            home == null -> away
+            else -> home.withAbroad(away)
+        }
         _status.update { it.copy(radarCount = pack.radars.size) }
         onRadars?.invoke(pack)
     }
@@ -361,17 +370,22 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
         if (abroadAsked || here.fileName in available) return
         abroadAsked = true
         scope.launch(Dispatchers.IO) {
-            // Tried until it is there (roaming data slow to come up after the border).
-            while (true) {
-                if (!abroadFile.exists() || age(abroadFile) > ABROAD_MAX_AGE_MS) {
-                    runCatching { downloadRadars("radars_abroad.json", abroadFile) }
-                        .onFailure { Log.w("Zenith", "data radars abroad", it) }
-                }
-                if (abroadFile.exists()) break
-                delay(RETRY_MS)
+            // Use even an old copy immediately. A present but corrupt file must not stop retries.
+            if (abroadFile.exists()) {
+                abroad = runCatching { RadarPack.forUse(abroadFile.readText()) }
+                    .onFailure { Log.w("Zenith", "data radars abroad", it) }.getOrNull()
+                if (abroad != null) deliver()
             }
-            abroad = runCatching { RadarPack.parseAll(abroadFile.readText()) }.onFailure { Log.w("Zenith", "data radars abroad", it) }.getOrNull()
-            deliver()
+            while (abroad == null || age(abroadFile) > ABROAD_MAX_AGE_MS) {
+                val pack = runCatching { downloadRadars("radars_abroad.json", abroadFile, abroad) }
+                    .onFailure { Log.w("Zenith", "data radars abroad", it) }.getOrNull()
+                if (pack != null) {
+                    abroad = pack
+                    deliver()
+                    break
+                }
+                delay(if (abroad == null) RETRY_MS else RADARS_CHECK_MS)
+            }
         }
     }
 
@@ -386,13 +400,15 @@ class DriveData(context: Context, private val scope: CoroutineScope) {
      * A radar list, from its compressed copy (four times smaller), else from the plain file, which the
      * data release always has. Kept plain on the phone.
      */
-    private fun downloadRadars(name: String, target: File) {
-        val valid = { file: File -> RadarPack.parseAll(file.readText()) }
+    private fun downloadRadars(name: String, target: File, previous: RadarData?): RadarData {
+        lateinit var pack: RadarData
+        val valid = { file: File -> pack = RadarPack.forUse(file.readText(), previous) }
         try {
             download("$name.gz", target, unzip = true, valid = valid)
         } catch (e: NotThere) {
             download(name, target, valid = valid)
         }
+        return pack
     }
 
     /** GitHub answered, without the file. */

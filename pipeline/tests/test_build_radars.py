@@ -1,7 +1,10 @@
 """Merge rules of build_radars.py: which way each radar measures, and what may not be lost."""
+import json
 import os
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import build_radars as b  # noqa: E402
@@ -22,11 +25,24 @@ def camera(rid, pos, direction, sure=True, kind="FIXED", limit=80):
 
 
 def merged(officials, cameras, sections=()):
-    # places: only so that directions() runs; "said" is given directly.
     return {r["id"]: r for r in b.merge(officials, cameras, list(sections), places={"X": []})}
 
 
 class Directions(unittest.TestCase):
+    def test_multiple_devices_and_opposite_approaches_in_the_same_relation(self):
+        nodes = [{"type": "node", "id": i, "lat": lat, "lon": lon} for i, (lat, lon) in
+                 enumerate([north(-150), north(150), HERE, north(0, 100)])]
+        relation = {"type": "relation", "id": 5, "tags": {"enforcement": "traffic_signals"},
+                    "members": [{"type": "node", "ref": i, "role": role}
+                                for i, role in enumerate(["from", "from", "device", "device"])]}
+        cameras, sections = b.osm_items(nodes + [relation])
+        self.assertEqual([(r["id"], r["type"], r["dir"]) for r in cameras], [(2, "RED_LIGHT", None), (3, "RED_LIGHT", None)])
+        self.assertEqual(sections, [])
+
+    def test_without_towns_a_camera_look_is_still_only_an_axis(self):
+        r, = b.merge([], [camera(12, HERE, 200, sure=False)], [])
+        self.assertEqual((r["dir"], r["axis"]), (None, 20))
+
     def test_two_cameras_facing_two_ways_are_two_radars(self):
         # fr-12553: one camera per carriageway, one official radar.
         out = merged([official()], [camera(1, north(5), 317.6), camera(2, north(-20), 136.6)])
@@ -83,9 +99,41 @@ class Directions(unittest.TestCase):
         end = official("fr-9", "SECTION_END", north(3_000))
         out = merged([end], [camera(1, north(3_000), 180)], [{"id": 7, "from": HERE, "to": north(3_000), "limit": 90}])
         self.assertEqual({r["type"] for r in out.values()}, {"SECTION_START", "SECTION_END"})
+        self.assertEqual(out["sec-r7"]["end"], "fr-9")
+
+    def test_section_references_its_generated_end(self):
+        out = merged([], [], [{"id": 7, "from": HERE, "to": north(3_000), "limit": 90}])
+        self.assertEqual(out["sec-r7"]["end"], "sec-r7-end")
 
 
 class Sources(unittest.TestCase):
+    def test_bad_positions_and_duplicates_cannot_poison_either_official_cache(self):
+        zone = {"id": "z", "pts": [HERE, north(500)]}
+        good = {"gouv": {"radars": [official(), official("fr-2")], "url": "old"},
+                "sr": {"radars": [official()], "zones": [zone]}}
+        for broken in ([official(pos=(float("nan"), 2)), official("fr-2")], [official(), official()]):
+            with tempfile.TemporaryDirectory() as folder:
+                path = os.path.join(folder, "old.json")
+                with open(path, "w", encoding="utf-8") as file:
+                    json.dump(good, file)
+                with patch.object(b, "official", return_value=(broken, "new")), patch.object(
+                    b, "securite_routiere", return_value=([official()], [{"id": "z", "pts": [HERE, (0, 0)]}])
+                ):
+                    gouv, url, _, zones = b.official_sources(path)
+                self.assertEqual((url, gouv, zones), ("old", good["gouv"]["radars"], [zone]))
+                with open(path, encoding="utf-8") as file:
+                    self.assertEqual(json.load(file)["gouv"]["url"], "old")
+
+    def test_urban_speed_camera_on_the_map_alone_keeps_both_directions(self):
+        data = [{"id": 321, "type": "urbain", "lat": 45, "lng": 5}]
+        with patch.object(b, "fetch", return_value=json.dumps(data)), patch.object(b, "sr_detail", return_value={"limit": 50}), \
+                patch.object(b.time, "sleep"):
+            sr, _ = b.securite_routiere(set(), set(), {})
+        for gouv in ([], [official("fr-321", limit=50)]):
+            radar = b.merge_official(gouv, sr)[0]
+            self.assertTrue(radar.get("both"))
+            self.assertIsNone(b.directions([dict(radar, said=90)])[0].get("toward"))
+
     def test_official_radars_are_never_folded(self):
         out = merged([official(), official("fr-2", pos=north(40))], [])
         self.assertEqual(set(out), {"fr-1", "fr-2"})

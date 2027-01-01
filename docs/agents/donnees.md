@@ -20,7 +20,7 @@ Fiche pour les agents : la fabrication des données (dossier `pipeline/`, workfl
 
 ## Les sources
 
-Chaque radar garde sa trace dans `src` (`gouv`, `sr`, `osm`, `lufop`, combinées par `+`).
+Chaque radar garde sa trace dans `src` (`gouv`, `sr`, `osm`, `lufop`, `sct`, `bxl`, combinées par `+`).
 
 | Source | Ce qu'elle apporte | Lue par |
 |---|---|---|
@@ -28,16 +28,20 @@ Chaque radar garde sa trace dans `src` (`gouv`, `sr`, `osm`, `lufop`, combinées
 | Carte Sécurité routière (`radars.securite-routiere.gouv.fr/radars/all?_format=json`, mêmes ids que data.gouv) | radars plus récents, longueurs de tronçon, itinéraires de contrôle, genre réel, texte du sens | `merge` |
 | OpenStreetMap France (extrait Geofabrik) | routes et limites, caméras et relations `enforcement` (sens, tronçons), villes, dangers | étape `osm`, `build_roads.py` |
 | OpenStreetMap de onze pays voisins | caméras et relations `enforcement` | tâche `abroad` |
+| Servei Català de Trànsit (SCT) | radars fixes de Catalogne et limites | `road_sources.py`, `merge` |
+| Bruxelles Mobilité (CC0) | caméras fixes sur les voiries régionales de Bruxelles | `road_sources.py`, `merge` |
+| Délégation à la sécurité routière (DSR) | panneaux d’entrée et sortie d’agglomération | `road_sources.py`, `build_roads.py` |
+| SNCF Réseau | passages à niveau ouverts aux voitures | `road_sources.py`, `build_roads.py` |
 | Lufop (clé de l'auteur) | ce qui manque ailleurs, confirmation, étranger | `harvest_lufop.py` |
 | Mesures des voitures radar privées (data.gouv `619f8727e07d975a56664c61`, Licence Ouverte) | routes et heures où elles reviennent | `build_patrols.py` |
 
-Licences à citer : OpenStreetMap (ODbL), data.gouv.fr (Licence Ouverte).
+Citer les [sources et licences](../README.md) dans les fichiers de données et la documentation.
 
 ## La chaîne de publication
 
 ### `data.yml` (routes, OSM, fusion)
 
-- Tâche des tuiles, groupe `data-tiles` (hors de `data-release`) : télécharge l'extrait France, filtre les routes, caméras et relations `enforcement` (`drive.osm.pbf`), fait un second petit extrait `places.osm.pbf` (`osmium tags-filter -R … n/place=city,town,village r/admin_level=8`), lance `build_radars.py osm`, `build_patrols.py fetch`, `build_roads.py`, contrôle le tout (`check_data.py osm` et `tiles`), puis publie `osm_radars.json`, les tuiles, `manifest.json` et `patrols.json.gz`. Les fichiers en ligne qui servent de comparaison sont lus au début, avant les deux heures de travail.
+- Tâche des tuiles, groupe `data-tiles` (hors de `data-release`) : télécharge l'extrait France, filtre les routes, voies ferrées (`w/railway=rail`), caméras et relations `enforcement` (`drive.osm.pbf`), fait un second petit extrait `places.osm.pbf` (`osmium tags-filter -R … n/place=city,town,village r/admin_level=8`), lance `build_radars.py osm`, `build_patrols.py fetch`, `road_sources.py` et `build_roads.py --sources …`, contrôle le tout (`check_data.py osm` et `tiles`), puis publie `osm_radars.json`, `road_sources.json.gz`, les tuiles, `manifest.json` et `patrols.json.gz`. Les fichiers en ligne qui servent de comparaison sont lus au début, avant les deux heures de travail.
 - `places.osm.pbf` est obligatoire : l'extrait des routes (`w/highway`) ne garde ni les nœuds `place` ni les communes. Sans lui, l'étape `osm` n'a lu que 69 villes et le texte officiel n'a donné un sens qu'à 2 radars. `-R` évite de tirer les contours des communes.
 - Tâche `abroad`, groupe `data-abroad`, une fois par mois (fichier de 28 jours ou plus, champ `generated`) : extraits Geofabrik de Belgique, Luxembourg, Pays-Bas, Allemagne, Suisse, Autriche, Italie, Monaco, Espagne, Andorre et Portugal, filtrés un par un, fusionnés, puis la même étape `osm` → `osm_abroad.json`. Tous les pays ou rien. Contrôlé par `check_data.py osm --abroad`.
 - Tâche de fusion, groupe `data-release` : `merge` puis `check_data.py radars`, publie `radars.json`, `official.json`, `radars_abroad.json` et les copies `.gz` des deux listes de radars, que les applis téléchargent.
@@ -81,13 +85,22 @@ Licences à citer : OpenStreetMap (ODbL), data.gouv.fr (Licence Ouverte).
 
 - Écrit `osm_radars.json` : caméras, relations `enforcement`, tronçons, et `places` (nœuds `place=city/town/village`, plus le centre de chaque commune).
 - **`direction=*` d'une caméra dit où elle regarde, pas le sens des voitures** (wiki OSM). Il est publié comme regard, jamais comme sens contrôlé.
-- Une relation `enforcement` donne le sens des voitures (`sure`) et le genre (`maxspeed`, `traffic_signals`, `average_speed`…). La fin d'un tronçon prend le sens du tronçon.
+- Une relation `enforcement` donne le sens des voitures (`sure`) et le genre (`maxspeed`, `traffic_signals`, `average_speed`…). Toutes les caméras de la relation comptent. Si plusieurs approches donnent des caps à plus de 90° l’un de l’autre, on garde les deux sens. Seule une paire de bornes sans ambiguïté définit un tronçon. La fin prend le sens du tronçon.
 - Identifiants stables : `osm-n<nœud>`, `sec-r<relation>`. Pas de numéros d'ordre, ils changeraient chaque semaine.
-- **Tronçons** : le sens n'est pas la ligne droite entre les deux caméras (faux sur un tronçon courbe). L'étape relève le sens de la route à chaque caméra (`from_dir`, `to_dir`) : la route qui passe par le nœud, dans le sens le plus proche de la ligne droite, à 75° au plus (`ROAD_CHORD_MAX_DEG`) ; sinon la ligne droite. La longueur est celle de la carte officielle quand elle dépasse la ligne droite, jusqu'à 1,5 fois (`SECTION_LEN_MAX_RATIO`).
+- **Tronçons** : le sens n'est pas la ligne droite entre les deux caméras (faux sur un tronçon courbe). L'étape relève le sens de la route à chaque caméra (`from_dir`, `to_dir`) : la route qui passe par le nœud, dans le sens le plus proche de la ligne droite, à 75° au plus (`ROAD_CHORD_MAX_DEG`) ; sinon la ligne droite. La clé `end` du début désigne la fin créée ou l’unique fin correspondante. La longueur est celle de la carte officielle quand elle dépasse la ligne droite, jusqu'à 1,5 fois (`SECTION_LEN_MAX_RATIO`).
+
+## Inventaires complémentaires (`road_sources.py`)
+
+- Une collecte hebdomadaire indépendante par source. Les deux fusions lisent les mêmes lignes normalisées dans `road_sources.json.gz` avec `--sources`. Aucune requête supplémentaire sur les appareils. Les [crédits et licences](../README.md) accompagnent les données, dont la date de modification SCT dans `sources.sct`.
+- Chaque liste doit conserver au moins 80 % de l’effectif précédent et atteindre le minimum de 150 radars catalans, 100 caméras bruxelloises, 12 000 passages ou 90 000 panneaux. En cas d’échec, garder la copie correspondante avec sa date, avertir et continuer les autres. Sans copie, la source manque à cette construction.
+- SCT publie des colonnes de largeur fixe en ETRS89 / UTM 31N. Conversion en latitude et longitude par `pyproj` dans le seul travail des tuiles. Garder les points kilométriques isolés et cohérents, jamais les plages ni un sens inventé. Après les autres sources, absorber les doublons jusqu’à 150 m, ou 250 m pour un fixe à la même limite (positions décalées). Compléter une limite absente à 80 m au plus.
+- Bruxelles Mobilité fournit les positions des caméras régionales, dont des points qui contrôlent aussi les feux. Garder les points actifs, sans en déduire une limite ou un sens. Fusionner à 150 m, y compris avec un feu déjà connu dont le genre est conservé.
+- `road_points.py` confronte les points aux voies OSM. En cas de routes concurrentes ou de croisement à des niveaux différents, s’abstenir. Les panneaux DSR EB10 et EB20 à 12 m au plus d’un sommet recalent uniquement une transition de zone bâtie déjà présente, si le chemin n’a pas son panneau OSM. Les points B14 seuls ne précisent pas le sens de la limite.
+- Pour les passages publics SNCF (classes 10 à 21), écarter les doublons ou passages OSM à 40 m. Exiger une route à 8 m et son intersection réelle avec une voie ferrée à niveau à 15 m du point. Si la route comporte plusieurs petits segments ou franchit plusieurs voies ferrées, retenir l’intersection la plus proche du point et inscrire un seul danger, même entre deux sommets.
 
 ## Sources officielles et leur copie (`official.json`)
 
-- `official.json` garde la dernière copie valide des deux sources officielles et le cache des détails de la carte. Si une source tombe, la fusion reprend sa copie.
+- `official.json` garde la dernière copie valide des deux sources officielles et le cache des détails de la carte. Si une source tombe, la fusion reprend sa copie. Des identifiants en double, une position invalide ou un itinéraire incohérent ne doivent pas remplacer la copie ni son cache de détails.
 - **Réponse cassée** : une réponse (liste data.gouv, radars ou itinéraires de la carte) sous 80 % de la copie gardée (`MIN_FRESH`) compte comme une panne : la copie sert, avec un avertissement. Si une vraie baisse de plus de 20 % arrive un jour, la copie restera : à lever à la main.
 - **Détails de la carte** (`radars/<id>?_format=json`) : demandés pour les tronçons, les discriminants et les radars absents de data.gouv (environ 650), 0,3 s entre deux (`SR_PAUSE_S`), gardés 30 jours. Après 5 échecs de suite, plus aucune demande pour ce passage : le cache, même périmé, sert.
 - **Texte du sens** (`radardirection`, « Paris vers Lille ») : lu pour chaque radar, 300 par passage (`SR_TEXT_PER_RUN`), gardé 180 jours (`SR_TEXT_MAX_AGE_S`). La carte compte 3 206 radars : tous lus en onze passages environ.
@@ -125,8 +138,8 @@ Un seul des trois champs par radar :
 Règles :
 
 - **Texte « A vers B »** (`text_heading`) : A et B sont cherchés dans `places` (le plus proche du radar parmi les homonymes ; accents, « ST » / « SAINT », articles), et le cap va de A vers B vu du radar. Pas de cap si une ville manque, est à moins de 2 km (`PLACE_MIN_M`), ou si le radar n'est pas entre les deux. Restent sans cap : noms de rues, « Porte de X », « PERIPHERIQUE INTERIEUR », « A10 vers A6 ».
-- **Radars tourelles (`ETT`) et urbains (`ETU`)** (`BOTH_WAYS_CODES`) : ils peuvent mesurer les deux sens alors que le texte n'en nomme qu'un. `official()` les marque `both` ; ils n'ont ni `dir` ni `toward`, seulement `axis` quand une caméra OSM donne sa ligne. Les `fr-FE…` ne sont pas concernés.
-- Sans `places` dans `osm_radars.json`, la fusion prévient dans le journal et garde les sens tels quels.
+- **Radars tourelles (`ETT`) et urbains (`ETU`)** (`BOTH_WAYS_CODES`) : ils peuvent mesurer les deux sens alors que le texte n'en nomme qu'un. `official()` et la carte pour le genre `urbain` les marquent `both` ; ils n'ont ni `dir` ni `toward`, seulement `axis` quand une caméra OSM donne sa ligne. Les `fr-FE…` ne sont pas concernés.
+- Sans `places`, le regard seul reste un axe. Aucune direction de circulation ne se déduit de ce seul renseignement.
 - **`azimut` et `flash` de Lufop ne sont pas utilisés** : non documentés, et aucune valeur n'atteint 95 % de justesse (voir « Derniers relevés »). À relire seulement si la base grossit.
 
 ### France et étranger
@@ -136,8 +149,9 @@ Règles :
 
 ## Contrôle avant publication (`check_data.py`)
 
-Un refus arrête le job et laisse en ligne les fichiers d'avant ; le journal donne toutes les raisons d'un coup. Deux familles de tests :
+Un refus arrête le job et laisse les fichiers précédents en ligne. Le journal regroupe les motifs de refus.
 
+- **Cohérence des fichiers**. Les identifiants sont uniques entre fichiers, les genres reconnus par les applications, les positions valides et les itinéraires ont au moins deux points distincts. Vérifier chaque fin de tronçon référencée sur les deux fichiers réunis, même quand les bornes se trouvent de part et d’autre de la frontière.
 - **Contre la version en ligne**, radar par radar : pertes en tout (10 %), par genre (20 %, 40 % pour un petit genre), par zone de 1° (35 % : une région perdue ne pèse que 5 % du total), radars retournés ou limites changées (5 %), sens perdus (20 %) ; pour les tuiles, leur nombre, ce qu'elles contiennent (`counts`) et la limite moyenne (3 km/h d'écart).
 - **Contre des planchers** (`FLOORS`, environ les trois quarts de ce qui était en ligne le 22/12/2026) : une comparaison seule ne voit ni un fichier d'avant qui manque, ni de petites pertes qui s'ajoutent semaine après semaine.
 - Trois modes : `radars` (France, et l'étranger avec `--abroad`), `osm` (`--abroad` pour les voisins), `tiles`. Une vraie baisse au-delà d'un seuil se règle en changeant le seuil, avec sa raison dans le commit.
@@ -225,7 +239,7 @@ Un refus arrête le job et laisse en ligne les fichiers d'avant ; le journal don
 
 - **Overpass** : trop instable (voir « Pièges de la CI »).
 - **Waze live-map** (`/live-map/api/georss`) : 403 sans navigateur.
-- **Autres listes de radars** (cherché le 01/12/2026) : rien de nouveau, gratuit et redistribuable ; les sites trouvés republient la liste officielle, ou sont payants (SCDB) ou fermés.
+- **Listes payantes ou fermées** (dont SCDB) et reprises sans apport de la liste officielle française.
 - **Radars mobiles en direct** : aucune source gratuite (Lufop gratuit n'en donne pas).
 - **Base hébergée** (Supabase, Firebase, Cloudflare D1, VPS) : écartée, tout est fichier de release.
 
@@ -243,7 +257,7 @@ Un refus arrête le job et laisse en ligne les fichiers d'avant ; le journal don
 
 ## Tester en local
 
-- Commandes : voir `AGENTS.md` et `architecture.md`. `pip install osmium` (pyosmium) ne sert qu'à `build_roads.py` et à l'étape `osm`.
+- Commandes dans `AGENTS.md` et `architecture.md`. Installer `pipeline/requirements.txt` avec pip pour les tests. La fusion quotidienne lit les données normalisées sans dépendre de `pyproj` ni de `osmium`.
 - Petit extrait : `https://download.geofabrik.de/europe/france/corse-latest.osm.pbf` (35 Mo, environ 20 s). Sans accès à Geofabrik, un petit fichier `.osm` XML écrit à la main se lit pareil (ids triés : nœuds, puis chemins par id croissant).
 - `build_patrols.py local out/patrols.json.gz mesures.csv` lit des fichiers locaux (`fetch` = depuis data.gouv, en CI).
 - Depuis le conteneur cloud, data.gouv.fr et Geofabrik sont injoignables ; la carte Sécurité routière et les releases GitHub répondent. Pour tester la reprise sur copie, remplacer `official()` par une fonction qui lève : `official.json` prend le relais.

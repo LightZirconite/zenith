@@ -212,9 +212,14 @@ fun SettingsScreen(
             }
             SettingsPage.OUTPUT -> SoundOutputRows(settings.soundChoice) { choice -> onChange { it.copy(soundChoice = choice) } }
             SettingsPage.ANNOUNCED -> {
-                Section("Ta vitesse", footer = "Trop vite : à la vitesse où un radar flasherait (56 dans un 50, 96 dans un 90, 138 dans un 130).") {
+                Section("Ta vitesse", footer = if (settings.earlySpeeding) "Zenith te prévient dès 3 km/h au-dessus de la limite."
+                    else "Le seuil d’alerte tient compte d’une marge estimée. Il est de 56 km/h pour 50, de 96 pour 90 et de 138 pour 130.") {
                     ToggleRow("Excès de vitesse", "« Limite 80 » quand tu roules trop vite", settings.speeding, icon = Glyphs.gauge, tint = Color(0xFFFF453A)) { on ->
                         onChange { it.copy(speeding = on) }
+                    }
+                    Divider()
+                    ToggleRow("Alerte « Ralentis »", "Si ta vitesse atteint le seuil d’alerte près d’un radar, Zenith peut dire « Ralentis ». Couper ce signal et sa voix ne change ni les bips ni l’annonce du radar.", settings.brake, icon = Glyphs.bell, tint = Color(0xFFFF3B30)) { on ->
+                        onChange { it.copy(brake = on) }
                     }
                     Divider()
                     ToggleRow("Bips de danger", "De plus en plus rapides si tu arrives trop vite sur un radar", settings.dangerBeeps, icon = Glyphs.sound, tint = Color(0xFFFF375F)) { on ->
@@ -266,7 +271,7 @@ fun SettingsScreen(
                         onChange { it.copy(autoRain = on) }
                     }
                     Divider()
-                    ToggleRow("Prévenir dès 3 km/h au-dessus", "Dès 53 dans un 50, sans attendre la vitesse où un radar flashe", settings.earlySpeeding, icon = Glyphs.bell, tint = Color(0xFFFF9F0A)) { on ->
+                    ToggleRow("Prévenir dès 3 km/h au-dessus", "Pour une limite de 50 km/h, l’alerte commence dès 53 km/h.", settings.earlySpeeding, icon = Glyphs.bell, tint = Color(0xFFFF9F0A)) { on ->
                         onChange { it.copy(earlySpeeding = on) }
                     }
                 }
@@ -592,10 +597,10 @@ private fun SettingsMenu(
             MenuRow(SettingsPage.SOUND, if (settings.voice) "Voix" else "Bips seuls", Glyphs.voice, Color(0xFF5E5CE6), selected, onOpen)
             Divider()
             val told = listOf(
-                settings.speeding, settings.dangerBeeps, settings.passResult, settings.zones, settings.hazards,
+                settings.speeding, settings.brake, settings.dangerBeeps, settings.passResult, settings.zones, settings.hazards,
                 settings.possibleRadars, settings.patrols, settings.sayGps,
             ).count { it }
-            MenuRow(SettingsPage.ANNOUNCED, if (told == 8) "Tout" else "Radars + $told", Glyphs.bell, Color(0xFFFF3B30), selected, onOpen)
+            MenuRow(SettingsPage.ANNOUNCED, if (told == 9) "Tout" else "Radars + $told", Glyphs.bell, Color(0xFFFF3B30), selected, onOpen)
             Divider()
             MenuRow(SettingsPage.LIMITS, if (settings.probationary) "Jeune permis" else null, Glyphs.gauge, Color(0xFFFF9F0A), selected, onOpen)
         }
@@ -634,7 +639,9 @@ private fun SettingsMenu(
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            "Zenith $version\nCartes © OpenFreeMap © OpenMapTiles © OpenStreetMap\nRadars et voitures radar : data.gouv.fr (Licence Ouverte), OpenStreetMap (ODbL), Lufop\n" +
+            "Zenith $version\nCartes © OpenFreeMap © OpenMapTiles © OpenStreetMap\nRadars et voitures radar · data.gouv.fr (Licence Ouverte), OpenStreetMap (ODbL), Lufop, Bruxelles Mobilité (CC0)\n" +
+                "Routes · SNCF Réseau (ODbL), ministère de l’Intérieur, DSR (Licence ouverte 2.0)\n" +
+                "Radars de Catalogne · Generalitat de Catalunya. Departament d’Interior i Seguretat Pública. Servei Català de Trànsit\n" +
                 "Astuce : appui long sur le logo de l'accueil pour un trajet de démo.",
             color = zen.dim,
             fontSize = 12.sp,

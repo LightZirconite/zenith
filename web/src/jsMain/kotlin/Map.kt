@@ -100,7 +100,7 @@ class WebMap {
         if (refresh) {
             nearbyAt = now
             indexRead = index
-            nearby = index?.near(here, 3_000.0).orEmpty().filter { profile.possibleRadars || !it.type.possible }
+            nearby = index?.currentNear(here, 3_000.0, snapshot.timeMs).orEmpty().filter { profile.possibleRadars || !it.type.possible }
             if (zones !== zonesRead) {
                 zonesRead = zones
                 boxes = zones.map { it to BBox.of(it.points) }

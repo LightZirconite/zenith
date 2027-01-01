@@ -31,12 +31,14 @@ class RadarSnapper(
     private val maxDistanceM: Double = 30.0,
     private val tieM: Double = 10.0,
     private val directionToleranceDeg: Double = 50.0,
-    private val farDistanceM: Double = 75.0,
+    internal val farDistanceM: Double = 75.0,
     private val towardToleranceDeg: Double = 60.0,
 ) {
-    private val cache = HashMap<String, List<RadarOnRoad>>()
+    private val cache = HashMap<String, Pair<Radar, List<RadarOnRoad>>>()
 
-    fun snap(radar: Radar): List<RadarOnRoad> = cache.getOrPut(radar.id) {
+    fun snap(radar: Radar): List<RadarOnRoad> {
+        // A new pack can move a camera or correct its direction without changing its id.
+        cache[radar.id]?.let { if (it.first == radar) return it.second }
         val all = network.candidates(radar.position, farDistanceM)
         val sense = sense(radar)
         val along = if (sense == null) all else all.filter { sense.off(it) <= sense.tolerance }
@@ -49,7 +51,9 @@ class RadarSnapper(
         }
         val section = radar.type == RadarType.SECTION_START || radar.type == RadarType.SECTION_END
         val stoodOn = if (sense == null) emptyList() else standingOn(all, nearest, sense, section)
-        (kept + stoodOn).map { RadarOnRoad(radar, it.segment, it.forward, it.offsetM, it.bearingDeg) }
+        val result = (kept + stoodOn).map { RadarOnRoad(radar, it.segment, it.forward, it.offsetM, it.bearingDeg) }
+        cache[radar.id] = radar to result
+        return result
     }
 
     /**
@@ -140,22 +144,33 @@ object RoadHorizon {
      * Shortest driving distance from the car to the start of every directed segment reachable within
      * [maxM], all branches included. Key: segment id and direction.
      */
-    fun reachable(network: RoadNetwork, from: RoadCandidate, maxM: Double): Map<Pair<Long, Boolean>, HorizonStep> {
-        val best = HashMap<Pair<Long, Boolean>, HorizonStep>()
-        val queue = MinHeap<HorizonStep>(compareBy { it.startM })
-        queue += HorizonStep(from.segment, from.forward, -from.offsetM)
-        while (queue.isNotEmpty()) {
-            val step = queue.poll()
-            val key = step.segment.id to step.forward
-            if (key in best) continue
-            best[key] = step
-            if (step.endM > maxM) continue
-            for ((segment, forward) in network.departuresFrom(exitNode(step))) {
-                if (segment.id == step.segment.id) continue
-                if ((segment.id to forward) !in best) queue += HorizonStep(segment, forward, step.endM)
-            }
+    fun reachable(network: RoadNetwork, from: RoadCandidate, maxM: Double): Map<Pair<Long, Boolean>, HorizonStep> =
+        Search(network, from, maxM).through(maxM)
+
+    /** One Dijkstra search per fix. Stop at the requested range and resume for a farther camera. */
+    internal class Search(private val network: RoadNetwork, from: RoadCandidate, private val maxM: Double) {
+        private val best = HashMap<Pair<Long, Boolean>, HorizonStep>()
+        private val queue = MinHeap<HorizonStep>(compareBy { it.startM })
+
+        init {
+            queue += HorizonStep(from.segment, from.forward, -from.offsetM)
         }
-        return best
+
+        /** The returned map grows with the search. Steps already reached never change. */
+        fun through(distanceM: Double): Map<Pair<Long, Boolean>, HorizonStep> {
+            while (queue.isNotEmpty() && queue.peek().startM <= distanceM) {
+                val step = queue.poll()
+                val key = step.segment.id to step.forward
+                if (key in best) continue
+                best[key] = step
+                if (step.endM > maxM) continue
+                for ((segment, forward) in network.departuresFrom(exitNode(step))) {
+                    if (segment.id == step.segment.id) continue
+                    if ((segment.id to forward) !in best) queue += HorizonStep(segment, forward, step.endM)
+                }
+            }
+            return best
+        }
     }
 
     /** Distance along [steps] to [snap], or null when the radar is not on them or already behind. */
@@ -165,14 +180,14 @@ object RoadHorizon {
         ?.takeIf { it >= 0 }
 
     /** First limit along [path] that differs from the current one, within [maxM]. */
-    fun nextLimit(path: List<HorizonStep>, maxM: Double): LimitAhead? {
-        val current = path.firstOrNull()?.limitKmh
+    fun nextLimit(path: List<HorizonStep>, maxM: Double, effective: (Int) -> Int = { it }): LimitAhead? {
+        val current = path.firstOrNull()?.limitKmh?.let(effective)
         var reliable = true
-        for (step in path.drop(1)) {
+        for (i in 1 until path.size) {
+            val step = path[i]
             if (step.startM > maxM) return null
-            val source = step.segment.limitSource
-            if (step.limitKmh == null || (source != LimitSource.EXPLICIT && source != LimitSource.IMPLICIT)) reliable = false
-            val limit = step.limitKmh ?: continue
+            if (step.limitKmh == null || !step.segment.limitSource.reliable) reliable = false
+            val limit = step.limitKmh?.let(effective) ?: continue
             if (limit != current) return LimitAhead(step.startM, limit, reliable)
         }
         return null
